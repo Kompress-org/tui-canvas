@@ -83,8 +83,8 @@ impl Default for CanvasDisplayOptions {
     fn default() -> Self {
         Self {
             overflow: OverflowMode::Indicator('$'),
-            max_label_width: 24,
-            max_input_width: Some(25),
+            max_label_width: 60,
+            max_input_width: Some(60),
             row_input_width: None,
         }
     }

@@ -67,7 +67,7 @@ delete_char_forward = ["Delete"]
 open_suggestions = ["Ctrl+space"]
 suggestion_down = ["Ctrl+n"]
 suggestion_up = ["Ctrl+p"]
-apply_suggestion = ["Ctrl+y"]
+apply_suggestion = ["Enter"]
 exit_suggestions = ["Ctrl+g"]
 
 [sel]
