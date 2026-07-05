@@ -63,9 +63,7 @@ pub(crate) fn handle_product_key_event<P: KeybindingProduct>(
     if mode == AppMode::Ins && matches!(evt.code, KeyCode::Enter) {
         #[cfg(feature = "suggestions")]
         {
-            if product.core().is_suggestions_active() {
-                // fall through to the keybinding lookup below
-            } else {
+            if !product.core().is_suggestions_active() {
                 return product.handle_insert_enter();
             }
         }
@@ -85,6 +83,11 @@ pub(crate) fn handle_product_key_event<P: KeybindingProduct>(
         }
     }
 
+    #[cfg(feature = "suggestions")]
+    let active_suggestion_enter = mode == AppMode::Ins
+        && matches!(evt.code, KeyCode::Enter)
+        && product.core().is_suggestions_active();
+
     let stroke = KeyStroke {
         code: evt.code,
         modifiers: evt.modifiers,
@@ -95,6 +98,14 @@ pub(crate) fn handle_product_key_event<P: KeybindingProduct>(
     let (matched, is_prefix) = {
         let core = product.core();
         let Some(keybindings) = core.keybindings.as_ref() else {
+            #[cfg(feature = "suggestions")]
+            if active_suggestion_enter {
+                product.core_mut().seq_tracker.reset();
+                product.core_mut().behavior_state.vim_mut().reset_count();
+                product.clear_unmatched_pending();
+                return product.handle_insert_enter();
+            }
+
             return KeyEventOutcome::NotMatched;
         };
         let (matched, is_prefix) = keybindings.lookup_action(mode, core.seq_tracker.sequence());
@@ -102,9 +113,25 @@ pub(crate) fn handle_product_key_event<P: KeybindingProduct>(
     };
 
     if let Some(action) = matched {
+        #[cfg(feature = "suggestions")]
+        if active_suggestion_enter && action != CanvasKeyAction::ApplySuggestion {
+            product.core_mut().seq_tracker.reset();
+            product.core_mut().behavior_state.vim_mut().reset_count();
+            product.clear_unmatched_pending();
+            return product.handle_insert_enter();
+        }
+
         let count = product.take_vim_count();
         product.core_mut().seq_tracker.reset();
         return product.dispatch_product_key_action(&action, count);
+    }
+
+    #[cfg(feature = "suggestions")]
+    if active_suggestion_enter {
+        product.core_mut().seq_tracker.reset();
+        product.core_mut().behavior_state.vim_mut().reset_count();
+        product.clear_unmatched_pending();
+        return product.handle_insert_enter();
     }
 
     if is_prefix {

@@ -1376,6 +1376,71 @@ mod tests {
         assert_eq!(form.current_text(), "def");
     }
 
+    #[cfg(all(feature = "keybindings", feature = "crossterm", feature = "suggestions"))]
+    #[test]
+    fn enter_with_active_suggestions_falls_back_without_keybindings() {
+        use crate::keybindings::KeyEventOutcome;
+
+        let mut form = TextFormState::new(TestProvider {
+            fields: ["abc".to_string(), "def".to_string()],
+        });
+        form.enter_edit_mode();
+        form.open_suggestions(0);
+        form.apply_suggestions(vec![crate::SuggestionItem::new("abcx", "abcx")]);
+
+        let outcome = form.handle_key_event(KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE));
+
+        assert_eq!(outcome, KeyEventOutcome::Consumed(None));
+        assert_eq!(form.current_field(), 1);
+        assert_eq!(form.data_provider().field_value(0), "abc");
+    }
+
+    #[cfg(all(feature = "keybindings", feature = "crossterm", feature = "suggestions"))]
+    #[test]
+    fn enter_with_active_suggestions_applies_preset_binding() {
+        use crate::keybindings::{CanvasKeyBindings, KeyEventOutcome};
+
+        let mut form = TextFormState::new(TestProvider {
+            fields: ["abc".to_string(), "def".to_string()],
+        });
+        form.set_keybindings(CanvasKeyBindings::vim_defaults());
+        form.enter_edit_mode();
+        form.open_suggestions(0);
+        form.apply_suggestions(vec![crate::SuggestionItem::new("abcx", "abcx")]);
+
+        let outcome = form.handle_key_event(KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE));
+
+        assert_eq!(outcome, KeyEventOutcome::Consumed(None));
+        assert_eq!(form.current_field(), 0);
+        assert_eq!(form.data_provider().field_value(0), "abcx");
+    }
+
+    #[cfg(all(feature = "keybindings", feature = "crossterm", feature = "suggestions"))]
+    #[test]
+    fn enter_with_active_suggestions_falls_back_when_apply_uses_custom_key() {
+        use crate::canvas::modes::AppMode;
+        use crate::keybindings::{CanvasKeyAction, CanvasKeyBindings, KeyEventOutcome};
+
+        let mut bindings = CanvasKeyBindings::default();
+        bindings
+            .bind(AppMode::Ins, CanvasKeyAction::ApplySuggestion, "Ctrl+j")
+            .unwrap();
+
+        let mut form = TextFormState::new(TestProvider {
+            fields: ["abc".to_string(), "def".to_string()],
+        });
+        form.set_keybindings(bindings);
+        form.enter_edit_mode();
+        form.open_suggestions(0);
+        form.apply_suggestions(vec![crate::SuggestionItem::new("abcx", "abcx")]);
+
+        let outcome = form.handle_key_event(KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE));
+
+        assert_eq!(outcome, KeyEventOutcome::Consumed(None));
+        assert_eq!(form.current_field(), 1);
+        assert_eq!(form.data_provider().field_value(0), "abc");
+    }
+
     #[cfg(all(feature = "keybindings", feature = "crossterm"))]
     #[test]
     fn vim_esc_exits_select_mode() {
