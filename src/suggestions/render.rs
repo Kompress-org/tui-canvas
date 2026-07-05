@@ -186,3 +186,89 @@ struct DropdownDimensions {
     width: u16,
     height: u16,
 }
+
+#[cfg(all(test, feature = "gui", feature = "suggestions"))]
+mod alignment_tests {
+    use super::*;
+    use crate::canvas::theme::DefaultCanvasTheme;
+    use crate::data_provider::SuggestionItem;
+    use crate::AppMode;
+    use crate::form::render::render_canvas_with_options;
+    use crate::form::CanvasDisplayOptions;
+    use ratatui::{Terminal, backend::TestBackend};
+
+    struct Provider {
+        values: Vec<String>,
+    }
+    impl DataProvider for Provider {
+        fn field_count(&self) -> usize {
+            self.values.len()
+        }
+        fn field_name(&self, _index: usize) -> &str {
+            ""
+        }
+        fn field_value(&self, index: usize) -> &str {
+            &self.values[index]
+        }
+        fn set_field_value(&mut self, index: usize, value: String) {
+            self.values[index] = value;
+        }
+        fn supports_suggestions(&self, _index: usize) -> bool {
+            true
+        }
+    }
+
+    fn first_text_col(buffer: &ratatui::buffer::Buffer, y: u16, width: u16) -> Option<u16> {
+        (0..width).find(|&x| buffer[(x, y)].symbol().trim() != "")
+    }
+
+    /// With an empty field and an inline completion, the ghost completion text
+    /// on the input row must start at the same column as the suggestions
+    /// dropdown below it. Regression test for the "dropdown shifted one column"
+    /// bug where the cursor cell pushed the completion one column to the right.
+    #[test]
+    fn dropdown_x_matches_input_completion_x() {
+        let mut editor = EditorCore::new(Provider {
+            values: vec![String::new()],
+        });
+        editor.ui_state.current_mode = AppMode::Ins;
+        editor.open_suggestions(0);
+        editor.apply_suggestions(vec![
+            SuggestionItem::new("admin", "admin"),
+            SuggestionItem::new("moderator", "moderator"),
+        ]);
+
+        let backend = TestBackend::new(30, 6);
+        let mut terminal = Terminal::new(backend).unwrap();
+        let mut input_rect = None;
+        terminal
+            .draw(|f| {
+                let opts = CanvasDisplayOptions {
+                    max_input_width: None,
+                    ..Default::default()
+                };
+                let rect =
+                    render_canvas_with_options(f, f.area(), &editor, &DefaultCanvasTheme, opts)
+                        .expect("active input rect");
+                render_suggestions_dropdown(f, f.area(), rect, &DefaultCanvasTheme, &editor);
+                input_rect = Some(rect);
+            })
+            .unwrap();
+
+        let input_rect = input_rect.unwrap();
+        let buffer = terminal.backend().buffer();
+
+        let input_text_col = first_text_col(buffer, 0, 30);
+        let dropdown_col = first_text_col(buffer, 1, 30);
+
+        assert_eq!(
+            input_text_col,
+            Some(input_rect.x),
+            "input completion should start at the field text column",
+        );
+        assert_eq!(
+            input_text_col, dropdown_col,
+            "dropdown must line up with the input completion text",
+        );
+    }
+}

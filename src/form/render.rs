@@ -231,29 +231,50 @@ fn active_line_with_cursor<T: CanvasTheme>(
     mode: AppMode,
     theme: &T,
 ) -> Line<'static> {
-    let cursor_pos = cursor_chars.min(typed_text.chars().count());
+    let char_count = typed_text.chars().count();
+    let cursor_pos = cursor_chars.min(char_count);
     let before: String = typed_text.chars().take(cursor_pos).collect();
-    let cursor_char = typed_text.chars().nth(cursor_pos).unwrap_or(' ');
-    let after: String = typed_text.chars().skip(cursor_pos + 1).collect();
+    let completion = completion.filter(|completion| !completion.is_empty());
 
     let mut spans = Vec::new();
     if !before.is_empty() {
         spans.push(Span::styled(before, active_text_style(theme)));
     }
-    spans.push(Span::styled(
-        cursor_char.to_string(),
-        cursor_style_for_mode(mode, theme),
-    ));
-    if !after.is_empty() {
-        spans.push(Span::styled(after, active_text_style(theme)));
-    }
-    if let Some(completion) = completion {
-        if !completion.is_empty() {
+
+    if cursor_pos < char_count {
+        // Cursor sits on an existing character.
+        let cursor_char = typed_text.chars().nth(cursor_pos).unwrap_or(' ');
+        let after: String = typed_text.chars().skip(cursor_pos + 1).collect();
+        spans.push(Span::styled(
+            cursor_char.to_string(),
+            cursor_style_for_mode(mode, theme),
+        ));
+        if !after.is_empty() {
+            spans.push(Span::styled(after, active_text_style(theme)));
+        }
+        if let Some(completion) = completion {
             spans.push(Span::styled(
                 completion.to_string(),
                 theme.completion().patch(theme.cursorline()),
             ));
         }
+    } else if let Some(completion) = completion {
+        // Cursor is at the end of the typed text and an inline completion
+        // follows. Render the completion starting at the cursor column (no
+        // blank cursor cell in between) so the ghost text lines up with the
+        // suggestions dropdown, which anchors at the field's text column. The
+        // cursor block is painted onto the completion's first cell by the
+        // caller's cell override.
+        spans.push(Span::styled(
+            completion.to_string(),
+            theme.completion().patch(theme.cursorline()),
+        ));
+    } else {
+        // Cursor is at the end with no completion: draw a blank cursor cell.
+        spans.push(Span::styled(
+            " ".to_string(),
+            cursor_style_for_mode(mode, theme),
+        ));
     }
 
     Line::from(spans)
@@ -634,7 +655,14 @@ where
                 && cursor_y < input_row.bottom()
             {
                 if let Some(cell) = f.buffer_mut().cell_mut((cursor_x, cursor_y)) {
-                    if current_cursor_pos >= typed_text.chars().count() {
+                    let has_completion = active_completion
+                        .as_deref()
+                        .is_some_and(|completion| !completion.is_empty());
+                    // Past the end of the typed text the cursor normally paints a
+                    // blank cell, but when an inline completion follows we keep the
+                    // completion's first character so the ghost text starts at the
+                    // cursor column (aligned with the suggestions dropdown).
+                    if current_cursor_pos >= typed_text.chars().count() && !has_completion {
                         cell.set_symbol(" ");
                     }
                     cell.set_style(cursor_style_for_mode(current_mode, theme));
