@@ -52,7 +52,24 @@ pub(crate) fn handle_product_key_event<P: KeybindingProduct>(
 
     let mode = product.core().ui_state.mode();
 
+    // Enter in insert mode has inherently composite behavior:
+    // "apply the active suggestion, or move to the next field."
+    // The keybinding engine maps key → action; it cannot express
+    // key → if(condition) action1 else action2.
+    //
+    // This routing layer resolves it: when a suggestion dropdown
+    // is open, the preset mapping apply_suggestion = ["Enter"]
+    // takes priority.  Otherwise Enter moves to the next field.
     if mode == AppMode::Ins && matches!(evt.code, KeyCode::Enter) {
+        #[cfg(feature = "suggestions")]
+        {
+            if product.core().is_suggestions_active() {
+                // fall through to the keybinding lookup below
+            } else {
+                return product.handle_insert_enter();
+            }
+        }
+        #[cfg(not(feature = "suggestions"))]
         return product.handle_insert_enter();
     }
 
