@@ -43,9 +43,6 @@ impl<D: DataProvider> EditorCore<D> {
     }
 
     pub fn transition_to_field(&mut self, new_field: usize) -> anyhow::Result<()> {
-        // Switching fields ends any in-progress undo-coalescing run.
-        self.break_undo_coalescing();
-
         let field_count = self.data_provider.field_count();
         if field_count == 0 {
             self.clamp_current_field_to_count(field_count);
@@ -62,6 +59,13 @@ impl<D: DataProvider> EditorCore<D> {
         if target_field == prev_field {
             return Ok(());
         }
+
+        // Actually switching fields ends any in-progress undo-coalescing run, so
+        // each field's insert run stays its own undo step. A no-op transition must
+        // not break the run: paradigm insert-entry goes through here on every
+        // keystroke (the wrappers call `enter_edit_mode` per typed character),
+        // which would otherwise degrade undo to one character at a time.
+        self.break_undo_coalescing();
 
         #[cfg(feature = "validation")]
         self.ui_state.validation.clear_last_switch_block();
