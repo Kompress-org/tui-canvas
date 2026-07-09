@@ -108,6 +108,98 @@ pub(crate) fn compute_h_scroll_with_padding(
     (h, left_cols)
 }
 
+/// Hard-wrap a styled line into visual rows of at most `width` display
+/// columns, preserving span styles. A wide character that would straddle a
+/// row boundary moves entirely to the next row. Placement matches
+/// [`wrapped_cursor_position`] exactly, so cursor coordinates computed there
+/// always land on the glyph this function put in that cell.
+#[cfg(feature = "field-wrap")]
+pub(crate) fn wrap_line_by_display_cols(line: Line<'_>, width: u16) -> Vec<Line<'static>> {
+    if width == 0 {
+        return vec![Line::from("")];
+    }
+
+    let mut rows: Vec<Vec<Span<'static>>> = vec![Vec::new()];
+    let mut col: u16 = 0;
+
+    for span in &line.spans {
+        let mut chunk = String::new();
+        for ch in span.content.chars() {
+            let w = UnicodeWidthChar::width(ch).unwrap_or(0) as u16;
+            if col + w > width && col > 0 {
+                if !chunk.is_empty() {
+                    rows.last_mut()
+                        .unwrap()
+                        .push(Span::styled(std::mem::take(&mut chunk), span.style));
+                }
+                rows.push(Vec::new());
+                col = 0;
+            }
+            chunk.push(ch);
+            col = col.saturating_add(w);
+        }
+        if !chunk.is_empty() {
+            rows.last_mut().unwrap().push(Span::styled(chunk, span.style));
+        }
+    }
+
+    rows.into_iter().map(Line::from).collect()
+}
+
+/// Number of visual rows `text` occupies when hard-wrapped to `width` columns.
+#[cfg(feature = "field-wrap")]
+pub(crate) fn wrapped_row_count(text: &str, width: u16) -> u16 {
+    if width == 0 {
+        return 1;
+    }
+    let mut row: u16 = 0;
+    let mut col: u16 = 0;
+    for ch in text.chars() {
+        let w = UnicodeWidthChar::width(ch).unwrap_or(0) as u16;
+        if col + w > width && col > 0 {
+            row += 1;
+            col = 0;
+        }
+        col = col.saturating_add(w);
+    }
+    row + 1
+}
+
+/// (row, col) of the cursor cell when `text` is hard-wrapped to `width`
+/// columns. `cursor_chars` past the end addresses the blank cursor cell one
+/// column after the last character. Uses the same placement rule as
+/// [`wrap_line_by_display_cols`].
+#[cfg(feature = "field-wrap")]
+pub(crate) fn wrapped_cursor_position(text: &str, cursor_chars: usize, width: u16) -> (u16, u16) {
+    if width == 0 {
+        return (0, 0);
+    }
+
+    let mut row: u16 = 0;
+    let mut col: u16 = 0;
+    for (i, ch) in text.chars().enumerate() {
+        let w = UnicodeWidthChar::width(ch).unwrap_or(0) as u16;
+        if i == cursor_chars {
+            if col + w.max(1) > width && col > 0 {
+                return (row + 1, 0);
+            }
+            return (row, col);
+        }
+        if col + w > width && col > 0 {
+            row += 1;
+            col = 0;
+        }
+        col = col.saturating_add(w);
+    }
+
+    // Past the end: the blank cursor cell is one column wide.
+    if col + 1 > width && col > 0 {
+        (row + 1, 0)
+    } else {
+        (row, col)
+    }
+}
+
 #[cfg(feature = "gui")]
 #[allow(dead_code)]
 pub(crate) fn clip_window_with_indicator_padded(

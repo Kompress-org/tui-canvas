@@ -50,6 +50,10 @@ textinput = ["gui"]
 commandline = ["textinput"]
 syntect = ["dep:syntect", "gui", "textarea"]
 keybindings = ["gui"]
+# Let the active form field wrap onto extra rows while its text overflows
+# (textarea-style), collapsing back to a single row once the cursor leaves it.
+# Opt in per canvas via `CanvasDisplayOptions::wrap_active_field`.
+field-wrap = ["gui"]
 # Mirror yanks into the OS clipboard: native via `arboard`, OSC 52 as fallback.
 clipboard = ["dep:arboard"]
 
@@ -67,6 +71,7 @@ full = [
     "textinput",
     "commandline",
     "keybindings",
+    "field-wrap",
     "clipboard"
 ]
 

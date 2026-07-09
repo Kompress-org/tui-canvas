@@ -76,6 +76,12 @@ pub struct CanvasDisplayOptions {
     /// The callback receives `(row_index, available_width)` and returns the visual
     /// input width for that row.
     pub row_input_width: Option<fn(usize, u16) -> u16>,
+    /// Wrap the active field's text onto extra rows while it overflows the
+    /// input width (textarea-style), pushing subsequent rows down. The moment
+    /// the cursor moves to another field — in any mode — the field collapses
+    /// back to a single clipped row. Inactive fields always stay collapsed.
+    #[cfg(feature = "field-wrap")]
+    pub wrap_active_field: bool,
 }
 
 impl Default for CanvasDisplayOptions {
@@ -85,6 +91,8 @@ impl Default for CanvasDisplayOptions {
             max_label_width: 60,
             max_input_width: Some(60),
             row_input_width: None,
+            #[cfg(feature = "field-wrap")]
+            wrap_active_field: false,
         }
     }
 }
@@ -505,29 +513,145 @@ where
     let bg_block = Block::default().style(theme.background());
     f.render_widget(bg_block, area);
 
-    render_cursorline_row(f, area, *current_field_idx, theme);
-
     let label_width = form_label_width(fields, opts.max_label_width, area.width);
     let available_input_width = area.width.saturating_sub(label_width);
 
-    render_field_labels(f, area, label_width, fields, *current_field_idx, theme);
+    // With field-wrap enabled, the active field grows downward while its text
+    // overflows the input width, so every row after it shifts down by the
+    // extra rows. Row count and cursor row come from the same wrap walker that
+    // later splits the line, keeping the cursor cell on its glyph.
+    #[cfg(feature = "field-wrap")]
+    let active_extra_rows: u16 = if opts.wrap_active_field && *current_field_idx < inputs.len() {
+        let wrap_width = opts.input_width_for_row(
+            *current_field_idx,
+            available_input_width,
+            field_max_input_widths
+                .get(*current_field_idx)
+                .copied()
+                .flatten(),
+        );
+        let text = get_display_value(*current_field_idx);
+        let mut content = text.clone();
+        if let Some(completion) = active_completion.as_deref() {
+            content.push_str(completion);
+        }
+        let content_rows = crate::gui_utils::wrapped_row_count(&content, wrap_width);
+        let (cursor_row, _) =
+            crate::gui_utils::wrapped_cursor_position(&text, current_cursor_pos, wrap_width);
+        let rows = content_rows.max(cursor_row + 1);
+        let max_rows = (area.height as usize)
+            .saturating_sub(*current_field_idx)
+            .max(1) as u16;
+        rows.min(max_rows).saturating_sub(1)
+    } else {
+        0
+    };
+    #[cfg(not(feature = "field-wrap"))]
+    let active_extra_rows: u16 = 0;
+
+    render_cursorline_row(f, area, *current_field_idx, 1 + active_extra_rows, theme);
+
+    render_field_labels(
+        f,
+        area,
+        label_width,
+        fields,
+        *current_field_idx,
+        active_extra_rows,
+        theme,
+    );
 
     let mut active_field_input_rect = None;
 
     for i in 0..inputs.len() {
         let is_active = i == *current_field_idx;
         let typed_text = get_display_value(i);
+        let row_shift = if i > *current_field_idx {
+            active_extra_rows
+        } else {
+            0
+        };
+        let row_y = area.y + i as u16 + row_shift;
+        if row_y >= area.bottom() {
+            continue;
+        }
+        let row_height = if is_active { 1 + active_extra_rows } else { 1 };
         let input_row = Rect {
             x: area.x + label_width,
-            y: area.y + i as u16,
+            y: row_y,
             width: opts.input_width_for_row(
                 i,
                 available_input_width,
                 field_max_input_widths.get(i).copied().flatten(),
             ),
-            height: 1,
+            height: row_height.min(area.bottom() - row_y),
         };
         let inner_width = input_row.width;
+
+        // Wrapped active field: render the styled line hard-wrapped across the
+        // expanded rect and place the cursor by (row, col) instead of via
+        // horizontal scrolling, then skip the single-row path entirely.
+        #[cfg(feature = "field-wrap")]
+        if opts.wrap_active_field && is_active {
+            let line = match highlight_state {
+                HighlightState::Off => {
+                    if draw_cursor {
+                        active_line_with_cursor(
+                            &typed_text,
+                            active_completion.as_deref(),
+                            current_cursor_pos,
+                            current_mode,
+                            theme,
+                        )
+                    } else {
+                        active_line_without_cursor(
+                            &typed_text,
+                            active_completion.as_deref(),
+                            theme,
+                        )
+                    }
+                }
+                _ => apply_highlighting(
+                    &typed_text,
+                    i,
+                    current_field_idx,
+                    current_cursor_pos,
+                    highlight_state,
+                    theme,
+                    is_active,
+                ),
+            };
+            let lines = crate::gui_utils::wrap_line_by_display_cols(line, inner_width);
+            let paragraph = Paragraph::new(lines)
+                .style(active_text_style(theme))
+                .alignment(Alignment::Left);
+            f.render_widget(paragraph, input_row);
+            active_field_input_rect = Some(input_row);
+
+            let (cursor_row, cursor_col) = crate::gui_utils::wrapped_cursor_position(
+                &typed_text,
+                current_cursor_pos,
+                inner_width,
+            );
+            let cursor_x = input_row.x.saturating_add(cursor_col);
+            let cursor_y = input_row.y.saturating_add(cursor_row);
+            if draw_cursor {
+                if cursor_x < input_row.right() && cursor_y < input_row.bottom() {
+                    if let Some(cell) = f.buffer_mut().cell_mut((cursor_x, cursor_y)) {
+                        let has_completion = active_completion
+                            .as_deref()
+                            .is_some_and(|completion| !completion.is_empty());
+                        if current_cursor_pos >= typed_text.chars().count() && !has_completion {
+                            cell.set_symbol(" ");
+                        }
+                        cell.set_style(cursor_style_for_mode(current_mode, theme));
+                    }
+                }
+            } else {
+                f.set_cursor_position((cursor_x, cursor_y));
+            }
+            continue;
+        }
 
         let mut h_scroll_for_cursor: u16 = 0;
         let mut left_offset_for_cursor: u16 = 0;
@@ -718,19 +842,21 @@ fn render_cursorline_row<T: CanvasTheme>(
     f: &mut Frame,
     area: Rect,
     current_field_idx: usize,
+    rows: u16,
     theme: &T,
 ) {
     if current_field_idx as u16 >= area.height {
         return;
     }
 
+    let y = area.y + current_field_idx as u16;
     f.render_widget(
         Block::default().style(theme.cursorline()),
         Rect {
             x: area.x,
-            y: area.y + current_field_idx as u16,
+            y,
             width: area.width,
-            height: 1,
+            height: rows.max(1).min(area.bottom() - y),
         },
     );
 }
@@ -742,6 +868,7 @@ fn render_field_labels<T: CanvasTheme>(
     label_width: u16,
     fields: &[&str],
     current_field_idx: usize,
+    active_extra_rows: u16,
     theme: &T,
 ) {
     if label_width == 0 {
@@ -751,6 +878,15 @@ fn render_field_labels<T: CanvasTheme>(
     let label_text_width = label_width.saturating_sub(1);
 
     for (i, field) in fields.iter().enumerate() {
+        let row_shift = if i > current_field_idx {
+            active_extra_rows
+        } else {
+            0
+        };
+        let y = area.y + i as u16 + row_shift;
+        if y >= area.bottom() {
+            continue;
+        }
         let clipped_label = clip_label_with_ellipsis(field, label_text_width);
         let label_style = if i == current_field_idx {
             theme.label_active()
@@ -765,7 +901,7 @@ fn render_field_labels<T: CanvasTheme>(
             label,
             Rect {
                 x: area.x,
-                y: area.y + i as u16,
+                y,
                 width: label_text_width,
                 height: 1,
             },
@@ -1129,6 +1265,104 @@ mod tests {
                 "cursor at wrong column after typing {n} chars"
             );
         }
+    }
+
+    #[cfg(feature = "field-wrap")]
+    fn draw_wrapped(
+        editor: &EditorCore<Provider>,
+        inner_width: u16,
+    ) -> ratatui::buffer::Buffer {
+        let backend = TestBackend::new(20, 6);
+        let mut terminal = Terminal::new(backend).unwrap();
+        terminal
+            .draw(|frame| {
+                render_canvas_with_options(
+                    frame,
+                    frame.area(),
+                    editor,
+                    &DefaultCanvasTheme,
+                    CanvasDisplayOptions {
+                        max_label_width: 8,
+                        max_input_width: Some(inner_width),
+                        wrap_active_field: true,
+                        ..Default::default()
+                    },
+                );
+            })
+            .unwrap();
+        terminal.backend().buffer().clone()
+    }
+
+    #[cfg(feature = "field-wrap")]
+    #[test]
+    fn wrap_active_field_expands_while_typing_and_holds_in_normal_mode() {
+        use crate::canvas::actions::CanvasAction;
+
+        let inner_width: u16 = 7;
+        let field_x: u16 = 7;
+        let mut editor = EditorCore::new(Provider::new(&["", "beta"]));
+        let _ = editor.execute(CanvasAction::EnterEditModeAfter);
+        for _ in 0..10 {
+            let _ = editor.execute(CanvasAction::InsertChar('x'));
+        }
+
+        // Ten chars in a 7-wide field: 7 on the first row, 3 on the second,
+        // cursor cell right after them, and the next field pushed to row 2.
+        let buffer = draw_wrapped(&editor, inner_width);
+        for x in field_x..field_x + 7 {
+            assert_eq!(buffer[(x, 0)].symbol(), "x", "first wrapped row");
+        }
+        for x in field_x..field_x + 3 {
+            assert_eq!(buffer[(x, 1)].symbol(), "x", "second wrapped row");
+        }
+        let cursor_cell = &buffer[(field_x + 3, 1)];
+        assert_eq!(cursor_cell.bg, Color::Green, "insert cursor after last char");
+        assert_eq!(buffer[(0, 2)].symbol(), "s", "second label shifted down");
+
+        // Leaving insert mode keeps the field expanded: it is still active.
+        let _ = editor.execute(CanvasAction::ExitEditMode);
+        let buffer = draw_wrapped(&editor, inner_width);
+        assert_eq!(buffer[(field_x + 2, 1)].symbol(), "x");
+        assert_eq!(buffer[(0, 2)].symbol(), "s", "still expanded in normal mode");
+    }
+
+    #[cfg(feature = "field-wrap")]
+    #[test]
+    fn wrap_collapses_when_cursor_moves_to_another_field() {
+        use crate::canvas::actions::CanvasAction;
+
+        let inner_width: u16 = 7;
+        let field_x: u16 = 7;
+        let mut editor = EditorCore::new(Provider::new(&["", "beta"]));
+        let _ = editor.execute(CanvasAction::EnterEditModeAfter);
+        for _ in 0..10 {
+            let _ = editor.execute(CanvasAction::InsertChar('x'));
+        }
+        let _ = editor.execute(CanvasAction::ExitEditMode);
+        assert!(editor.move_down());
+
+        // The overflowing field is no longer active, so it collapses back to a
+        // single clipped row and the second field returns to row 1.
+        let buffer = draw_wrapped(&editor, inner_width);
+        assert_eq!(buffer[(field_x + 6, 0)].symbol(), "$", "clipped with indicator");
+        assert_eq!(buffer[(0, 1)].symbol(), "s", "second label back on row 1");
+        assert_eq!(buffer[(field_x, 1)].symbol(), "b", "second value on row 1");
+    }
+
+    #[cfg(feature = "field-wrap")]
+    #[test]
+    fn wrap_active_field_fitting_text_stays_single_row() {
+        use crate::canvas::actions::CanvasAction;
+
+        let mut editor = EditorCore::new(Provider::new(&["", "beta"]));
+        let _ = editor.execute(CanvasAction::EnterEditModeAfter);
+        for _ in 0..3 {
+            let _ = editor.execute(CanvasAction::InsertChar('x'));
+        }
+
+        let buffer = draw_wrapped(&editor, 7);
+        assert_eq!(buffer[(10, 0)].bg, Color::Green, "cursor right after text");
+        assert_eq!(buffer[(0, 1)].symbol(), "s", "second label undisturbed");
     }
 
     #[test]
