@@ -484,6 +484,8 @@ fn render_canvas_with_highlight_and_options<T: CanvasTheme, D: DataProvider>(
         active_completion,
         opts,
         draw_cursor,
+        #[cfg(feature = "field-wrap")]
+        &ui_state.active_wrap_width,
     )
 }
 
@@ -520,6 +522,7 @@ fn render_canvas_fields_with_options<T: CanvasTheme, F1, F2>(
     active_completion: Option<String>,
     opts: CanvasDisplayOptions,
     draw_cursor: bool,
+    #[cfg(feature = "field-wrap")] wrap_width_sink: &std::cell::Cell<Option<u16>>,
 ) -> Option<Rect>
 where
     F1: Fn(usize) -> String,
@@ -544,15 +547,26 @@ where
             .map_or(true, |row_wrap| row_wrap(*current_field_idx));
 
     #[cfg(feature = "field-wrap")]
-    let active_extra_rows: u16 = if active_wrap_on && *current_field_idx < inputs.len() {
-        let wrap_width = opts.input_width_for_row(
+    let active_wrap_width: Option<u16> = if active_wrap_on && *current_field_idx < inputs.len() {
+        Some(opts.input_width_for_row(
             *current_field_idx,
             available_input_width,
             field_max_input_widths
                 .get(*current_field_idx)
                 .copied()
                 .flatten(),
-        );
+        ))
+    } else {
+        None
+    };
+
+    // Publish the active field's wrap width so vertical navigation can move
+    // through the wrapped visual rows before leaving the field.
+    #[cfg(feature = "field-wrap")]
+    wrap_width_sink.set(active_wrap_width);
+
+    #[cfg(feature = "field-wrap")]
+    let active_extra_rows: u16 = if let Some(wrap_width) = active_wrap_width {
         let text = get_display_value(*current_field_idx);
         let mut content = text.clone();
         if let Some(completion) = active_completion.as_deref() {
@@ -1354,6 +1368,39 @@ mod tests {
         let buffer = draw_wrapped(&editor, inner_width);
         assert_eq!(buffer[(field_x + 2, 1)].symbol(), "x");
         assert_eq!(buffer[(0, 2)].symbol(), "s", "still expanded in normal mode");
+    }
+
+    #[cfg(feature = "field-wrap")]
+    #[test]
+    fn normal_mode_vertical_moves_walk_wrapped_rows_before_leaving_field() {
+        // 17 chars in a 7-wide field: row 0 holds 7, continuation rows hold 5
+        // behind the "↪ " marker → visual rows are chars 0..7, 7..12, 12..17.
+        let text = "x".repeat(17);
+        let mut editor = EditorCore::new(Provider::new(&[text.as_str(), "beta"]));
+
+        // Rendering publishes the active field's wrap width for navigation.
+        let _ = draw_wrapped(&editor, 7);
+
+        assert!(editor.move_down(), "first j moves to second visual row");
+        assert_eq!(editor.current_field(), 0, "still in the wrapped field");
+        assert_eq!(editor.cursor_position(), 7);
+
+        assert!(editor.move_down(), "second j moves to third visual row");
+        assert_eq!(editor.current_field(), 0);
+        assert_eq!(editor.cursor_position(), 12);
+
+        assert!(editor.move_down(), "third j leaves the field");
+        assert_eq!(editor.current_field(), 1, "collapsed and moved to next field");
+
+        assert!(editor.move_up(), "k re-enters the wrapped field");
+        assert_eq!(editor.current_field(), 0);
+        let _ = draw_wrapped(&editor, 7);
+        while editor.cursor_position() > 7 {
+            assert!(editor.move_up(), "k walks back up the visual rows");
+            assert_eq!(editor.current_field(), 0);
+        }
+        assert!(editor.move_up(), "k from a middle row stays in the field");
+        assert_eq!(editor.current_field(), 0);
     }
 
     #[cfg(feature = "field-wrap")]

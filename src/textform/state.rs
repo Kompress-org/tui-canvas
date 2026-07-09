@@ -633,6 +633,7 @@ impl<D: DataProvider> TextFormState<D> {
             _ => None,
         };
         let before_field = self.core.current_field();
+        let before_cursor = self.core.cursor_position();
 
         let mut result = ActionResult::Success;
         for _ in 0..count {
@@ -640,7 +641,11 @@ impl<D: DataProvider> TextFormState<D> {
         }
 
         if let Some(boundary) = boundary {
-            let moved = self.core.current_field() != before_field;
+            // A cursor move within the same field also counts as movement: with
+            // field-wrap, j/k walk the wrapped visual rows of the active field
+            // without changing fields, and that must not read as a boundary exit.
+            let moved = self.core.current_field() != before_field
+                || self.core.cursor_position() != before_cursor;
             return key_outcome_for_vertical_navigation(moved, boundary);
         }
 

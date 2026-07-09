@@ -215,6 +215,37 @@ pub(crate) fn wrapped_row_count(text: &str, width: u16) -> u16 {
     walker.row + 1
 }
 
+/// Char index of the cell on wrapped visual row `target_row` closest to (but
+/// not past) display column `target_col`, under the same placement rule as
+/// [`wrap_line_by_display_cols`]. Falls back to the row's first character when
+/// `target_col` lands before the row's content, and to the end of the text
+/// when the row holds no characters (the blank cursor row).
+#[cfg(feature = "field-wrap")]
+pub(crate) fn char_index_at_wrapped_rowcol(
+    text: &str,
+    target_row: u16,
+    target_col: u16,
+    width: u16,
+) -> usize {
+    if width == 0 {
+        return 0;
+    }
+
+    let mut walker = WrapWalker::new(width);
+    let mut result: Option<usize> = None;
+    for (i, ch) in text.chars().enumerate() {
+        let w = UnicodeWidthChar::width(ch).unwrap_or(0) as u16;
+        let (row, col) = walker.place(w);
+        if row > target_row {
+            break;
+        }
+        if row == target_row && (result.is_none() || col <= target_col) {
+            result = Some(i);
+        }
+    }
+    result.unwrap_or_else(|| text.chars().count())
+}
+
 /// (row, col) of the cursor cell when `text` is hard-wrapped to `width`
 /// columns. `cursor_chars` past the end addresses the blank cursor cell one
 /// column after the last character.
