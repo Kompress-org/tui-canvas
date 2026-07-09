@@ -51,6 +51,11 @@ pub trait DataProvider {
     /// Set field value (library calls this when text changes)
     fn set_field_value(&mut self, index: usize, value: String);
 
+    /// Optional maximum visual width for a single field.
+    fn max_input_width(&self, _field_index: usize) -> Option<u16> {
+        None
+    }
+
     /// Capture the full editable content as a flat list of field values, for
     /// undo/redo history. The default collects every field value in order.
     ///

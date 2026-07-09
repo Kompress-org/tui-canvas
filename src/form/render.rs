@@ -91,11 +91,17 @@ impl Default for CanvasDisplayOptions {
 }
 
 impl CanvasDisplayOptions {
-    fn input_width_for_row(self, row_index: usize, available_width: u16) -> u16 {
+    fn input_width_for_row(
+        self,
+        row_index: usize,
+        available_width: u16,
+        field_max_input_width: Option<u16>,
+    ) -> u16 {
         let width = if let Some(row_input_width) = self.row_input_width {
             row_input_width(row_index, available_width)
         } else {
-            self.max_input_width
+            field_max_input_width
+                .or(self.max_input_width)
                 .map(|max_width| max_width.min(available_width))
                 .unwrap_or(available_width)
         };
@@ -399,9 +405,11 @@ fn render_canvas_with_highlight_and_options<T: CanvasTheme, D: DataProvider>(
     let field_count = data_provider.field_count();
     let mut fields: Vec<&str> = Vec::with_capacity(field_count);
     let mut inputs: Vec<String> = Vec::with_capacity(field_count);
+    let mut field_max_input_widths: Vec<Option<u16>> = Vec::with_capacity(field_count);
 
     for i in 0..field_count {
         fields.push(data_provider.field_name(i));
+        field_max_input_widths.push(data_provider.max_input_width(i));
         #[cfg(feature = "validation")]
         {
             inputs.push(editor.display_text_for_field(i));
@@ -418,6 +426,7 @@ fn render_canvas_with_highlight_and_options<T: CanvasTheme, D: DataProvider>(
         f,
         area,
         &fields,
+        &field_max_input_widths,
         &current_field_idx,
         &inputs,
         theme,
@@ -466,6 +475,7 @@ fn render_canvas_fields_with_options<T: CanvasTheme, F1, F2>(
     f: &mut Frame,
     area: Rect,
     fields: &[&str],
+    field_max_input_widths: &[Option<u16>],
     current_field_idx: &usize,
     inputs: &[String],
     theme: &T,
@@ -502,7 +512,11 @@ where
         let input_row = Rect {
             x: area.x + label_width,
             y: area.y + i as u16,
-            width: opts.input_width_for_row(i, available_input_width),
+            width: opts.input_width_for_row(
+                i,
+                available_input_width,
+                field_max_input_widths.get(i).copied().flatten(),
+            ),
             height: 1,
         };
         let inner_width = input_row.width;
@@ -945,12 +959,21 @@ mod tests {
 
     struct Provider {
         values: Vec<String>,
+        max_widths: Vec<Option<u16>>,
     }
 
     impl Provider {
         fn new(values: &[&str]) -> Self {
             Self {
                 values: values.iter().map(|value| value.to_string()).collect(),
+                max_widths: vec![None; values.len()],
+            }
+        }
+
+        fn with_max_widths(values: &[&str], max_widths: &[Option<u16>]) -> Self {
+            Self {
+                values: values.iter().map(|value| value.to_string()).collect(),
+                max_widths: max_widths.to_vec(),
             }
         }
     }
@@ -970,6 +993,10 @@ mod tests {
 
         fn field_value(&self, index: usize) -> &str {
             &self.values[index]
+        }
+
+        fn max_input_width(&self, index: usize) -> Option<u16> {
+            self.max_widths.get(index).copied().flatten()
         }
 
         fn set_field_value(&mut self, index: usize, value: String) {
@@ -1021,6 +1048,41 @@ mod tests {
         assert_eq!(buffer[(0, 0)].fg, Color::Yellow);
         assert_eq!(buffer[(0, 1)].fg, Color::White);
         assert_eq!(buffer[(8, 0)].bg, Color::DarkGray);
+    }
+
+    #[test]
+    fn provider_max_input_width_applies_to_only_matching_row() {
+        let editor = EditorCore::new(Provider::with_max_widths(
+            &["abcdef", "abcdef"],
+            &[Some(3), None],
+        ));
+
+        let backend = TestBackend::new(20, 4);
+        let mut terminal = Terminal::new(backend).unwrap();
+
+        terminal
+            .draw(|frame| {
+                render_canvas_with_options(
+                    frame,
+                    frame.area(),
+                    &editor,
+                    &DefaultCanvasTheme,
+                    CanvasDisplayOptions {
+                        max_label_width: 8,
+                        max_input_width: None,
+                        row_input_width: None,
+                        ..Default::default()
+                    },
+                );
+            })
+            .unwrap();
+
+        let buffer = terminal.backend().buffer();
+        assert_eq!(buffer[(7, 0)].symbol(), "a");
+        assert_eq!(buffer[(8, 0)].symbol(), "b");
+        assert_eq!(buffer[(9, 0)].symbol(), "$");
+        assert_eq!(buffer[(10, 0)].symbol(), " ");
+        assert_eq!(buffer[(12, 1)].symbol(), "f");
     }
 
     #[test]
