@@ -82,6 +82,21 @@ pub struct CanvasDisplayOptions {
     /// back to a single clipped row. Inactive fields always stay collapsed.
     #[cfg(feature = "field-wrap")]
     pub wrap_active_field: bool,
+    /// Optional per-row opt-out from [`Self::wrap_active_field`].
+    ///
+    /// The callback receives the row index; returning `false` keeps that row
+    /// on classic single-row indicator scrolling even while it is active:
+    ///
+    /// ```rust
+    /// # use canvas::CanvasDisplayOptions;
+    /// let opts = CanvasDisplayOptions {
+    ///     wrap_active_field: true,
+    ///     row_wrap: Some(|row| row != 2),
+    ///     ..Default::default()
+    /// };
+    /// ```
+    #[cfg(feature = "field-wrap")]
+    pub row_wrap: Option<fn(usize) -> bool>,
 }
 
 impl Default for CanvasDisplayOptions {
@@ -93,6 +108,8 @@ impl Default for CanvasDisplayOptions {
             row_input_width: None,
             #[cfg(feature = "field-wrap")]
             wrap_active_field: false,
+            #[cfg(feature = "field-wrap")]
+            row_wrap: None,
         }
     }
 }
@@ -521,7 +538,13 @@ where
     // extra rows. Row count and cursor row come from the same wrap walker that
     // later splits the line, keeping the cursor cell on its glyph.
     #[cfg(feature = "field-wrap")]
-    let active_extra_rows: u16 = if opts.wrap_active_field && *current_field_idx < inputs.len() {
+    let active_wrap_on = opts.wrap_active_field
+        && opts
+            .row_wrap
+            .map_or(true, |row_wrap| row_wrap(*current_field_idx));
+
+    #[cfg(feature = "field-wrap")]
+    let active_extra_rows: u16 = if active_wrap_on && *current_field_idx < inputs.len() {
         let wrap_width = opts.input_width_for_row(
             *current_field_idx,
             available_input_width,
@@ -592,7 +615,7 @@ where
         // expanded rect and place the cursor by (row, col) instead of via
         // horizontal scrolling, then skip the single-row path entirely.
         #[cfg(feature = "field-wrap")]
-        if opts.wrap_active_field && is_active {
+        if active_wrap_on && is_active {
             let line = match highlight_state {
                 HighlightState::Off => {
                     if draw_cursor {
@@ -621,7 +644,11 @@ where
                     is_active,
                 ),
             };
-            let lines = crate::gui_utils::wrap_line_by_display_cols(line, inner_width);
+            let lines = crate::gui_utils::wrap_line_by_display_cols(
+                line,
+                inner_width,
+                active_text_style(theme),
+            );
             let paragraph = Paragraph::new(lines)
                 .style(active_text_style(theme))
                 .alignment(Alignment::Left);
@@ -1306,16 +1333,19 @@ mod tests {
             let _ = editor.execute(CanvasAction::InsertChar('x'));
         }
 
-        // Ten chars in a 7-wide field: 7 on the first row, 3 on the second,
-        // cursor cell right after them, and the next field pushed to row 2.
+        // Ten chars in a 7-wide field: 7 on the first row, then a continuation
+        // row starting with the "↪ " marker followed by the remaining 3 chars,
+        // the cursor cell right after them, and the next field pushed to row 2.
         let buffer = draw_wrapped(&editor, inner_width);
         for x in field_x..field_x + 7 {
             assert_eq!(buffer[(x, 0)].symbol(), "x", "first wrapped row");
         }
-        for x in field_x..field_x + 3 {
+        assert_eq!(buffer[(field_x, 1)].symbol(), "↪", "continuation marker");
+        assert_eq!(buffer[(field_x + 1, 1)].symbol(), " ");
+        for x in field_x + 2..field_x + 5 {
             assert_eq!(buffer[(x, 1)].symbol(), "x", "second wrapped row");
         }
-        let cursor_cell = &buffer[(field_x + 3, 1)];
+        let cursor_cell = &buffer[(field_x + 5, 1)];
         assert_eq!(cursor_cell.bg, Color::Green, "insert cursor after last char");
         assert_eq!(buffer[(0, 2)].symbol(), "s", "second label shifted down");
 
@@ -1324,6 +1354,47 @@ mod tests {
         let buffer = draw_wrapped(&editor, inner_width);
         assert_eq!(buffer[(field_x + 2, 1)].symbol(), "x");
         assert_eq!(buffer[(0, 2)].symbol(), "s", "still expanded in normal mode");
+    }
+
+    #[cfg(feature = "field-wrap")]
+    #[test]
+    fn row_wrap_opts_a_field_out_of_wrapping() {
+        use crate::canvas::actions::CanvasAction;
+
+        let inner_width: u16 = 7;
+        let field_x: u16 = 7;
+        let mut editor = EditorCore::new(Provider::new(&["", "beta"]));
+        let _ = editor.execute(CanvasAction::EnterEditModeAfter);
+        for _ in 0..10 {
+            let _ = editor.execute(CanvasAction::InsertChar('x'));
+        }
+
+        let backend = TestBackend::new(20, 6);
+        let mut terminal = Terminal::new(backend).unwrap();
+        terminal
+            .draw(|frame| {
+                render_canvas_with_options(
+                    frame,
+                    frame.area(),
+                    &editor,
+                    &DefaultCanvasTheme,
+                    CanvasDisplayOptions {
+                        max_label_width: 8,
+                        max_input_width: Some(inner_width),
+                        wrap_active_field: true,
+                        row_wrap: Some(|row| row != 0),
+                        ..Default::default()
+                    },
+                );
+            })
+            .unwrap();
+
+        // Field 0 is opted out: despite overflowing it stays a single scrolled
+        // row and the second field keeps its place on row 1.
+        let buffer = terminal.backend().buffer();
+        assert_eq!(buffer[(0, 1)].symbol(), "s", "second label not shifted");
+        assert_eq!(buffer[(field_x, 1)].symbol(), "b", "second value on row 1");
+        assert_ne!(buffer[(field_x, 1)].symbol(), "x", "no wrapped content");
     }
 
     #[cfg(feature = "field-wrap")]

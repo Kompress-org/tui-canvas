@@ -108,35 +108,90 @@ pub(crate) fn compute_h_scroll_with_padding(
     (h, left_cols)
 }
 
-/// Hard-wrap a styled line into visual rows of at most `width` display
-/// columns, preserving span styles. A wide character that would straddle a
-/// row boundary moves entirely to the next row. Placement matches
-/// [`wrapped_cursor_position`] exactly, so cursor coordinates computed there
-/// always land on the glyph this function put in that cell.
+/// Marker drawn at the start of every wrapped continuation row of an
+/// expanded form field.
 #[cfg(feature = "field-wrap")]
-pub(crate) fn wrap_line_by_display_cols(line: Line<'_>, width: u16) -> Vec<Line<'static>> {
+pub(crate) const WRAP_CONTINUATION_PREFIX: &str = "↪ ";
+
+/// Shared placement rule for hard-wrapping a field to `width` display
+/// columns: rows after the first start behind the continuation marker, and a
+/// character that would straddle a row boundary moves entirely to the next
+/// row. Splitting ([`wrap_line_by_display_cols`]), row counting
+/// ([`wrapped_row_count`]) and cursor mapping ([`wrapped_cursor_position`])
+/// all walk cells through this one struct, so the cursor cell always lands on
+/// the glyph the splitter put there.
+#[cfg(feature = "field-wrap")]
+struct WrapWalker {
+    width: u16,
+    prefix_cols: u16,
+    row: u16,
+    col: u16,
+}
+
+#[cfg(feature = "field-wrap")]
+impl WrapWalker {
+    fn new(width: u16) -> Self {
+        let marker_cols = display_width(WRAP_CONTINUATION_PREFIX);
+        Self {
+            width,
+            // A field narrower than the marker drops it rather than wrapping
+            // rows with no room left for content.
+            prefix_cols: if width > marker_cols { marker_cols } else { 0 },
+            row: 0,
+            col: 0,
+        }
+    }
+
+    fn row_start(&self) -> u16 {
+        if self.row == 0 { 0 } else { self.prefix_cols }
+    }
+
+    /// Place the next cell of `w` display columns; returns its (row, col).
+    fn place(&mut self, w: u16) -> (u16, u16) {
+        if self.col + w > self.width && self.col > self.row_start() {
+            self.row += 1;
+            self.col = self.prefix_cols;
+        }
+        let pos = (self.row, self.col);
+        self.col = self.col.saturating_add(w);
+        pos
+    }
+}
+
+/// Hard-wrap a styled line into visual rows of at most `width` display
+/// columns, preserving span styles. Continuation rows are prefixed with
+/// [`WRAP_CONTINUATION_PREFIX`] styled as `prefix_style`.
+#[cfg(feature = "field-wrap")]
+pub(crate) fn wrap_line_by_display_cols(
+    line: Line<'_>,
+    width: u16,
+    prefix_style: Style,
+) -> Vec<Line<'static>> {
     if width == 0 {
         return vec![Line::from("")];
     }
 
+    let mut walker = WrapWalker::new(width);
     let mut rows: Vec<Vec<Span<'static>>> = vec![Vec::new()];
-    let mut col: u16 = 0;
 
     for span in &line.spans {
         let mut chunk = String::new();
         for ch in span.content.chars() {
             let w = UnicodeWidthChar::width(ch).unwrap_or(0) as u16;
-            if col + w > width && col > 0 {
+            let (row, _) = walker.place(w);
+            if row as usize >= rows.len() {
                 if !chunk.is_empty() {
                     rows.last_mut()
                         .unwrap()
                         .push(Span::styled(std::mem::take(&mut chunk), span.style));
                 }
-                rows.push(Vec::new());
-                col = 0;
+                let mut new_row = Vec::new();
+                if walker.prefix_cols > 0 {
+                    new_row.push(Span::styled(WRAP_CONTINUATION_PREFIX, prefix_style));
+                }
+                rows.push(new_row);
             }
             chunk.push(ch);
-            col = col.saturating_add(w);
         }
         if !chunk.is_empty() {
             rows.last_mut().unwrap().push(Span::styled(chunk, span.style));
@@ -152,52 +207,34 @@ pub(crate) fn wrapped_row_count(text: &str, width: u16) -> u16 {
     if width == 0 {
         return 1;
     }
-    let mut row: u16 = 0;
-    let mut col: u16 = 0;
+    let mut walker = WrapWalker::new(width);
     for ch in text.chars() {
         let w = UnicodeWidthChar::width(ch).unwrap_or(0) as u16;
-        if col + w > width && col > 0 {
-            row += 1;
-            col = 0;
-        }
-        col = col.saturating_add(w);
+        walker.place(w);
     }
-    row + 1
+    walker.row + 1
 }
 
 /// (row, col) of the cursor cell when `text` is hard-wrapped to `width`
 /// columns. `cursor_chars` past the end addresses the blank cursor cell one
-/// column after the last character. Uses the same placement rule as
-/// [`wrap_line_by_display_cols`].
+/// column after the last character.
 #[cfg(feature = "field-wrap")]
 pub(crate) fn wrapped_cursor_position(text: &str, cursor_chars: usize, width: u16) -> (u16, u16) {
     if width == 0 {
         return (0, 0);
     }
 
-    let mut row: u16 = 0;
-    let mut col: u16 = 0;
+    let mut walker = WrapWalker::new(width);
     for (i, ch) in text.chars().enumerate() {
         let w = UnicodeWidthChar::width(ch).unwrap_or(0) as u16;
         if i == cursor_chars {
-            if col + w.max(1) > width && col > 0 {
-                return (row + 1, 0);
-            }
-            return (row, col);
+            return walker.place(w.max(1));
         }
-        if col + w > width && col > 0 {
-            row += 1;
-            col = 0;
-        }
-        col = col.saturating_add(w);
+        walker.place(w);
     }
 
     // Past the end: the blank cursor cell is one column wide.
-    if col + 1 > width && col > 0 {
-        (row + 1, 0)
-    } else {
-        (row, col)
-    }
+    walker.place(1)
 }
 
 #[cfg(feature = "gui")]
