@@ -15,7 +15,6 @@ use crate::data_provider::DataProvider;
 use crate::editor::EditorCore;
 use crate::gui_utils::{
     clip_line_with_indicator_padded, compute_h_scroll_with_padding, display_width,
-    effective_right_pad,
 };
 use unicode_width::UnicodeWidthChar;
 
@@ -202,7 +201,16 @@ fn render_active_line_with_indicator<T: CanvasTheme>(
     }
 
     let total_cols = display_width(typed_text);
-    let (h_scroll, left_cols) = compute_h_scroll_with_padding(cursor_cols, total_cols, width);
+    // In insert mode the scroll-ahead margin applies even to fitting text, so the
+    // cursor starts holding its distance from the right edge before the text
+    // overflows instead of hitting the edge and snapping back on overflow. In the
+    // other modes fitting text must not scroll, or the cursor drifts off the
+    // glyph it sits on while merely moving right.
+    let (h_scroll, left_cols) = if total_cols > width || mode == AppMode::Ins {
+        compute_h_scroll_with_padding(cursor_cols, total_cols, width)
+    } else {
+        (0, 0)
+    };
 
     (
         clip_line_with_indicator_padded(
@@ -548,10 +556,18 @@ where
                             .saturating_add(UnicodeWidthChar::width(ch).unwrap_or(0) as u16);
                     }
                     let total_cols = display_width(&typed_text);
-                    let (hs, lc) =
-                        compute_h_scroll_with_padding(cursor_cols, total_cols, inner_width);
-                    h_scroll_for_cursor = hs;
-                    left_offset_for_cursor = lc;
+                    // Only scroll when the text actually overflows the field. The
+                    // highlighted line below is clipped under the same condition,
+                    // so computing a non-zero scroll here (which
+                    // `compute_h_scroll_with_padding` does even for fitting text,
+                    // to reserve a right-hand margin) would shift the cursor while
+                    // leaving the un-clipped selection in place — desyncing them.
+                    if total_cols > inner_width {
+                        let (hs, lc) =
+                            compute_h_scroll_with_padding(cursor_cols, total_cols, inner_width);
+                        h_scroll_for_cursor = hs;
+                        left_offset_for_cursor = lc;
+                    }
                 }
 
                 // Clip the highlighted line when text overflows, preserving
@@ -930,10 +946,14 @@ fn cursor_position_scrolled(
 
     let mut visible_x = cols.saturating_sub(h_scroll).saturating_add(left_offset);
 
-    let total_cols = display_width(text);
-    let limit = field_rect
-        .width
-        .saturating_sub(1 + effective_right_pad(cols, total_cols));
+    // Clamp only to the field's right edge. The right-hand scroll margin
+    // (`RIGHT_PAD`, via `effective_right_pad`) is a *scrolling* concern and is
+    // already accounted for by `compute_h_scroll_with_padding` when it decides
+    // `h_scroll`. Subtracting it again here as a hard clamp double-counts the
+    // margin: near the end of a field whose text fits without scrolling it pulls
+    // the block cursor left of the glyph it belongs to, so the cursor no longer
+    // sits on the same cell as the selection highlight / rendered character.
+    let limit = field_rect.width.saturating_sub(1);
     if visible_x > limit {
         visible_x = limit;
     }
@@ -1001,6 +1021,113 @@ mod tests {
 
         fn set_field_value(&mut self, index: usize, value: String) {
             self.values[index] = value;
+        }
+    }
+
+    #[test]
+    fn diag_probe() {
+        use crate::canvas::actions::CanvasAction;
+        let text = std::env::var("DIAG_TEXT").unwrap_or_else(|_| "LUBOVNA".to_string());
+        let iw: u16 = std::env::var("DIAG_IW").ok().and_then(|s| s.parse().ok()).unwrap_or(7);
+        let sel = std::env::var("DIAG_SEL").is_ok();
+        let n = text.chars().count();
+        println!("text='{text}' len={n} iw={iw} sel={sel} ({})",
+            if iw >= n as u16 { "FITS" } else { "OVERFLOW" });
+        let mut editor = EditorCore::new(Provider::new(&[text.as_str(), "beta"]));
+        editor.set_keybinding_preset(crate::keybindings::BuiltinCanvasKeybindingPreset::Helix);
+        if sel {
+            let _ = editor.execute(CanvasAction::EnterHighlightMode);
+        }
+        for step in 0..(n + 3) {
+            let backend = TestBackend::new(40, 4);
+            let mut terminal = Terminal::new(backend).unwrap();
+            terminal
+                .draw(|frame| {
+                    render_canvas_with_options(
+                        frame,
+                        frame.area(),
+                        &editor,
+                        &DefaultCanvasTheme,
+                        CanvasDisplayOptions {
+                            max_label_width: 8,
+                            max_input_width: Some(iw),
+                            row_input_width: None,
+                            ..Default::default()
+                        },
+                    );
+                })
+                .unwrap();
+            let buffer = terminal.backend().buffer();
+            let mut syms = String::new();
+            let mut marks = String::new();
+            for x in 7..(7 + iw) {
+                let cell = &buffer[(x, 0)];
+                syms.push_str(cell.symbol());
+                let m = match (cell.bg, cell.fg) {
+                    (Color::Blue, Color::Yellow) => 'S',
+                    (_, Color::Black) => 'C',
+                    _ => '.',
+                };
+                marks.push(m);
+            }
+            let sc: Vec<usize> = marks.char_indices().filter(|(_, m)| *m == 'S' || *m == 'C').map(|(i, _)| i).collect();
+            let gap = sc.windows(2).any(|w| w[1] != w[0] + 1);
+            println!("  step={step:2} raw={} disp={} [{syms}] {marks}{}",
+                editor.cursor_position(), editor.display_cursor_position(),
+                if gap { "  <<GAP" } else { "" });
+            let _ = editor.execute(CanvasAction::MoveRight);
+        }
+    }
+
+    #[test]
+    fn insert_mode_typing_holds_cursor_before_right_edge() {
+        use crate::canvas::actions::CanvasAction;
+
+        let inner_width: u16 = 7;
+        let field_x: u16 = 7;
+        let mut editor = EditorCore::new(Provider::new(&["", "beta"]));
+        let _ = editor.execute(CanvasAction::EnterEditModeAfter);
+
+        // Once the cursor would come within the end-of-line scroll margin of the
+        // right edge, it must hold position there instead of reaching the edge
+        // and snapping back when the text starts overflowing.
+        let held_x = field_x + inner_width - 1 - crate::gui_utils::END_RIGHT_PAD;
+
+        for n in 1..=12u16 {
+            let _ = editor.execute(CanvasAction::InsertChar('x'));
+
+            let backend = TestBackend::new(20, 4);
+            let mut terminal = Terminal::new(backend).unwrap();
+            terminal
+                .draw(|frame| {
+                    render_canvas_with_options(
+                        frame,
+                        frame.area(),
+                        &editor,
+                        &DefaultCanvasTheme,
+                        CanvasDisplayOptions {
+                            max_label_width: 8,
+                            max_input_width: Some(inner_width),
+                            row_input_width: None,
+                            ..Default::default()
+                        },
+                    );
+                })
+                .unwrap();
+
+            let buffer = terminal.backend().buffer();
+            let cursor_x = (field_x..field_x + inner_width)
+                .find(|&x| {
+                    let cell = &buffer[(x, 0)];
+                    cell.bg == Color::Green && cell.fg == Color::Black
+                })
+                .unwrap_or_else(|| panic!("no insert cursor cell found after {n} chars"));
+
+            let expected = (field_x + n).min(held_x);
+            assert_eq!(
+                cursor_x, expected,
+                "cursor at wrong column after typing {n} chars"
+            );
         }
     }
 
