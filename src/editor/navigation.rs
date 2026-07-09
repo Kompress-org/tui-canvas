@@ -67,12 +67,6 @@ impl<D: DataProvider> EditorCore<D> {
         // which would otherwise degrade undo to one character at a time.
         self.break_undo_coalescing();
 
-        // The published wrap width belongs to the field being left; drop it so
-        // repeated moves before the next render don't wrap-walk the new field
-        // with a stale width. The render pass re-publishes it every frame.
-        #[cfg(feature = "field-wrap")]
-        self.ui_state.active_wrap_width.set(None);
-
         #[cfg(feature = "validation")]
         self.ui_state.validation.clear_last_switch_block();
 
@@ -148,23 +142,44 @@ impl<D: DataProvider> EditorCore<D> {
         self.transition_to_field(last_field)
     }
 
+    /// Wrap width of `field` as published by the last render pass, when that
+    /// field renders wrapped (field-wrap).
+    #[cfg(feature = "field-wrap")]
+    fn field_wrap_width(&self, field: usize) -> Option<u16> {
+        let width = self
+            .ui_state
+            .field_wrap_widths
+            .borrow()
+            .get(field)
+            .copied()
+            .flatten()?;
+        (width > 0).then_some(width)
+    }
+
+    /// Move the cursor to the visual row of the wrapped active field nearest
+    /// its ideal column, without disturbing the ideal column itself: walking
+    /// through a wrapped field and back out must return the cursor to where
+    /// it started.
+    #[cfg(feature = "field-wrap")]
+    fn set_cursor_to_wrapped_row(&mut self, text: &str, target_row: u16, col: u16, width: u16) {
+        let target = crate::gui_utils::char_index_at_wrapped_rowcol(text, target_row, col, width);
+        let ideal_cursor_column = self.ui_state.ideal_cursor_column;
+        self.set_cursor_for_mode(target, text.chars().count());
+        self.ui_state.ideal_cursor_column = ideal_cursor_column;
+    }
+
     /// Move one visual row within the active field when it renders wrapped
     /// across several rows (field-wrap). Returns false when the cursor sits on
     /// the field's first/last visual row — the caller then leaves the field —
-    /// or when the active field is not wrapped at all. The wrap width is
-    /// published by the render pass each frame.
+    /// or when the active field is not wrapped at all.
     #[cfg(feature = "field-wrap")]
     fn move_within_wrapped_field(&mut self, down: bool) -> bool {
-        let Some(width) = self.ui_state.active_wrap_width.get() else {
+        let Some(width) = self.field_wrap_width(self.ui_state.current_field) else {
             return false;
         };
-        if width == 0 {
-            return false;
-        }
 
         let text = self.current_text().to_string();
-        let char_len = text.chars().count();
-        let cursor = self.cursor_position().min(char_len);
+        let cursor = self.cursor_position().min(text.chars().count());
         let (row, col) = crate::gui_utils::wrapped_cursor_position(&text, cursor, width);
         let target_row = if down {
             // The cursor itself can occupy a blank row past the content, so
@@ -181,10 +196,26 @@ impl<D: DataProvider> EditorCore<D> {
             row - 1
         };
 
-        let target = crate::gui_utils::char_index_at_wrapped_rowcol(&text, target_row, col, width);
-        self.set_cursor_for_mode(target, char_len);
-        self.ui_state.ideal_cursor_column = self.ui_state.cursor_pos;
+        self.set_cursor_to_wrapped_row(&text, target_row, col, width);
         true
+    }
+
+    /// After entering a wrapped field vertically, land on the visual row
+    /// adjacent to where the cursor came from — the last row when arriving
+    /// from below, the first when arriving from above — at the ideal column.
+    #[cfg(feature = "field-wrap")]
+    fn enter_wrapped_field_edge_row(&mut self, from_below: bool) {
+        let Some(width) = self.field_wrap_width(self.ui_state.current_field) else {
+            return;
+        };
+        let text = self.current_text().to_string();
+        let target_row = if from_below {
+            crate::gui_utils::wrapped_row_count(&text, width).saturating_sub(1)
+        } else {
+            0
+        };
+        let col = self.ui_state.ideal_cursor_column.min(u16::MAX as usize) as u16;
+        self.set_cursor_to_wrapped_row(&text, target_row, col, width);
     }
 
     /// Move to previous field (vim k / up)
@@ -199,7 +230,13 @@ impl<D: DataProvider> EditorCore<D> {
         }
         let before = self.ui_state.current_field;
         let new_field = self.ui_state.current_field - 1;
-        self.transition_to_field(new_field).is_ok() && self.ui_state.current_field != before
+        let moved =
+            self.transition_to_field(new_field).is_ok() && self.ui_state.current_field != before;
+        #[cfg(feature = "field-wrap")]
+        if moved {
+            self.enter_wrapped_field_edge_row(true);
+        }
+        moved
     }
 
     /// Move to next field (vim j / down)
@@ -215,7 +252,13 @@ impl<D: DataProvider> EditorCore<D> {
         }
         let before = self.ui_state.current_field;
         let new_field = self.ui_state.current_field + 1;
-        self.transition_to_field(new_field).is_ok() && self.ui_state.current_field != before
+        let moved =
+            self.transition_to_field(new_field).is_ok() && self.ui_state.current_field != before;
+        #[cfg(feature = "field-wrap")]
+        if moved {
+            self.enter_wrapped_field_edge_row(false);
+        }
+        moved
     }
 
     /// Move to next field cyclic

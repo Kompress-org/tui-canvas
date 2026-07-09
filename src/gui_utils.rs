@@ -113,42 +113,43 @@ pub(crate) fn compute_h_scroll_with_padding(
 #[cfg(feature = "field-wrap")]
 pub(crate) const WRAP_CONTINUATION_PREFIX: &str = "↪ ";
 
-/// Shared placement rule for hard-wrapping a field to `width` display
-/// columns: rows after the first start behind the continuation marker, and a
-/// character that would straddle a row boundary moves entirely to the next
-/// row. Splitting ([`wrap_line_by_display_cols`]), row counting
-/// ([`wrapped_row_count`]) and cursor mapping ([`wrapped_cursor_position`])
-/// all walk cells through this one struct, so the cursor cell always lands on
-/// the glyph the splitter put there.
+/// Continuation-marker width for a wrapped form field. A field narrower than
+/// the marker drops it rather than wrapping rows with no room left for content.
 #[cfg(feature = "field-wrap")]
-struct WrapWalker {
+fn marker_prefix_cols(width: u16) -> u16 {
+    let marker_cols = display_width(WRAP_CONTINUATION_PREFIX);
+    if width > marker_cols { marker_cols } else { 0 }
+}
+
+/// The single placement rule for hard-wrapping text to `width` display
+/// columns: rows after the first start at `prefix_cols` (behind whatever
+/// continuation prefix the surface draws), and a character that would cross
+/// the right edge moves entirely to the next row. Both the form's field-wrap
+/// (marker-prefixed) and the textarea's soft wrap (indent-prefixed) walk
+/// cells through this struct, so splitting, row counting and cursor mapping
+/// can never disagree on where a glyph lands.
+#[cfg(any(feature = "field-wrap", feature = "textarea"))]
+pub(crate) struct WrapWalker {
     width: u16,
     prefix_cols: u16,
     row: u16,
     col: u16,
 }
 
-#[cfg(feature = "field-wrap")]
+#[cfg(any(feature = "field-wrap", feature = "textarea"))]
 impl WrapWalker {
-    fn new(width: u16) -> Self {
-        let marker_cols = display_width(WRAP_CONTINUATION_PREFIX);
+    pub(crate) fn new(width: u16, prefix_cols: u16) -> Self {
         Self {
             width,
-            // A field narrower than the marker drops it rather than wrapping
-            // rows with no room left for content.
-            prefix_cols: if width > marker_cols { marker_cols } else { 0 },
+            prefix_cols,
             row: 0,
             col: 0,
         }
     }
 
-    fn row_start(&self) -> u16 {
-        if self.row == 0 { 0 } else { self.prefix_cols }
-    }
-
     /// Place the next cell of `w` display columns; returns its (row, col).
     fn place(&mut self, w: u16) -> (u16, u16) {
-        if self.col + w > self.width && self.col > self.row_start() {
+        if self.col + w > self.width && self.col > 0 {
             self.row += 1;
             self.col = self.prefix_cols;
         }
@@ -171,7 +172,7 @@ pub(crate) fn wrap_line_by_display_cols(
         return vec![Line::from("")];
     }
 
-    let mut walker = WrapWalker::new(width);
+    let mut walker = WrapWalker::new(width, marker_prefix_cols(width));
     let mut rows: Vec<Vec<Span<'static>>> = vec![Vec::new()];
 
     for span in &line.spans {
@@ -201,18 +202,59 @@ pub(crate) fn wrap_line_by_display_cols(
     rows.into_iter().map(Line::from).collect()
 }
 
-/// Number of visual rows `text` occupies when hard-wrapped to `width` columns.
-#[cfg(feature = "field-wrap")]
-pub(crate) fn wrapped_row_count(text: &str, width: u16) -> u16 {
+/// Number of visual rows `text` occupies when hard-wrapped to `width`
+/// columns with continuation rows starting at `prefix_cols`.
+#[cfg(any(feature = "field-wrap", feature = "textarea"))]
+pub(crate) fn wrapped_row_count_with_prefix(text: &str, width: u16, prefix_cols: u16) -> u16 {
     if width == 0 {
         return 1;
     }
-    let mut walker = WrapWalker::new(width);
+    let mut walker = WrapWalker::new(width, prefix_cols);
     for ch in text.chars() {
         let w = UnicodeWidthChar::width(ch).unwrap_or(0) as u16;
         walker.place(w);
     }
     walker.row + 1
+}
+
+/// [`wrapped_row_count_with_prefix`] for a marker-prefixed form field.
+#[cfg(feature = "field-wrap")]
+pub(crate) fn wrapped_row_count(text: &str, width: u16) -> u16 {
+    wrapped_row_count_with_prefix(text, width, marker_prefix_cols(width))
+}
+
+/// Char ranges `(start, end)` of each wrapped visual row of `text`, under the
+/// shared [`WrapWalker`] placement rule. Always returns at least one range;
+/// the last range's `end` is the text's char count.
+#[cfg(any(feature = "field-wrap", feature = "textarea"))]
+pub(crate) fn wrap_segment_ranges_with_prefix(
+    text: &str,
+    width: u16,
+    prefix_cols: u16,
+) -> Vec<(usize, usize)> {
+    if width == 0 {
+        return vec![(0, 0)];
+    }
+
+    let mut walker = WrapWalker::new(width, prefix_cols);
+    let mut ranges = Vec::new();
+    let mut segment_start = 0;
+    let mut char_len = 0;
+    let mut prev_row = 0u16;
+
+    for (i, ch) in text.chars().enumerate() {
+        char_len = i + 1;
+        let w = UnicodeWidthChar::width(ch).unwrap_or(0) as u16;
+        let (row, _) = walker.place(w);
+        if row != prev_row {
+            ranges.push((segment_start, i));
+            segment_start = i;
+            prev_row = row;
+        }
+    }
+
+    ranges.push((segment_start, char_len));
+    ranges
 }
 
 /// Char index of the cell on wrapped visual row `target_row` closest to (but
@@ -231,7 +273,7 @@ pub(crate) fn char_index_at_wrapped_rowcol(
         return 0;
     }
 
-    let mut walker = WrapWalker::new(width);
+    let mut walker = WrapWalker::new(width, marker_prefix_cols(width));
     let mut result: Option<usize> = None;
     for (i, ch) in text.chars().enumerate() {
         let w = UnicodeWidthChar::width(ch).unwrap_or(0) as u16;
@@ -247,15 +289,21 @@ pub(crate) fn char_index_at_wrapped_rowcol(
 }
 
 /// (row, col) of the cursor cell when `text` is hard-wrapped to `width`
-/// columns. `cursor_chars` past the end addresses the blank cursor cell one
-/// column after the last character.
-#[cfg(feature = "field-wrap")]
-pub(crate) fn wrapped_cursor_position(text: &str, cursor_chars: usize, width: u16) -> (u16, u16) {
+/// columns with continuation rows starting at `prefix_cols`. `cursor_chars`
+/// past the end addresses the blank cursor cell one column after the last
+/// character.
+#[cfg(any(feature = "field-wrap", feature = "textarea"))]
+pub(crate) fn wrapped_cursor_position_with_prefix(
+    text: &str,
+    cursor_chars: usize,
+    width: u16,
+    prefix_cols: u16,
+) -> (u16, u16) {
     if width == 0 {
         return (0, 0);
     }
 
-    let mut walker = WrapWalker::new(width);
+    let mut walker = WrapWalker::new(width, prefix_cols);
     for (i, ch) in text.chars().enumerate() {
         let w = UnicodeWidthChar::width(ch).unwrap_or(0) as u16;
         if i == cursor_chars {
@@ -266,6 +314,12 @@ pub(crate) fn wrapped_cursor_position(text: &str, cursor_chars: usize, width: u1
 
     // Past the end: the blank cursor cell is one column wide.
     walker.place(1)
+}
+
+/// [`wrapped_cursor_position_with_prefix`] for a marker-prefixed form field.
+#[cfg(feature = "field-wrap")]
+pub(crate) fn wrapped_cursor_position(text: &str, cursor_chars: usize, width: u16) -> (u16, u16) {
+    wrapped_cursor_position_with_prefix(text, cursor_chars, width, marker_prefix_cols(width))
 }
 
 #[cfg(feature = "gui")]

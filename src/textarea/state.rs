@@ -60,27 +60,13 @@ pub(crate) fn continuation_prefix_width(width: u16, indent: u16) -> u16 {
 }
 
 #[cfg(feature = "gui")]
+fn indent_prefix_cols(width: u16, indent: u16) -> u16 {
+    continuation_prefix_width(width, normalize_indent(width, indent))
+}
+
+#[cfg(feature = "gui")]
 pub(crate) fn count_wrapped_rows_indented(s: &str, width: u16, indent: u16) -> u16 {
-    if width == 0 {
-        return 1;
-    }
-    let indent = normalize_indent(width, indent);
-    let cont_prefix = continuation_prefix_width(width, indent);
-
-    let mut rows: u16 = 1;
-    let mut used: u16 = 0;
-
-    for ch in s.chars() {
-        let w = UnicodeWidthChar::width(ch).unwrap_or(0) as u16;
-
-        if used > 0 && used.saturating_add(w) > width {
-            rows = rows.saturating_add(1);
-            used = cont_prefix;
-        }
-        used = used.saturating_add(w);
-    }
-
-    rows
+    crate::gui_utils::wrapped_row_count_with_prefix(s, width, indent_prefix_cols(width, indent))
 }
 
 #[cfg(feature = "gui")]
@@ -93,61 +79,18 @@ fn wrapped_rows_to_cursor_indented(
     if width == 0 {
         return (0, 0);
     }
-    let indent = normalize_indent(width, indent);
-    let cont_prefix = continuation_prefix_width(width, indent);
-
-    let mut row: u16 = 0;
-    let mut used: u16 = 0;
-
-    for (i, ch) in s.chars().enumerate() {
-        if i >= cursor_chars {
-            break;
-        }
-        let w = UnicodeWidthChar::width(ch).unwrap_or(0) as u16;
-
-        if used > 0 && used.saturating_add(w) > width {
-            row = row.saturating_add(1);
-            used = cont_prefix;
-        }
-        used = used.saturating_add(w);
-    }
-
-    let char_count = s.chars().count();
-    if cursor_chars > 0 && cursor_chars <= char_count && used >= width {
-        row = row.saturating_add(1);
-        used = cont_prefix;
-    }
-
-    (row, used.min(width.saturating_sub(1)))
+    let (row, col) = crate::gui_utils::wrapped_cursor_position_with_prefix(
+        s,
+        cursor_chars,
+        width,
+        indent_prefix_cols(width, indent),
+    );
+    (row, col.min(width.saturating_sub(1)))
 }
 
 #[cfg(feature = "gui")]
 pub(crate) fn wrap_segment_ranges(s: &str, width: u16, indent: u16) -> Vec<(usize, usize)> {
-    if width == 0 {
-        return vec![(0, 0)];
-    }
-
-    let indent = normalize_indent(width, indent);
-    let cont_prefix = continuation_prefix_width(width, indent);
-    let mut ranges = Vec::new();
-    let mut used: u16 = 0;
-    let mut segment_start = 0;
-    let mut char_len = 0;
-
-    for (char_idx, ch) in s.chars().enumerate() {
-        char_len = char_idx + 1;
-        let w = UnicodeWidthChar::width(ch).unwrap_or(0) as u16;
-
-        if used > 0 && used.saturating_add(w) > width {
-            ranges.push((segment_start, char_idx));
-            segment_start = char_idx;
-            used = cont_prefix;
-        }
-        used = used.saturating_add(w);
-    }
-
-    ranges.push((segment_start, char_len));
-    ranges
+    crate::gui_utils::wrap_segment_ranges_with_prefix(s, width, indent_prefix_cols(width, indent))
 }
 
 #[cfg(feature = "gui")]

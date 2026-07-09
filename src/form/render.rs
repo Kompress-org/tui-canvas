@@ -485,7 +485,7 @@ fn render_canvas_with_highlight_and_options<T: CanvasTheme, D: DataProvider>(
         opts,
         draw_cursor,
         #[cfg(feature = "field-wrap")]
-        &ui_state.active_wrap_width,
+        &ui_state.field_wrap_widths,
     )
 }
 
@@ -522,7 +522,7 @@ fn render_canvas_fields_with_options<T: CanvasTheme, F1, F2>(
     active_completion: Option<String>,
     opts: CanvasDisplayOptions,
     draw_cursor: bool,
-    #[cfg(feature = "field-wrap")] wrap_width_sink: &std::cell::Cell<Option<u16>>,
+    #[cfg(feature = "field-wrap")] wrap_width_sink: &std::cell::RefCell<Vec<Option<u16>>>,
 ) -> Option<Rect>
 where
     F1: Fn(usize) -> String,
@@ -546,6 +546,25 @@ where
             .row_wrap
             .map_or(true, |row_wrap| row_wrap(*current_field_idx));
 
+    // Publish every field's wrap width so vertical navigation can move
+    // through a wrapped field's visual rows and pick the right visual row
+    // when entering one.
+    #[cfg(feature = "field-wrap")]
+    {
+        let mut widths = wrap_width_sink.borrow_mut();
+        widths.clear();
+        widths.extend((0..inputs.len()).map(|i| {
+            let wraps = opts.wrap_active_field && opts.row_wrap.map_or(true, |row_wrap| row_wrap(i));
+            wraps.then(|| {
+                opts.input_width_for_row(
+                    i,
+                    available_input_width,
+                    field_max_input_widths.get(i).copied().flatten(),
+                )
+            })
+        }));
+    }
+
     #[cfg(feature = "field-wrap")]
     let active_wrap_width: Option<u16> = if active_wrap_on && *current_field_idx < inputs.len() {
         Some(opts.input_width_for_row(
@@ -559,11 +578,6 @@ where
     } else {
         None
     };
-
-    // Publish the active field's wrap width so vertical navigation can move
-    // through the wrapped visual rows before leaving the field.
-    #[cfg(feature = "field-wrap")]
-    wrap_width_sink.set(active_wrap_width);
 
     #[cfg(feature = "field-wrap")]
     let active_extra_rows: u16 = if let Some(wrap_width) = active_wrap_width {

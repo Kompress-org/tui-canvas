@@ -39,12 +39,13 @@ pub struct EditorState {
     #[cfg(feature = "computed")]
     pub(crate) computed: Option<crate::computed::ComputedState>,
 
-    /// Input width of the active field when it renders with field-wrap, or
-    /// `None` when it does not wrap. Written by the render pass each frame (a
-    /// `Cell` because rendering only holds `&EditorCore`) and read by vertical
-    /// navigation so j/k walk the wrapped visual rows before leaving the field.
+    /// Per-field input widths for fields that render with field-wrap (`None`
+    /// for fields that don't wrap). Written by the render pass each frame (a
+    /// `RefCell` because rendering only holds `&EditorCore`) and read by
+    /// vertical navigation, so j/k walk a wrapped field's visual rows before
+    /// leaving it and land on the nearest visual row when entering one.
     #[cfg(feature = "field-wrap")]
-    pub(crate) active_wrap_width: std::cell::Cell<Option<u16>>,
+    pub(crate) field_wrap_widths: std::cell::RefCell<Vec<Option<u16>>>,
 }
 
 #[cfg(feature = "suggestions")]
@@ -102,7 +103,7 @@ impl EditorState {
             #[cfg(feature = "computed")]
             computed: None,
             #[cfg(feature = "field-wrap")]
-            active_wrap_width: std::cell::Cell::new(None),
+            field_wrap_widths: std::cell::RefCell::new(Vec::new()),
         }
     }
 
