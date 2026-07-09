@@ -121,6 +121,24 @@ fn marker_prefix_cols(width: u16) -> u16 {
     if width > marker_cols { marker_cols } else { 0 }
 }
 
+#[cfg(feature = "field-wrap")]
+pub(crate) fn wrapped_content_col(row: u16, col: u16, width: u16) -> u16 {
+    if row == 0 {
+        col
+    } else {
+        col.saturating_sub(marker_prefix_cols(width))
+    }
+}
+
+#[cfg(feature = "field-wrap")]
+pub(crate) fn wrapped_visual_col(row: u16, content_col: u16, width: u16) -> u16 {
+    if row == 0 {
+        content_col
+    } else {
+        marker_prefix_cols(width).saturating_add(content_col)
+    }
+}
+
 /// The single placement rule for hard-wrapping text to `width` display
 /// columns: rows after the first start at `prefix_cols` (behind whatever
 /// continuation prefix the surface draws), and a character that would cross

@@ -161,8 +161,16 @@ impl<D: DataProvider> EditorCore<D> {
     /// through a wrapped field and back out must return the cursor to where
     /// it started.
     #[cfg(feature = "field-wrap")]
-    fn set_cursor_to_wrapped_row(&mut self, text: &str, target_row: u16, col: u16, width: u16) {
-        let target = crate::gui_utils::char_index_at_wrapped_rowcol(text, target_row, col, width);
+    fn set_cursor_to_wrapped_row(
+        &mut self,
+        text: &str,
+        target_row: u16,
+        content_col: u16,
+        width: u16,
+    ) {
+        let target_col = crate::gui_utils::wrapped_visual_col(target_row, content_col, width);
+        let target =
+            crate::gui_utils::char_index_at_wrapped_rowcol(text, target_row, target_col, width);
         let ideal_cursor_column = self.ui_state.ideal_cursor_column;
         self.set_cursor_for_mode(target, text.chars().count());
         self.ui_state.ideal_cursor_column = ideal_cursor_column;
@@ -181,6 +189,7 @@ impl<D: DataProvider> EditorCore<D> {
         let text = self.current_text().to_string();
         let cursor = self.cursor_position().min(text.chars().count());
         let (row, col) = crate::gui_utils::wrapped_cursor_position(&text, cursor, width);
+        let content_col = crate::gui_utils::wrapped_content_col(row, col, width);
         let target_row = if down {
             // The cursor itself can occupy a blank row past the content, so
             // count it as a visual row too.
@@ -196,7 +205,7 @@ impl<D: DataProvider> EditorCore<D> {
             row - 1
         };
 
-        self.set_cursor_to_wrapped_row(&text, target_row, col, width);
+        self.set_cursor_to_wrapped_row(&text, target_row, content_col, width);
         true
     }
 
