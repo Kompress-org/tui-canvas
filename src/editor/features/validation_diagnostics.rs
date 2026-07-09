@@ -1,0 +1,88 @@
+use crate::DataProvider;
+use crate::editor::EditorCore;
+use crate::validation::{ExternalValidationState, ValidationResult};
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ValidationSeverity {
+    Warning,
+    Error,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ValidationDiagnostic {
+    pub severity: ValidationSeverity,
+    pub message: String,
+}
+
+impl ValidationDiagnostic {
+    fn from_result(result: ValidationResult) -> Option<Self> {
+        match result {
+            ValidationResult::Valid => None,
+            ValidationResult::Warning { message } => Some(Self {
+                severity: ValidationSeverity::Warning,
+                message,
+            }),
+            ValidationResult::Error { message } => Some(Self {
+                severity: ValidationSeverity::Error,
+                message,
+            }),
+        }
+    }
+}
+
+impl<D: DataProvider> EditorCore<D> {
+    pub fn validation_diagnostics(&self, field_index: usize) -> Vec<ValidationDiagnostic> {
+        if !self.ui_state.validation.is_enabled()
+            || field_index >= self.data_provider.field_count()
+        {
+            return Vec::new();
+        }
+
+        let text = self.data_provider.field_value(field_index);
+        let mut diagnostics = self
+            .ui_state
+            .validation
+            .get_field_config(field_index)
+            .map(|config| {
+                config
+                    .validate_diagnostics(text)
+                    .into_iter()
+                    .filter_map(ValidationDiagnostic::from_result)
+                    .collect::<Vec<_>>()
+            })
+            .unwrap_or_default();
+
+        if let Some(config) = self.ui_state.validation.get_field_config(field_index) {
+            if let Some((_formatted, _mapper, Some(message))) = config.run_custom_formatter(text) {
+                diagnostics.push(ValidationDiagnostic {
+                    severity: ValidationSeverity::Warning,
+                    message,
+                });
+            }
+        }
+
+        match self
+            .ui_state
+            .validation
+            .get_external_validation(field_index)
+        {
+            ExternalValidationState::Invalid { message, .. } => {
+                diagnostics.push(ValidationDiagnostic {
+                    severity: ValidationSeverity::Error,
+                    message,
+                });
+            }
+            ExternalValidationState::Warning { message } => {
+                diagnostics.push(ValidationDiagnostic {
+                    severity: ValidationSeverity::Warning,
+                    message,
+                });
+            }
+            ExternalValidationState::NotValidated
+            | ExternalValidationState::Validating
+            | ExternalValidationState::Valid(_) => {}
+        }
+
+        diagnostics
+    }
+}

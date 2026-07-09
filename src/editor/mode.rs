@@ -68,7 +68,7 @@ impl<D: DataProvider> EditorCore<D> {
 
     /// Exit insert mode to normal mode
     pub fn exit_edit_mode(&mut self) -> anyhow::Result<()> {
-        #[cfg(feature = "validation")]
+        #[cfg(all(feature = "validation", not(feature = "validation-diagnostics")))]
         {
             let current_text = self.current_text();
             if !self

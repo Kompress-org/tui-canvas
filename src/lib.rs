@@ -79,6 +79,9 @@ pub use validation::{
     ValidationSet, ValidationSettings, ValidationState, ValidationSummary,
 };
 
+#[cfg(feature = "validation-diagnostics")]
+pub use editor::features::validation_diagnostics::{ValidationDiagnostic, ValidationSeverity};
+
 #[cfg(feature = "computed")]
 pub use computed::{ComputedContext, ComputedProvider, ComputedState};
 

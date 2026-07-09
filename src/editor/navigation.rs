@@ -70,7 +70,7 @@ impl<D: DataProvider> EditorCore<D> {
         #[cfg(feature = "validation")]
         self.ui_state.validation.clear_last_switch_block();
 
-        #[cfg(feature = "validation")]
+        #[cfg(all(feature = "validation", not(feature = "validation-diagnostics")))]
         {
             let current_text = self.current_text();
             if !self

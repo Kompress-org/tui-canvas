@@ -70,7 +70,7 @@ impl<D: DataProvider> EditorCore<D> {
             }
         }
 
-        #[cfg(feature = "validation")]
+        #[cfg(all(feature = "validation", not(feature = "validation-diagnostics")))]
         {
             let vr = self.ui_state.validation.validate_char_insertion(
                 field_index,
@@ -90,7 +90,7 @@ impl<D: DataProvider> EditorCore<D> {
             temp
         };
 
-        #[cfg(feature = "validation")]
+        #[cfg(all(feature = "validation", not(feature = "validation-diagnostics")))]
         {
             if let Some(cfg) = self.ui_state.validation.get_field_config(field_index) {
                 if let Some(limits) = &cfg.character_limits {
@@ -116,6 +116,14 @@ impl<D: DataProvider> EditorCore<D> {
 
         self.data_provider
             .set_field_value(field_index, new_raw_text.clone());
+
+        #[cfg(feature = "validation-diagnostics")]
+        {
+            let _ = self
+                .ui_state
+                .validation
+                .validate_field_content(field_index, &new_raw_text);
+        }
 
         #[cfg(feature = "validation")]
         {

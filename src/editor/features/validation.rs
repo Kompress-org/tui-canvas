@@ -68,18 +68,34 @@ impl<D: DataProvider> EditorCore<D> {
 
     #[cfg(feature = "validation")]
     pub fn can_switch_fields(&self) -> bool {
-        let current_text = self.current_text();
-        self.ui_state
-            .validation
-            .allows_field_switch(self.ui_state.current_field, current_text)
+        #[cfg(feature = "validation-diagnostics")]
+        {
+            return true;
+        }
+
+        #[cfg(not(feature = "validation-diagnostics"))]
+        {
+            let current_text = self.current_text();
+            self.ui_state
+                .validation
+                .allows_field_switch(self.ui_state.current_field, current_text)
+        }
     }
 
     #[cfg(feature = "validation")]
     pub fn field_switch_block_reason(&self) -> Option<String> {
-        let current_text = self.current_text();
-        self.ui_state
-            .validation
-            .field_switch_block_reason(self.ui_state.current_field, current_text)
+        #[cfg(feature = "validation-diagnostics")]
+        {
+            return None;
+        }
+
+        #[cfg(not(feature = "validation-diagnostics"))]
+        {
+            let current_text = self.current_text();
+            self.ui_state
+                .validation
+                .field_switch_block_reason(self.ui_state.current_field, current_text)
+        }
     }
 
     #[cfg(feature = "validation")]

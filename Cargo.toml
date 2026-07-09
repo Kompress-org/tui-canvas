@@ -44,6 +44,7 @@ gui = ["ratatui", "crossterm"]
 suggestions = ["tokio"]
 cursor-style = ["crossterm"]
 validation = ["regex", "validation-core", "validation-core/regex"]
+validation-diagnostics = ["gui", "validation"]
 computed = []
 textarea = ["dep:ropey","gui"]
 textinput = ["gui"]
@@ -66,6 +67,7 @@ full = [
     "suggestions",
     "cursor-style",
     "validation",
+    "validation-diagnostics",
     "computed",
     "textarea",
     "textinput",

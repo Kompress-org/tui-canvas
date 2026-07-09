@@ -455,6 +455,19 @@ fn render_canvas_with_highlight_and_options<T: CanvasTheme, D: DataProvider>(
 
     let current_field_idx = ui_state.current_field();
 
+    #[cfg(feature = "validation-diagnostics")]
+    let field_diagnostics = (0..field_count)
+        .map(|field_index| {
+            editor
+                .validation_diagnostics(field_index)
+                .into_iter()
+                .map(|diagnostic| diagnostic.message)
+                .collect::<Vec<_>>()
+        })
+        .collect::<Vec<_>>();
+    #[cfg(not(feature = "validation-diagnostics"))]
+    let field_diagnostics = vec![Vec::new(); field_count];
+
     render_canvas_fields_with_options(
         f,
         area,
@@ -462,6 +475,7 @@ fn render_canvas_with_highlight_and_options<T: CanvasTheme, D: DataProvider>(
         &field_max_input_widths,
         &current_field_idx,
         &inputs,
+        &field_diagnostics,
         theme,
         highlight_state,
         editor.display_cursor_position(),
@@ -513,6 +527,7 @@ fn render_canvas_fields_with_options<T: CanvasTheme, F1, F2>(
     field_max_input_widths: &[Option<u16>],
     current_field_idx: &usize,
     inputs: &[String],
+    field_diagnostics: &[Vec<String>],
     theme: &T,
     highlight_state: &HighlightState,
     current_cursor_pos: usize,
@@ -535,6 +550,11 @@ where
 
     let label_width = form_label_width(fields, opts.max_label_width, area.width);
     let available_input_width = area.width.saturating_sub(label_width);
+    let active_diagnostic_rows = field_diagnostics
+        .get(*current_field_idx)
+        .map(Vec::len)
+        .unwrap_or(0)
+        .min(u16::MAX as usize) as u16;
 
     // With field-wrap enabled, the active field grows downward while its text
     // overflows the input width, so every row after it shifts down by the
@@ -555,10 +575,18 @@ where
         widths.clear();
         widths.extend((0..inputs.len()).map(|i| {
             let wraps = opts.wrap_active_field && opts.row_wrap.map_or(true, |row_wrap| row_wrap(i));
+            let row_available_input_width = if field_diagnostics
+                .get(i)
+                .is_some_and(|items| !items.is_empty())
+            {
+                available_input_width.saturating_sub(1)
+            } else {
+                available_input_width
+            };
             wraps.then(|| {
                 opts.input_width_for_row(
                     i,
-                    available_input_width,
+                    row_available_input_width,
                     field_max_input_widths.get(i).copied().flatten(),
                 )
             })
@@ -567,9 +595,17 @@ where
 
     #[cfg(feature = "field-wrap")]
     let active_wrap_width: Option<u16> = if active_wrap_on && *current_field_idx < inputs.len() {
+        let row_available_input_width = if field_diagnostics
+            .get(*current_field_idx)
+            .is_some_and(|items| !items.is_empty())
+        {
+            available_input_width.saturating_sub(1)
+        } else {
+            available_input_width
+        };
         Some(opts.input_width_for_row(
             *current_field_idx,
-            available_input_width,
+            row_available_input_width,
             field_max_input_widths
                 .get(*current_field_idx)
                 .copied()
@@ -590,7 +626,7 @@ where
         let (cursor_row, _) =
             crate::gui_utils::wrapped_cursor_position(&text, current_cursor_pos, wrap_width);
         let rows = content_rows.max(cursor_row + 1);
-        let max_rows = (area.height as usize)
+        let max_rows = (area.height.saturating_sub(active_diagnostic_rows) as usize)
             .saturating_sub(*current_field_idx)
             .max(1) as u16;
         rows.min(max_rows).saturating_sub(1)
@@ -599,6 +635,7 @@ where
     };
     #[cfg(not(feature = "field-wrap"))]
     let active_extra_rows: u16 = 0;
+    let active_total_extra_rows = active_extra_rows.saturating_add(active_diagnostic_rows);
 
     render_cursorline_row(f, area, *current_field_idx, 1 + active_extra_rows, theme);
 
@@ -608,7 +645,7 @@ where
         label_width,
         fields,
         *current_field_idx,
-        active_extra_rows,
+        active_total_extra_rows,
         theme,
     );
 
@@ -618,7 +655,7 @@ where
         let is_active = i == *current_field_idx;
         let typed_text = get_display_value(i);
         let row_shift = if i > *current_field_idx {
-            active_extra_rows
+            active_total_extra_rows
         } else {
             0
         };
@@ -627,17 +664,39 @@ where
             continue;
         }
         let row_height = if is_active { 1 + active_extra_rows } else { 1 };
+        let row_available_input_width = if field_diagnostics
+            .get(i)
+            .is_some_and(|items| !items.is_empty())
+        {
+            available_input_width.saturating_sub(1)
+        } else {
+            available_input_width
+        };
         let input_row = Rect {
             x: area.x + label_width,
             y: row_y,
             width: opts.input_width_for_row(
                 i,
-                available_input_width,
+                row_available_input_width,
                 field_max_input_widths.get(i).copied().flatten(),
             ),
             height: row_height.min(area.bottom() - row_y),
         };
         let inner_width = input_row.width;
+
+        if field_diagnostics.get(i).is_some_and(|items| !items.is_empty())
+            && input_row.right() < area.right()
+        {
+            f.render_widget(
+                Paragraph::new(Span::styled("●", theme.error())),
+                Rect {
+                    x: input_row.right(),
+                    y: row_y,
+                    width: 1,
+                    height: 1,
+                },
+            );
+        }
 
         // Wrapped active field: render the styled line hard-wrapped across the
         // expanded rect and place the cursor by (row, col) instead of via
@@ -887,6 +946,36 @@ where
                 left_offset_for_cursor,
             );
             f.set_cursor_position((cursor_x, cursor_y));
+        }
+    }
+
+    let diagnostic_y = area
+        .y
+        .saturating_add(*current_field_idx as u16)
+        .saturating_add(1)
+        .saturating_add(active_extra_rows);
+    let diagnostic_x = area.x.saturating_add(label_width);
+    let diagnostic_width = area.right().saturating_sub(diagnostic_x);
+    if diagnostic_width > 0 {
+        if let Some(diagnostics) = field_diagnostics.get(*current_field_idx) {
+            for (index, message) in diagnostics.iter().enumerate() {
+                let y = diagnostic_y.saturating_add(index.min(u16::MAX as usize) as u16);
+                if y >= area.bottom() {
+                    break;
+                }
+                f.render_widget(
+                    Paragraph::new(Line::from(vec![
+                        Span::styled("└─ ", theme.error()),
+                        Span::styled(message.clone(), theme.error()),
+                    ])),
+                    Rect {
+                        x: diagnostic_x,
+                        y,
+                        width: diagnostic_width,
+                        height: 1,
+                    },
+                );
+            }
         }
     }
 
@@ -1171,6 +1260,8 @@ mod tests {
     struct Provider {
         values: Vec<String>,
         max_widths: Vec<Option<u16>>,
+        #[cfg(feature = "validation-diagnostics")]
+        validations: Vec<Option<crate::validation::ValidationConfig>>,
     }
 
     impl Provider {
@@ -1178,6 +1269,8 @@ mod tests {
             Self {
                 values: values.iter().map(|value| value.to_string()).collect(),
                 max_widths: vec![None; values.len()],
+                #[cfg(feature = "validation-diagnostics")]
+                validations: vec![None; values.len()],
             }
         }
 
@@ -1185,6 +1278,21 @@ mod tests {
             Self {
                 values: values.iter().map(|value| value.to_string()).collect(),
                 max_widths: max_widths.to_vec(),
+                #[cfg(feature = "validation-diagnostics")]
+                validations: vec![None; values.len()],
+            }
+        }
+
+        #[cfg(feature = "validation-diagnostics")]
+        fn with_validations(
+            values: &[&str],
+            max_widths: &[Option<u16>],
+            validations: Vec<Option<crate::validation::ValidationConfig>>,
+        ) -> Self {
+            Self {
+                values: values.iter().map(|value| value.to_string()).collect(),
+                max_widths: max_widths.to_vec(),
+                validations,
             }
         }
     }
@@ -1213,6 +1321,212 @@ mod tests {
         fn set_field_value(&mut self, index: usize, value: String) {
             self.values[index] = value;
         }
+
+        #[cfg(feature = "validation")]
+        fn validation_config(
+            &self,
+            index: usize,
+        ) -> Option<crate::validation::ValidationConfig> {
+            #[cfg(feature = "validation-diagnostics")]
+            {
+                return self.validations.get(index).cloned().flatten();
+            }
+
+            #[cfg(not(feature = "validation-diagnostics"))]
+            {
+                let _ = index;
+                None
+            }
+        }
+    }
+
+    #[cfg(feature = "validation-diagnostics")]
+    #[test]
+    fn invalid_active_field_renders_marker_and_inline_message() {
+        let validation = crate::validation::ValidationConfigBuilder::new()
+            .with_max_length(3)
+            .build();
+        let editor = EditorCore::new(Provider::with_validations(
+            &["abcdef", "beta"],
+            &[Some(3), None],
+            vec![Some(validation), None],
+        ));
+
+        let backend = TestBackend::new(50, 5);
+        let mut terminal = Terminal::new(backend).unwrap();
+        terminal
+            .draw(|frame| {
+                render_canvas_with_options(
+                    frame,
+                    frame.area(),
+                    &editor,
+                    &DefaultCanvasTheme,
+                    CanvasDisplayOptions {
+                        max_label_width: 8,
+                        max_input_width: None,
+                        #[cfg(feature = "field-wrap")]
+                        wrap_active_field: false,
+                        ..Default::default()
+                    },
+                );
+            })
+            .unwrap();
+
+        let buffer = terminal.backend().buffer();
+        assert_eq!(buffer[(9, 0)].symbol(), "$");
+        assert_eq!(buffer[(10, 0)].symbol(), "●");
+        assert_eq!(buffer[(10, 0)].fg, Color::Red);
+        assert_eq!(buffer[(7, 1)].symbol(), "└");
+        assert_eq!(buffer[(10, 1)].symbol(), "C");
+        assert_eq!(buffer[(10, 1)].fg, Color::Red);
+        assert_eq!(buffer[(0, 2)].symbol(), "s");
+    }
+
+    #[cfg(feature = "validation-diagnostics")]
+    #[test]
+    fn diagnostics_collapse_to_marker_when_cursor_leaves_field() {
+        let validation = crate::validation::ValidationConfigBuilder::new()
+            .with_max_length(3)
+            .build();
+        let mut editor = EditorCore::new(Provider::with_validations(
+            &["abcdef", "beta"],
+            &[Some(3), None],
+            vec![Some(validation), None],
+        ));
+        editor.transition_to_field(1).unwrap();
+
+        let backend = TestBackend::new(50, 4);
+        let mut terminal = Terminal::new(backend).unwrap();
+        terminal
+            .draw(|frame| {
+                render_canvas_with_options(
+                    frame,
+                    frame.area(),
+                    &editor,
+                    &DefaultCanvasTheme,
+                    CanvasDisplayOptions {
+                        max_label_width: 8,
+                        max_input_width: None,
+                        #[cfg(feature = "field-wrap")]
+                        wrap_active_field: false,
+                        ..Default::default()
+                    },
+                );
+            })
+            .unwrap();
+
+        let buffer = terminal.backend().buffer();
+        assert_eq!(buffer[(10, 0)].symbol(), "●");
+        assert_eq!(buffer[(0, 1)].symbol(), "s");
+        assert_ne!(buffer[(7, 1)].symbol(), "└");
+    }
+
+    #[cfg(feature = "validation-diagnostics")]
+    #[test]
+    fn marker_reserves_last_cell_for_unbounded_input_width() {
+        let validation = crate::validation::ValidationConfigBuilder::new()
+            .with_character_limits(crate::validation::CharacterLimits::new_min(3))
+            .build();
+        let editor = EditorCore::new(Provider::with_validations(
+            &["", "beta"],
+            &[None, None],
+            vec![Some(validation), None],
+        ));
+
+        let backend = TestBackend::new(20, 4);
+        let mut terminal = Terminal::new(backend).unwrap();
+        terminal
+            .draw(|frame| {
+                render_canvas_with_options(
+                    frame,
+                    frame.area(),
+                    &editor,
+                    &DefaultCanvasTheme,
+                    CanvasDisplayOptions {
+                        max_label_width: 8,
+                        max_input_width: None,
+                        #[cfg(feature = "field-wrap")]
+                        wrap_active_field: false,
+                        ..Default::default()
+                    },
+                );
+            })
+            .unwrap();
+
+        let marker = &terminal.backend().buffer()[(19, 0)];
+        assert_eq!(marker.symbol(), "●");
+        assert_eq!(marker.fg, Color::Red);
+    }
+
+    #[cfg(feature = "validation-diagnostics")]
+    #[test]
+    fn each_diagnostic_uses_its_own_row() {
+        let validation = crate::validation::ValidationConfigBuilder::new()
+            .with_max_length(3)
+            .with_external_validation_enabled(true)
+            .build();
+        let mut editor = EditorCore::new(Provider::with_validations(
+            &["abcdef", "beta"],
+            &[Some(3), None],
+            vec![Some(validation), None],
+        ));
+        editor.set_external_validation(
+            0,
+            crate::validation::ExternalValidationState::Warning {
+                message: "Server warning".to_string(),
+            },
+        );
+
+        let backend = TestBackend::new(50, 6);
+        let mut terminal = Terminal::new(backend).unwrap();
+        terminal
+            .draw(|frame| {
+                render_canvas_with_options(
+                    frame,
+                    frame.area(),
+                    &editor,
+                    &DefaultCanvasTheme,
+                    CanvasDisplayOptions {
+                        max_label_width: 8,
+                        max_input_width: None,
+                        #[cfg(feature = "field-wrap")]
+                        wrap_active_field: false,
+                        ..Default::default()
+                    },
+                );
+            })
+            .unwrap();
+
+        let buffer = terminal.backend().buffer();
+        assert_eq!(buffer[(7, 1)].symbol(), "└");
+        assert_eq!(buffer[(7, 2)].symbol(), "└");
+        assert_eq!(buffer[(0, 3)].symbol(), "s");
+    }
+
+    #[cfg(feature = "validation-diagnostics")]
+    #[test]
+    fn validation_diagnostics_do_not_restrict_typing_or_field_switching() {
+        use crate::canvas::actions::CanvasAction;
+
+        let validation = crate::validation::ValidationConfigBuilder::new()
+            .with_character_limits(crate::validation::CharacterLimits::new_range(5, 6))
+            .build();
+        let mut editor = EditorCore::new(Provider::with_validations(
+            &["", "beta"],
+            &[Some(6), None],
+            vec![Some(validation), None],
+        ));
+        let _ = editor.execute(CanvasAction::EnterEditModeAfter);
+        for ch in "x".repeat(200).chars() {
+            let _ = editor.execute(CanvasAction::InsertChar(ch));
+        }
+
+        assert_eq!(editor.data_provider().field_value(0).chars().count(), 200);
+        assert_eq!(editor.validation_diagnostics(0).len(), 1);
+
+        editor.set_current_field_value("abc".to_string());
+        assert!(editor.transition_to_field(1).is_ok());
+        assert_eq!(editor.current_field(), 1);
     }
 
     #[test]

@@ -42,6 +42,10 @@ pub trait CanvasTheme {
     /// code. Implementors should map this to a suitable Helix scope
     /// (e.g. `warning` / `diagnostic.warning`).
     fn warning(&self) -> Style;
+    /// Error diagnostics shown beside and below invalid form fields.
+    fn error(&self) -> Style {
+        self.warning()
+    }
     /// Inactive border style.
     ///
     /// Reserved for future use; not yet consumed by tui-canvas render
@@ -109,6 +113,9 @@ impl CanvasTheme for DefaultCanvasTheme {
             .add_modifier(Modifier::BOLD)
     }
     fn warning(&self) -> Style {
+        Style::default().fg(Color::Red)
+    }
+    fn error(&self) -> Style {
         Style::default().fg(Color::Red)
     }
     fn border(&self) -> Style {

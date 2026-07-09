@@ -231,6 +231,37 @@ impl ValidationConfig {
         pending_warning.unwrap_or(ValidationResult::Valid)
     }
 
+    #[cfg(feature = "validation-diagnostics")]
+    pub fn validate_diagnostics(&self, text: &str) -> Vec<ValidationResult> {
+        let mut diagnostics = Vec::new();
+
+        if let Some(limits) = &self.character_limits {
+            if let Some(result) = limits.validate_content(text) {
+                diagnostics.push(result);
+            }
+        }
+
+        if let Some(patterns) = &self.pattern_filters {
+            if let Err(message) = patterns.validate_text(text) {
+                diagnostics.push(ValidationResult::error(message));
+            }
+        }
+
+        if let Some(allowed) = &self.allowed_values {
+            if text.is_empty() {
+                if !allowed.allow_empty {
+                    diagnostics.push(ValidationResult::warning("Value required"));
+                }
+            } else if !allowed.matches(text) {
+                diagnostics.push(ValidationResult::error(
+                    "Value must be one of the allowed options",
+                ));
+            }
+        }
+
+        diagnostics
+    }
+
     /// Check if any validation rules are configured
     pub fn has_validation(&self) -> bool {
         self.character_limits.is_some()
