@@ -1637,6 +1637,27 @@ mod tests {
 
     #[cfg(all(feature = "keybindings", feature = "crossterm"))]
     #[test]
+    fn helix_d_on_last_character_clamps_fixed_form_cursor() {
+        use crate::canvas::state::SelectionState;
+
+        let mut form = TextFormState::new(TestProvider {
+            fields: ["abc".to_string(), "row2".to_string()],
+        });
+        form.use_keybinding_preset(crate::keybindings::BuiltinCanvasKeybindingPreset::Helix);
+        form.move_line_end();
+
+        let _ = form.handle_key_event(KeyEvent::new(KeyCode::Char('d'), KeyModifiers::NONE));
+
+        assert_eq!(form.data_provider().field_value(0), "ab");
+        assert_eq!(form.cursor_position(), 1);
+        assert!(matches!(
+            form.selection_state(),
+            SelectionState::Characterwise { anchor: (0, 1) }
+        ));
+    }
+
+    #[cfg(all(feature = "keybindings", feature = "crossterm"))]
+    #[test]
     fn helix_extended_line_delete_clears_fixed_slots_without_shifting_later_fields() {
         let mut form = TextFormState::new(VecProvider {
             fields: vec!["row1".to_string(), "row2".to_string(), "row3".to_string()],

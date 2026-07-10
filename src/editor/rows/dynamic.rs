@@ -103,6 +103,7 @@ impl<D: DataProvider> EditorCore<D> {
             self.record_checkpoint(EditKind::Delete);
             let kept = Self::remove_char_range(&current, col, col);
             self.data_provider_mut().set_field_value(line_idx, kept);
+            self.set_cursor_position(col);
             return true;
         }
 
