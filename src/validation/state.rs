@@ -435,14 +435,19 @@ mod tests {
             .build();
         state.set_field_config(0, config);
 
-        // Too short (warning)
+        // Too short (error)
         state.validate_field_content(0, "hi");
-        assert!(state.has_warnings());
-        assert!(!state.has_errors());
+        assert!(!state.has_warnings());
+        assert!(state.has_errors());
 
         // Just right
         state.validate_field_content(0, "hello");
         assert!(!state.has_warnings());
+        assert!(!state.has_errors());
+
+        // Advisory threshold (warning)
+        state.validate_field_content(0, "12345678");
+        assert!(state.has_warnings());
         assert!(!state.has_errors());
 
         // Too long (error)

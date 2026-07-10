@@ -193,7 +193,7 @@ impl ValidationConfig {
 
     /// Validate the current text content (raw text space)
     pub fn validate_content(&self, text: &str) -> ValidationResult {
-        // A soft warning (e.g. "minimum length not met") should still be
+        // A soft warning (e.g. "approaching character limit") should still be
         // surfaced, but it must not short-circuit the harder error checks below.
         // Track it and only emit it if nothing more severe fails.
         let mut pending_warning: Option<ValidationResult> = None;
@@ -221,7 +221,7 @@ impl ValidationConfig {
             // Empty value is allowed (default) or required (if allow_empty is false)
             if text.is_empty() {
                 if !allowed.allow_empty {
-                    return ValidationResult::warning("Value required");
+                    return ValidationResult::error("Value required");
                 }
             } else if !allowed.matches(text) {
                 return ValidationResult::error("Value must be one of the allowed options");
@@ -250,7 +250,7 @@ impl ValidationConfig {
         if let Some(allowed) = &self.allowed_values {
             if text.is_empty() {
                 if !allowed.allow_empty {
-                    diagnostics.push(ValidationResult::warning("Value required"));
+                    diagnostics.push(ValidationResult::error("Value required"));
                 }
             } else if !allowed.matches(text) {
                 diagnostics.push(ValidationResult::error(
@@ -499,9 +499,9 @@ mod tests {
             .with_allowed_values_allow_empty(false)
             .build();
 
-        // Empty is not allowed now (warning so it's still acceptable for typing)
+        // Empty is not allowed, so the unmet constraint is an error.
         let res = config.validate_content("");
-        assert!(res.is_acceptable());
+        assert!(res.is_error());
 
         // Case-insensitive matches
         assert!(config.validate_content("yes").is_acceptable());
