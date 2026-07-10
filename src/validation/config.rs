@@ -39,6 +39,16 @@ impl AllowedValues {
         self
     }
 
+    /// Values offered by this constraint, in their configured order.
+    pub fn values(&self) -> &[String] {
+        &self.allowed
+    }
+
+    /// Whether matching uses ASCII case-insensitive comparison.
+    pub fn is_case_insensitive(&self) -> bool {
+        self.case_insensitive
+    }
+
     fn matches(&self, text: &str) -> bool {
         if self.case_insensitive {
             self.allowed.iter().any(|s| s.eq_ignore_ascii_case(text))

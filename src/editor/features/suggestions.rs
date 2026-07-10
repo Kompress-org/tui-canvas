@@ -4,10 +4,69 @@ use crate::editor::EditorCore;
 use crate::{DataProvider, SuggestionItem, SuggestionQuery};
 
 impl<D: DataProvider> EditorCore<D> {
+    #[cfg(all(feature = "suggestions", feature = "validation"))]
+    fn allowed_value_suggestions(
+        &self,
+        field_index: usize,
+        query: &str,
+    ) -> Option<Vec<SuggestionItem>> {
+        let allowed = self
+            .ui_state
+            .validation
+            .get_field_config(field_index)?
+            .allowed_values
+            .as_ref()?;
+
+        let items = allowed
+            .values()
+            .iter()
+            .filter(|value| {
+                if allowed.is_case_insensitive() {
+                    value.to_ascii_lowercase().starts_with(&query.to_ascii_lowercase())
+                } else {
+                    value.starts_with(query)
+                }
+            })
+            .map(|value| SuggestionItem::new(value, value))
+            .collect();
+
+        Some(items)
+    }
+
+    #[cfg(feature = "suggestions")]
+    fn field_supports_suggestions(&self, field_index: usize) -> bool {
+        if self.data_provider.supports_suggestions(field_index) {
+            return true;
+        }
+
+        #[cfg(feature = "validation")]
+        {
+            return self
+                .ui_state
+                .validation
+                .get_field_config(field_index)
+                .is_some_and(|config| config.allowed_values.is_some());
+        }
+
+        #[cfg(not(feature = "validation"))]
+        false
+    }
+
+    #[cfg(feature = "suggestions")]
+    fn suggestion_items(&self, field_index: usize, query: &str) -> Vec<SuggestionItem> {
+        #[cfg(feature = "validation")]
+        if let Some(items) = self.allowed_value_suggestions(field_index, query) {
+            return items;
+        }
+
+        self.data_provider
+            .fetch_suggestions_sync(field_index, query)
+    }
+
     #[cfg(feature = "suggestions")]
     fn current_suggestion_query(&self) -> Option<SuggestionQuery> {
         let idx = self.current_field();
-        if !self.data_provider.supports_suggestions(idx) {
+        if !self.field_supports_suggestions(idx) {
             return None;
         }
 
@@ -26,12 +85,12 @@ impl<D: DataProvider> EditorCore<D> {
     }
 
     #[cfg(feature = "suggestions")]
-    fn fetch_and_open_suggestions(&mut self) -> bool {
+    pub(crate) fn fetch_and_open_suggestions(&mut self) -> bool {
         let Some((idx, query)) = self.trigger_suggestions() else {
             return false;
         };
 
-        let items = self.data_provider.fetch_suggestions_sync(idx, &query);
+        let items = self.suggestion_items(idx, &query);
         if items.is_empty() {
             self.dismiss_suggestions();
             return false;
@@ -129,14 +188,27 @@ impl<D: DataProvider> EditorCore<D> {
     #[cfg(feature = "suggestions")]
     pub fn check_suggestion_trigger(&mut self) {
         let idx = self.current_field();
-        if !self.data_provider.supports_suggestions(idx) {
+        if !self.field_supports_suggestions(idx) {
             if self.ui_state.suggestions.is_active {
                 self.dismiss_suggestions();
             }
             return;
         }
 
-        let trigger = self.data_provider.suggestion_trigger(idx);
+        #[cfg(feature = "validation")]
+        let has_allowed_values = self
+            .ui_state
+            .validation
+            .get_field_config(idx)
+            .is_some_and(|config| config.allowed_values.is_some());
+        #[cfg(not(feature = "validation"))]
+        let has_allowed_values = false;
+
+        let trigger = if has_allowed_values {
+            crate::SuggestionTrigger::WhenFieldStarts
+        } else {
+            self.data_provider.suggestion_trigger(idx)
+        };
         let Some(query) = self.current_suggestion_query() else {
             if self.ui_state.suggestions.is_active {
                 self.dismiss_suggestions();
@@ -152,7 +224,7 @@ impl<D: DataProvider> EditorCore<D> {
         };
 
         if should_show {
-            let items = self.data_provider.fetch_suggestions_sync(idx, query_text);
+            let items = self.suggestion_items(idx, query_text);
             if items.is_empty() {
                 if self.ui_state.suggestions.is_active {
                     self.dismiss_suggestions();
@@ -256,5 +328,64 @@ impl<D: DataProvider> EditorCore<D> {
             }
         }
         None
+    }
+}
+
+#[cfg(all(test, feature = "suggestions", feature = "validation"))]
+mod tests {
+    use super::*;
+    use crate::ValidationConfigBuilder;
+
+    struct AllowedValuesProvider {
+        value: String,
+    }
+
+    impl DataProvider for AllowedValuesProvider {
+        fn field_count(&self) -> usize {
+            1
+        }
+
+        fn field_name(&self, _index: usize) -> &str {
+            "choice"
+        }
+
+        fn field_value(&self, _index: usize) -> &str {
+            &self.value
+        }
+
+        fn set_field_value(&mut self, _index: usize, value: String) {
+            self.value = value;
+        }
+
+        fn validation_config(&self, _field_index: usize) -> Option<crate::ValidationConfig> {
+            Some(
+                ValidationConfigBuilder::new()
+                    .with_allowed_values(vec!["alpha", "beta", "gamma"])
+                    .build(),
+            )
+        }
+    }
+
+    #[test]
+    fn allowed_values_automatically_drive_suggestions() {
+        let mut editor = EditorCore::new(AllowedValuesProvider {
+            value: String::new(),
+        });
+
+        editor.check_suggestion_trigger();
+
+        assert!(editor.is_suggestions_active());
+        assert_eq!(editor.suggestions().len(), 3);
+        assert_eq!(editor.suggestions()[0].value_to_store, "alpha");
+
+        editor.data_provider_mut().value = "g".to_string();
+        editor.set_cursor_position(1);
+        editor.check_suggestion_trigger();
+
+        assert_eq!(editor.suggestions().len(), 1);
+        assert_eq!(editor.suggestions()[0].value_to_store, "gamma");
+        assert_eq!(editor.apply_suggestion().as_deref(), Some("gamma"));
+        assert_eq!(editor.current_text(), "gamma");
+        assert!(editor.validate_current_field().is_acceptable());
     }
 }
