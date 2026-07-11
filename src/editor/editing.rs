@@ -48,6 +48,15 @@ impl<D: DataProvider> EditorCore<D> {
         #[cfg(feature = "validation")]
         {
             if let Some(cfg) = self.ui_state.validation.get_field_config(field_index) {
+                if let Some(limits) = &cfg.character_limits {
+                    if let Some(result) =
+                        limits.validate_insertion(current_raw_text, raw_cursor_pos, ch)
+                    {
+                        if !result.is_acceptable() {
+                            return Ok(());
+                        }
+                    }
+                }
                 if let Some(mask) = &cfg.display_mask {
                     let display_cursor_pos = mask.raw_pos_to_display_pos(raw_cursor_pos);
 
