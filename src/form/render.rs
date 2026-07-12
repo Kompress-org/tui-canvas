@@ -583,26 +583,6 @@ fn convert_selection_to_highlight(
     }
 }
 
-#[cfg(feature = "field-wrap")]
-fn cursor_pos_without_empty_limit_row(
-    text: &str,
-    cursor_pos: usize,
-    width: u16,
-    at_character_limit: bool,
-) -> usize {
-    if !at_character_limit || cursor_pos == 0 {
-        return cursor_pos;
-    }
-
-    let content_rows = crate::gui_utils::wrapped_row_count(text, width);
-    let (cursor_row, _) = crate::gui_utils::wrapped_cursor_position(text, cursor_pos, width);
-    if cursor_row >= content_rows {
-        cursor_pos - 1
-    } else {
-        cursor_pos
-    }
-}
-
 /// Core canvas field rendering with options
 fn render_canvas_fields_with_options<T: CanvasTheme, F1, F2>(
     f: &mut Frame,
@@ -669,11 +649,16 @@ where
                 available_input_width
             };
             wraps.then(|| {
-                opts.input_width_for_row(
+                let width = opts.input_width_for_row(
                     i,
                     row_available_input_width,
                     field_max_input_widths.get(i).copied().flatten(),
-                )
+                );
+                if i == *current_field_idx && active_at_character_limit {
+                    width.saturating_add(1).min(row_available_input_width)
+                } else {
+                    width
+                }
             })
         }));
     }
@@ -688,14 +673,19 @@ where
         } else {
             available_input_width
         };
-        Some(opts.input_width_for_row(
+        let width = opts.input_width_for_row(
             *current_field_idx,
             row_available_input_width,
             field_max_input_widths
                 .get(*current_field_idx)
                 .copied()
                 .flatten(),
-        ))
+        );
+        Some(if active_at_character_limit {
+            width.saturating_add(1).min(row_available_input_width)
+        } else {
+            width
+        })
     } else {
         None
     };
@@ -708,14 +698,8 @@ where
             content.push_str(completion);
         }
         let content_rows = crate::gui_utils::wrapped_row_count(&content, wrap_width);
-        let wrapped_cursor_pos = cursor_pos_without_empty_limit_row(
-            &text,
-            current_cursor_pos,
-            wrap_width,
-            active_at_character_limit,
-        );
         let (cursor_row, _) =
-            crate::gui_utils::wrapped_cursor_position(&text, wrapped_cursor_pos, wrap_width);
+            crate::gui_utils::wrapped_cursor_position(&text, current_cursor_pos, wrap_width);
         let rows = content_rows.max(cursor_row + 1);
         let max_rows = (area.height.saturating_sub(active_diagnostic_rows) as usize)
             .saturating_sub(*current_field_idx)
@@ -763,14 +747,22 @@ where
         } else {
             available_input_width
         };
+        let configured_input_width = opts.input_width_for_row(
+            i,
+            row_available_input_width,
+            field_max_input_widths.get(i).copied().flatten(),
+        );
+        let input_width = if is_active && active_at_character_limit {
+            configured_input_width
+                .saturating_add(1)
+                .min(row_available_input_width)
+        } else {
+            configured_input_width
+        };
         let input_row = Rect {
             x: area.x + label_width,
             y: row_y,
-            width: opts.input_width_for_row(
-                i,
-                row_available_input_width,
-                field_max_input_widths.get(i).copied().flatten(),
-            ),
+            width: input_width,
             height: row_height.min(area.bottom() - row_y),
         };
         let inner_width = input_row.width;
@@ -802,19 +794,13 @@ where
         // horizontal scrolling, then skip the single-row path entirely.
         #[cfg(feature = "field-wrap")]
         if active_wrap_on && is_active {
-            let wrapped_cursor_pos = cursor_pos_without_empty_limit_row(
-                &typed_text,
-                current_cursor_pos,
-                inner_width,
-                active_at_character_limit,
-            );
             let line = match highlight_state {
                 HighlightState::Off => {
                     if draw_cursor {
                         active_line_with_cursor(
                             &typed_text,
                             active_completion.as_deref(),
-                            wrapped_cursor_pos,
+                            current_cursor_pos,
                             current_mode,
                             theme,
                         )
@@ -849,7 +835,7 @@ where
 
             let (cursor_row, cursor_col) = crate::gui_utils::wrapped_cursor_position(
                 &typed_text,
-                wrapped_cursor_pos,
+                current_cursor_pos,
                 inner_width,
             );
             let cursor_x = input_row.x.saturating_add(cursor_col);
@@ -860,7 +846,7 @@ where
                         let has_completion = active_completion
                             .as_deref()
                             .is_some_and(|completion| !completion.is_empty());
-                        if wrapped_cursor_pos >= typed_text.chars().count() && !has_completion {
+                        if current_cursor_pos >= typed_text.chars().count() && !has_completion {
                             cell.set_symbol(" ");
                         }
                         cell.set_style(cursor_style_for_mode(current_mode, theme));
@@ -1798,6 +1784,32 @@ mod tests {
             })
             .unwrap();
         terminal.backend().buffer().clone()
+    }
+
+    #[cfg(all(feature = "field-wrap", feature = "validation-diagnostics"))]
+    #[test]
+    fn append_after_full_row_places_cursor_after_last_character() {
+        use crate::canvas::actions::CanvasAction;
+
+        let inner_width: u16 = 7;
+        let field_x: u16 = 7;
+        let validation = crate::validation::ValidationConfigBuilder::new()
+            .with_max_length(7)
+            .build();
+        let mut editor = EditorCore::new(Provider::with_validations(
+            &["1234567", "beta"],
+            &[Some(7), None],
+            vec![Some(validation), None],
+        ));
+        editor.move_line_end();
+        assert_eq!(editor.cursor_position(), 6);
+
+        let _ = editor.execute(CanvasAction::EnterEditModeAfter);
+
+        assert_eq!(editor.cursor_position(), 7);
+        let buffer = draw_wrapped(&editor, inner_width);
+        assert_eq!(buffer[(field_x + 7, 0)].bg, Color::Green);
+        assert_eq!(buffer[(0, 1)].symbol(), "s");
     }
 
     #[cfg(feature = "field-wrap")]
