@@ -2,12 +2,14 @@ use crate::DataProvider;
 use crate::editor::EditorCore;
 use crate::validation::{ExternalValidationState, ValidationResult};
 
+/// The severity of a validation diagnostic.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ValidationSeverity {
     Warning,
     Error,
 }
 
+/// A validation message associated with an editor field.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ValidationDiagnostic {
     pub severity: ValidationSeverity,
@@ -31,6 +33,11 @@ impl ValidationDiagnostic {
 }
 
 impl<D: DataProvider> EditorCore<D> {
+    /// Returns validation warnings and errors for `field_index`.
+    ///
+    /// This includes configured validation rules, formatter warnings, and
+    /// externally supplied validation state. It returns an empty list when
+    /// validation is disabled or the field does not exist.
     pub fn validation_diagnostics(&self, field_index: usize) -> Vec<ValidationDiagnostic> {
         if !self.ui_state.validation.is_enabled()
             || field_index >= self.data_provider.field_count()

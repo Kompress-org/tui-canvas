@@ -21,6 +21,9 @@ pub mod data_provider;
 pub mod editor;
 pub mod integration;
 
+#[cfg(feature = "validation-diagnostics")]
+pub mod diagnostics;
+
 #[cfg(feature = "gui")]
 pub mod form;
 
@@ -80,7 +83,7 @@ pub use validation::{
 };
 
 #[cfg(feature = "validation-diagnostics")]
-pub use editor::features::validation_diagnostics::{ValidationDiagnostic, ValidationSeverity};
+pub use diagnostics::{ValidationDiagnostic, ValidationSeverity};
 
 #[cfg(feature = "computed")]
 pub use computed::{ComputedContext, ComputedProvider, ComputedState};
