@@ -1,0 +1,261 @@
+// src/textform/state/keybinding.rs
+//! Deref to the editor core and the `KeybindingProduct` integration.
+
+use std::ops::{Deref, DerefMut};
+
+use crate::{DataProvider, editor::EditorCore};
+
+#[cfg(feature = "keybindings")]
+use crate::{
+    editor::{
+        behavior::{KeybindingParadigm, VimOperator},
+        paradigm::helix_word::HelixWordTarget,
+        product::KeybindingProduct,
+    },
+    keybindings::{CanvasKeyAction, KeyEventOutcome},
+};
+
+
+use super::*;
+
+impl<D: DataProvider> Deref for TextFormState<D> {
+    type Target = EditorCore<D>;
+
+    fn deref(&self) -> &Self::Target {
+        &self.core
+    }
+}
+
+impl<D: DataProvider> DerefMut for TextFormState<D> {
+    fn deref_mut(&mut self) -> &mut Self::Target {
+        self.sync_fixed_rows();
+        &mut self.core
+    }
+}
+
+#[cfg(feature = "keybindings")]
+impl<D: DataProvider> KeybindingProduct for TextFormState<D> {
+    type Provider = D;
+
+    fn core(&self) -> &EditorCore<Self::Provider> {
+        &self.core
+    }
+
+    fn core_mut(&mut self) -> &mut EditorCore<Self::Provider> {
+        &mut self.core
+    }
+
+    fn handle_insert_enter(&mut self) -> KeyEventOutcome {
+        self.move_next_field_count(1);
+        KeyEventOutcome::Consumed(None)
+    }
+
+    fn handle_insert_tab(&mut self) -> KeyEventOutcome {
+        self.move_next_field_count(1);
+        KeyEventOutcome::Consumed(None)
+    }
+
+    fn handle_plain_insert_char(&mut self, ch: char) -> KeyEventOutcome {
+        self.core.enter_edit_mode();
+        if self.core.insert_char(ch).is_ok() {
+            KeyEventOutcome::Consumed(None)
+        } else {
+            KeyEventOutcome::NotMatched
+        }
+    }
+
+    fn dispatch_product_key_action(
+        &mut self,
+        action: &CanvasKeyAction,
+        count: usize,
+    ) -> KeyEventOutcome {
+        let policy = textform_action_policy(action);
+
+        if self.core.behavior_state.vim().has_pending_operator() {
+            return self.apply_operator_motion_vim(action, count);
+        }
+
+        if self.core.keybinding_paradigm() == KeybindingParadigm::Helix {
+            match action {
+                CanvasKeyAction::MoveWordNext => {
+                    self.core
+                        .select_word_motion_helix(count, HelixWordTarget::NextWordStart);
+                    return KeyEventOutcome::Consumed(None);
+                }
+                CanvasKeyAction::MoveWordPrev => {
+                    self.core
+                        .select_word_motion_helix(count, HelixWordTarget::PrevWordStart);
+                    return KeyEventOutcome::Consumed(None);
+                }
+                CanvasKeyAction::MoveWordEnd => {
+                    self.core
+                        .select_word_motion_helix(count, HelixWordTarget::NextWordEnd);
+                    return KeyEventOutcome::Consumed(None);
+                }
+                CanvasKeyAction::MoveWordEndPrev => {
+                    self.core
+                        .select_word_motion_helix(count, HelixWordTarget::PrevWordEnd);
+                    return KeyEventOutcome::Consumed(None);
+                }
+                CanvasKeyAction::MoveBigWordNext => {
+                    self.core
+                        .select_word_motion_helix(count, HelixWordTarget::NextLongWordStart);
+                    return KeyEventOutcome::Consumed(None);
+                }
+                CanvasKeyAction::MoveBigWordPrev => {
+                    self.core
+                        .select_word_motion_helix(count, HelixWordTarget::PrevLongWordStart);
+                    return KeyEventOutcome::Consumed(None);
+                }
+                CanvasKeyAction::MoveBigWordEnd => {
+                    self.core
+                        .select_word_motion_helix(count, HelixWordTarget::NextLongWordEnd);
+                    return KeyEventOutcome::Consumed(None);
+                }
+                CanvasKeyAction::MoveBigWordEndPrev => {
+                    self.core
+                        .select_word_motion_helix(count, HelixWordTarget::PrevLongWordEnd);
+                    return KeyEventOutcome::Consumed(None);
+                }
+                _ => {}
+            }
+        }
+
+        match action {
+            CanvasKeyAction::OperatorDelete => {
+                self.begin_operator_vim(VimOperator::Delete, count);
+                KeyEventOutcome::Consumed(None)
+            }
+            CanvasKeyAction::OperatorChange => {
+                self.begin_operator_vim(VimOperator::Change, count);
+                KeyEventOutcome::Consumed(None)
+            }
+            CanvasKeyAction::OperatorYank => {
+                self.begin_operator_vim(VimOperator::Yank, count);
+                KeyEventOutcome::Consumed(None)
+            }
+            CanvasKeyAction::NextField => {
+                self.move_next_field_count(count);
+                KeyEventOutcome::Consumed(None)
+            }
+            CanvasKeyAction::PrevField => {
+                self.move_prev_field_count(count);
+                KeyEventOutcome::Consumed(None)
+            }
+            CanvasKeyAction::OpenLineBelow => {
+                self.move_next_field_count(count);
+                self.core.enter_edit_mode();
+                KeyEventOutcome::Consumed(None)
+            }
+            CanvasKeyAction::OpenLineAbove => {
+                self.move_prev_field_count(count);
+                self.core.enter_edit_mode();
+                KeyEventOutcome::Consumed(None)
+            }
+            CanvasKeyAction::EnterEditModeLineStart => {
+                self.core.move_line_start();
+                self.core.enter_edit_mode();
+                KeyEventOutcome::Consumed(None)
+            }
+            CanvasKeyAction::EnterEditModeLineEnd => {
+                self.core.move_line_end();
+                self.core.enter_edit_mode();
+                KeyEventOutcome::Consumed(None)
+            }
+            CanvasKeyAction::DeleteLine => {
+                self.clear_current_and_following_fields(count);
+                KeyEventOutcome::Consumed(None)
+            }
+            CanvasKeyAction::DeleteToLineEnd => {
+                self.delete_to_field_end();
+                KeyEventOutcome::Consumed(None)
+            }
+            CanvasKeyAction::ChangeLine => {
+                self.change_current_field();
+                KeyEventOutcome::Consumed(None)
+            }
+            CanvasKeyAction::ChangeToLineEnd => {
+                self.delete_to_field_end();
+                self.core.enter_edit_mode();
+                KeyEventOutcome::Consumed(None)
+            }
+            CanvasKeyAction::YankLine | CanvasKeyAction::CopyLine => {
+                self.yank_current_and_following_fields(count);
+                KeyEventOutcome::Consumed(None)
+            }
+            CanvasKeyAction::CutLine => {
+                self.cut_current_and_following_fields(count);
+                KeyEventOutcome::Consumed(None)
+            }
+            CanvasKeyAction::ExtendLineBelow => {
+                for _ in 0..count {
+                    self.core.extend_line_below_helix();
+                }
+                KeyEventOutcome::Consumed(None)
+            }
+            CanvasKeyAction::ExtendToLineBounds => {
+                for _ in 0..count {
+                    self.core.extend_to_line_bounds_helix();
+                }
+                KeyEventOutcome::Consumed(None)
+            }
+            CanvasKeyAction::CollapseSelection => {
+                self.core.collapse_selection_to_cursor();
+                KeyEventOutcome::Consumed(None)
+            }
+            CanvasKeyAction::DeleteSelection | CanvasKeyAction::DeleteSelectionNoYank => {
+                self.delete_selection_helix(
+                    matches!(action, CanvasKeyAction::DeleteSelection),
+                    count,
+                );
+                KeyEventOutcome::Consumed(None)
+            }
+            CanvasKeyAction::ChangeSelection | CanvasKeyAction::ChangeSelectionNoYank => {
+                self.change_selection_helix(
+                    matches!(action, CanvasKeyAction::ChangeSelection),
+                    count,
+                );
+                KeyEventOutcome::Consumed(None)
+            }
+            CanvasKeyAction::YankSelection => {
+                if self.core.keybinding_paradigm() == KeybindingParadigm::Vim {
+                    // Vim visual `y`: yank the selection, then drop back to
+                    // normal mode (leaving no selection behind).
+                    for _ in 0..count {
+                        self.core.yank_selection_core();
+                    }
+                    self.core.exit_highlight_mode_vim();
+                } else {
+                    // Helix keeps the primary selection alive after yank.
+                    for _ in 0..count {
+                        self.core.yank_primary_selection_helix();
+                    }
+                }
+                KeyEventOutcome::Consumed(None)
+            }
+            CanvasKeyAction::JoinLineBelow
+            | CanvasKeyAction::MoveLineUp
+            | CanvasKeyAction::MoveLineDown
+            | CanvasKeyAction::DuplicateLineUp
+            | CanvasKeyAction::DuplicateLineDown => KeyEventOutcome::Consumed(None),
+            CanvasKeyAction::PasteAfter => {
+                self.paste_register_helix(true, count);
+                KeyEventOutcome::Consumed(None)
+            }
+            CanvasKeyAction::PasteBefore => {
+                self.paste_register_helix(false, count);
+                KeyEventOutcome::Consumed(None)
+            }
+            _ => match policy {
+                TextFormActionPolicy::SharedCore => self.execute_canvas_key_action(action, count),
+                TextFormActionPolicy::StructuralNoOp => KeyEventOutcome::Consumed(None),
+                TextFormActionPolicy::Unsupported => KeyEventOutcome::NotMatched,
+                TextFormActionPolicy::ProductHandled => KeyEventOutcome::Consumed(Some(format!(
+                    "Unhandled textform action: {}",
+                    action.as_str()
+                ))),
+            },
+        }
+    }
+}
+

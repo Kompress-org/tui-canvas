@@ -1,0 +1,917 @@
+// src/textform/state/tests.rs
+#[cfg(feature = "crossterm")]
+use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
+
+#[cfg(feature = "crossterm")]
+use super::TextFormEventOutcome;
+use super::TextFormState;
+use crate::DataProvider;
+
+#[derive(Default)]
+struct TestProvider {
+    fields: [String; 2],
+}
+
+impl DataProvider for TestProvider {
+    fn field_count(&self) -> usize {
+        2
+    }
+
+    fn field_name(&self, index: usize) -> &str {
+        match index {
+            0 => "first",
+            1 => "second",
+            _ => "",
+        }
+    }
+
+    fn field_value(&self, index: usize) -> &str {
+        self.fields.get(index).map(String::as_str).unwrap_or("")
+    }
+
+    fn set_field_value(&mut self, index: usize, value: String) {
+        if let Some(field) = self.fields.get_mut(index) {
+            *field = value;
+        }
+    }
+}
+
+#[derive(Default)]
+struct VecProvider {
+    fields: Vec<String>,
+}
+
+impl DataProvider for VecProvider {
+    fn field_count(&self) -> usize {
+        self.fields.len()
+    }
+
+    fn field_name(&self, index: usize) -> &str {
+        match index {
+            0 => "first",
+            1 => "second",
+            _ => "",
+        }
+    }
+
+    fn field_value(&self, index: usize) -> &str {
+        self.fields.get(index).map(String::as_str).unwrap_or("")
+    }
+
+    fn set_field_value(&mut self, index: usize, value: String) {
+        if let Some(field) = self.fields.get_mut(index) {
+            *field = value;
+        }
+    }
+}
+
+#[derive(Default)]
+struct StrictVecProvider {
+    fields: Vec<String>,
+}
+
+impl DataProvider for StrictVecProvider {
+    fn field_count(&self) -> usize {
+        self.fields.len()
+    }
+
+    fn field_name(&self, index: usize) -> &str {
+        match index {
+            0 => "first",
+            1 => "second",
+            _ => "",
+        }
+    }
+
+    fn field_value(&self, index: usize) -> &str {
+        &self.fields[index]
+    }
+
+    fn set_field_value(&mut self, index: usize, value: String) {
+        self.fields[index] = value;
+    }
+}
+
+#[cfg(feature = "keybindings")]
+#[derive(Clone)]
+struct FixedPolicyProvider {
+    names: [&'static str; 3],
+    fields: [String; 3],
+}
+
+#[cfg(feature = "keybindings")]
+impl FixedPolicyProvider {
+    fn new() -> Self {
+        Self {
+            names: ["first", "second", "third"],
+            fields: ["alpha beta".into(), "gamma delta".into(), "epsilon".into()],
+        }
+    }
+
+    fn names(&self) -> Vec<String> {
+        self.names.iter().map(|name| (*name).to_string()).collect()
+    }
+}
+
+#[cfg(feature = "keybindings")]
+impl DataProvider for FixedPolicyProvider {
+    fn field_count(&self) -> usize {
+        self.fields.len()
+    }
+
+    fn field_name(&self, index: usize) -> &str {
+        self.names.get(index).copied().unwrap_or("")
+    }
+
+    fn field_value(&self, index: usize) -> &str {
+        self.fields.get(index).map(String::as_str).unwrap_or("")
+    }
+
+    fn set_field_value(&mut self, index: usize, value: String) {
+        if let Some(field) = self.fields.get_mut(index) {
+            *field = value;
+        }
+    }
+}
+
+#[cfg(feature = "keybindings")]
+fn all_known_key_actions() -> Vec<crate::keybindings::CanvasKeyAction> {
+    use crate::keybindings::CanvasKeyAction::*;
+
+    vec![
+        MoveLeft,
+        MoveRight,
+        MoveUp,
+        MoveDown,
+        NextField,
+        PrevField,
+        MoveLineStart,
+        MoveLineEnd,
+        MoveHalfPageUp,
+        MoveHalfPageDown,
+        MoveFirstLine,
+        MoveLastLine,
+        MoveWordNext,
+        MoveWordPrev,
+        MoveWordEnd,
+        MoveWordEndPrev,
+        MoveBigWordNext,
+        MoveBigWordPrev,
+        MoveBigWordEnd,
+        MoveBigWordEndPrev,
+        DeleteCharBackward,
+        DeleteCharForward,
+        Undo,
+        Redo,
+        OpenLineBelow,
+        OpenLineAbove,
+        EnterEditModeLineStart,
+        EnterEditModeLineEnd,
+        DeleteLine,
+        DeleteToLineEnd,
+        ChangeLine,
+        ChangeToLineEnd,
+        OperatorDelete,
+        OperatorChange,
+        OperatorYank,
+        JoinLineBelow,
+        YankLine,
+        PasteAfter,
+        PasteBefore,
+        OpenSuggestions,
+        ApplySuggestion,
+        EnterDecider,
+        SuggestionDown,
+        SuggestionUp,
+        EnterEditModeBefore,
+        EnterEditModeAfter,
+        Exit,
+        ExitEditMode,
+        EnterHighlightMode,
+        EnterHighlightModeLinewise,
+        ExitHighlightMode,
+        DeleteSelection,
+        DeleteSelectionNoYank,
+        ChangeSelection,
+        ChangeSelectionNoYank,
+        YankSelection,
+        CollapseSelection,
+        ExtendLineBelow,
+        ExtendToLineBounds,
+        SearchNext,
+        SearchPrev,
+        SelectAll,
+        FlipSelections,
+        SwitchCase,
+        SwitchToLowercase,
+        SwitchToUppercase,
+        TrimSelections,
+        GotoFirstNonWhitespace,
+        MovePageUp,
+        MovePageDown,
+        SearchSelection,
+        EnsureSelectionForward,
+        MatchBrackets,
+        IndentSelection,
+        UnindentSelection,
+        IncrementNumber,
+        DecrementNumber,
+        FindNextChar,
+        FindPrevChar,
+        TillNextChar,
+        TillPrevChar,
+        ReplaceChar,
+        RepeatLastFind,
+        RepeatLastFindReverse,
+        SurroundAdd,
+        SurroundDelete,
+        SurroundReplace,
+        DeleteWordBackward,
+        DeleteToLineStart,
+        DeleteWordForward,
+        ClearSearch,
+        MoveLineUp,
+        MoveLineDown,
+        DuplicateLineUp,
+        DuplicateLineDown,
+        CopyLine,
+        CutLine,
+        SelectLeft,
+        SelectRight,
+        SelectUp,
+        SelectDown,
+        SelectWordPrev,
+        SelectWordNext,
+        SelectLineStart,
+        SelectLineEnd,
+        SelectDocStart,
+        SelectDocEnd,
+    ]
+}
+
+#[cfg(feature = "crossterm")]
+#[test]
+fn enter_moves_between_fields_then_submits() {
+    let mut form = TextFormState::new(TestProvider::default());
+
+    let first = form.input(KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE));
+    assert_eq!(first, TextFormEventOutcome::Handled);
+    assert_eq!(form.current_field(), 1);
+
+    let second = form.input(KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE));
+    assert_eq!(second, TextFormEventOutcome::Submitted);
+    assert_eq!(form.current_field(), 1);
+}
+
+#[cfg(feature = "keybindings")]
+#[test]
+fn every_known_key_action_preserves_textform_fixed_slots() {
+    use crate::editor::product::KeybindingProduct;
+    use crate::keybindings::{BuiltinCanvasKeybindingPreset, KeyEventOutcome};
+
+    for action in all_known_key_actions() {
+        let provider = FixedPolicyProvider::new();
+        let expected_names = provider.names();
+        let mut form = TextFormState::new(provider);
+        form.use_keybinding_preset(BuiltinCanvasKeybindingPreset::Helix);
+        form.core
+            .behavior_state
+            .yank_mut()
+            .set_text_register(vec!["paste".to_string()]);
+
+        let outcome = form.dispatch_product_key_action(&action, 1);
+        assert!(
+            !matches!(
+                outcome,
+                KeyEventOutcome::Consumed(Some(ref msg))
+                    if msg.starts_with("Unhandled textform action:")
+            ),
+            "action is classified as product-handled but not implemented: {}",
+            action.as_str()
+        );
+
+        assert_eq!(
+            form.data_provider().field_count(),
+            3,
+            "action changed field count: {}",
+            action.as_str()
+        );
+        assert_eq!(
+            form.fixed_field_count(),
+            3,
+            "action changed fixed count: {}",
+            action.as_str()
+        );
+        let names: Vec<String> = (0..form.data_provider().field_count())
+            .map(|index| form.data_provider().field_name(index).to_string())
+            .collect();
+        assert_eq!(
+            names,
+            expected_names,
+            "action changed field identity/order: {}",
+            action.as_str()
+        );
+    }
+}
+
+#[cfg(feature = "keybindings")]
+#[test]
+fn structural_noop_actions_leave_fixed_field_values_unchanged() {
+    use crate::editor::product::KeybindingProduct;
+    use crate::keybindings::CanvasKeyAction;
+
+    let actions = [
+        CanvasKeyAction::JoinLineBelow,
+        CanvasKeyAction::MoveLineUp,
+        CanvasKeyAction::MoveLineDown,
+        CanvasKeyAction::DuplicateLineUp,
+        CanvasKeyAction::DuplicateLineDown,
+    ];
+
+    for action in actions {
+        let provider = FixedPolicyProvider::new();
+        let expected = provider.capture_content();
+        let mut form = TextFormState::new(provider);
+
+        let _ = form.dispatch_product_key_action(&action, 1);
+
+        assert_eq!(
+            form.data_provider().capture_content(),
+            expected,
+            "structural no-op changed fixed field values: {}",
+            action.as_str()
+        );
+    }
+}
+
+#[test]
+fn delete_line_clears_current_field_without_removing_it() {
+    let mut form = TextFormState::new(TestProvider {
+        fields: ["abc".to_string(), "def".to_string()],
+    });
+    form.clear_current_field();
+
+    assert_eq!(form.data_provider().field_count(), 2);
+    assert_eq!(form.current_text(), "");
+}
+
+#[cfg(all(feature = "keybindings", feature = "crossterm"))]
+#[test]
+fn keybinding_enter_moves_to_next_field_without_splitting_rows() {
+    use crate::keybindings::KeyEventOutcome;
+
+    let mut form = TextFormState::new(TestProvider {
+        fields: ["abc".to_string(), "def".to_string()],
+    });
+    form.enter_edit_mode();
+
+    let outcome = form.handle_key_event(KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE));
+
+    assert_eq!(outcome, KeyEventOutcome::Consumed(None));
+    assert_eq!(form.data_provider().field_count(), 2);
+    assert_eq!(form.current_field(), 1);
+    assert_eq!(form.data_provider().field_value(0), "abc");
+    assert_eq!(form.current_text(), "def");
+}
+
+#[cfg(all(feature = "keybindings", feature = "crossterm", feature = "suggestions"))]
+#[test]
+fn enter_with_active_suggestions_falls_back_without_keybindings() {
+    use crate::keybindings::KeyEventOutcome;
+
+    let mut form = TextFormState::new(TestProvider {
+        fields: ["abc".to_string(), "def".to_string()],
+    });
+    form.enter_edit_mode();
+    form.open_suggestions(0);
+    form.apply_suggestions(vec![crate::SuggestionItem::new("abcx", "abcx")]);
+
+    let outcome = form.handle_key_event(KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE));
+
+    assert_eq!(outcome, KeyEventOutcome::Consumed(None));
+    assert_eq!(form.current_field(), 1);
+    assert_eq!(form.data_provider().field_value(0), "abc");
+}
+
+#[cfg(all(feature = "keybindings", feature = "crossterm", feature = "suggestions"))]
+#[test]
+fn enter_with_active_suggestions_applies_preset_binding() {
+    use crate::keybindings::{CanvasKeyBindings, KeyEventOutcome};
+
+    let mut form = TextFormState::new(TestProvider {
+        fields: ["abc".to_string(), "def".to_string()],
+    });
+    form.set_keybindings(CanvasKeyBindings::vim_defaults());
+    form.enter_edit_mode();
+    form.open_suggestions(0);
+    form.apply_suggestions(vec![crate::SuggestionItem::new("abcx", "abcx")]);
+
+    let outcome = form.handle_key_event(KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE));
+
+    assert_eq!(outcome, KeyEventOutcome::Consumed(None));
+    assert_eq!(form.current_field(), 0);
+    assert_eq!(form.data_provider().field_value(0), "abcx");
+}
+
+#[cfg(all(feature = "keybindings", feature = "crossterm", feature = "suggestions"))]
+#[test]
+fn enter_with_active_suggestions_falls_back_when_apply_uses_custom_key() {
+    use crate::canvas::modes::AppMode;
+    use crate::keybindings::{CanvasKeyAction, CanvasKeyBindings, KeyEventOutcome};
+
+    let mut bindings = CanvasKeyBindings::default();
+    bindings
+        .bind(AppMode::Ins, CanvasKeyAction::ApplySuggestion, "Ctrl+j")
+        .unwrap();
+
+    let mut form = TextFormState::new(TestProvider {
+        fields: ["abc".to_string(), "def".to_string()],
+    });
+    form.set_keybindings(bindings);
+    form.enter_edit_mode();
+    form.open_suggestions(0);
+    form.apply_suggestions(vec![crate::SuggestionItem::new("abcx", "abcx")]);
+
+    let outcome = form.handle_key_event(KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE));
+
+    assert_eq!(outcome, KeyEventOutcome::Consumed(None));
+    assert_eq!(form.current_field(), 1);
+    assert_eq!(form.data_provider().field_value(0), "abc");
+}
+
+#[cfg(all(feature = "keybindings", feature = "crossterm"))]
+#[test]
+fn vim_esc_exits_select_mode() {
+    use crate::canvas::modes::AppMode;
+
+    let mut form = TextFormState::new(TestProvider {
+        fields: ["row1".to_string(), "row2".to_string()],
+    });
+    form.set_keybindings(crate::keybindings::CanvasKeyBindings::vim_defaults());
+
+    let _ = form.handle_key_event(KeyEvent::new(KeyCode::Char('v'), KeyModifiers::NONE));
+    assert_eq!(form.mode(), AppMode::Sel);
+
+    let _ = form.handle_key_event(KeyEvent::new(KeyCode::Esc, KeyModifiers::NONE));
+    assert_eq!(form.mode(), AppMode::Nor);
+}
+
+#[cfg(all(feature = "keybindings", feature = "crossterm"))]
+#[test]
+fn helix_v_up_delete_collapses_selection() {
+    use crate::canvas::state::SelectionState;
+    use crate::keybindings::BuiltinCanvasKeybindingPreset;
+
+    let mut form = TextFormState::new(TestProvider {
+        fields: ["row1".to_string(), "row2".to_string()],
+    });
+    form.use_keybinding_preset(BuiltinCanvasKeybindingPreset::Helix);
+
+    // Onto the second field, enter select, extend UP, delete.
+    let _ = form.handle_key_event(KeyEvent::new(KeyCode::Char('j'), KeyModifiers::NONE));
+    let _ = form.handle_key_event(KeyEvent::new(KeyCode::Char('v'), KeyModifiers::NONE));
+    let _ = form.handle_key_event(KeyEvent::new(KeyCode::Char('k'), KeyModifiers::NONE));
+    let _ = form.handle_key_event(KeyEvent::new(KeyCode::Char('d'), KeyModifiers::NONE));
+
+    // No stale multi-field selection should remain after the delete.
+    match form.selection_state() {
+        SelectionState::None => {}
+        SelectionState::Characterwise { anchor } => {
+            assert_eq!(*anchor, (form.current_field(), form.cursor_position()));
+        }
+        other => panic!("expected collapsed selection, got {other:?}"),
+    }
+}
+
+#[cfg(all(feature = "keybindings", feature = "crossterm"))]
+#[test]
+fn helix_esc_exits_select_but_keeps_selection_in_normal_mode() {
+    use crate::canvas::modes::AppMode;
+    use crate::canvas::state::SelectionState;
+    use crate::keybindings::BuiltinCanvasKeybindingPreset;
+
+    let mut form = TextFormState::new(TestProvider {
+        fields: ["row1".to_string(), "row2".to_string()],
+    });
+    form.use_keybinding_preset(BuiltinCanvasKeybindingPreset::Helix);
+
+    // `v` enters select (highlight) mode; Esc leaves it back to Normal.
+    let _ = form.handle_key_event(KeyEvent::new(KeyCode::Char('v'), KeyModifiers::NONE));
+    assert_eq!(form.mode(), AppMode::Sel, "v should enter select");
+    let _ = form.handle_key_event(KeyEvent::new(KeyCode::Esc, KeyModifiers::NONE));
+    assert_eq!(form.mode(), AppMode::Nor, "esc from v-select");
+
+    // `x` leaves a linewise selection but stays in Normal mode. Esc must NOT
+    // collapse it — in Helix the selection persists; `;` collapses it.
+    let _ = form.handle_key_event(KeyEvent::new(KeyCode::Char('x'), KeyModifiers::NONE));
+    let _ = form.handle_key_event(KeyEvent::new(KeyCode::Esc, KeyModifiers::NONE));
+    assert!(
+        matches!(form.selection_state(), SelectionState::Linewise { .. }),
+        "esc in Nor must keep the x-selection, got {:?}",
+        form.selection_state()
+    );
+}
+
+#[cfg(all(feature = "keybindings", feature = "crossterm"))]
+#[test]
+fn vim_dd_clears_current_field_without_shifting_following_fields() {
+    let mut form = TextFormState::new(TestProvider {
+        fields: ["row1".to_string(), "row2".to_string()],
+    });
+    form.set_keybindings(crate::keybindings::CanvasKeyBindings::vim_defaults());
+
+    let _ = form.handle_key_event(KeyEvent::new(KeyCode::Char('d'), KeyModifiers::NONE));
+    let _ = form.handle_key_event(KeyEvent::new(KeyCode::Char('d'), KeyModifiers::NONE));
+
+    assert_eq!(form.fixed_field_count(), 2);
+    assert_eq!(form.data_provider().field_count(), 2);
+    assert_eq!(form.data_provider().field_value(0), "");
+    assert_eq!(form.data_provider().field_value(1), "row2");
+    assert_eq!(form.current_field(), 0);
+}
+
+#[cfg(feature = "keybindings")]
+#[test]
+fn cut_line_clears_fixed_slot_without_shifting_later_fields() {
+    use crate::editor::product::KeybindingProduct;
+    use crate::keybindings::CanvasKeyAction;
+
+    let mut form = TextFormState::new(VecProvider {
+        fields: vec!["row1".to_string(), "row2".to_string(), "row3".to_string()],
+    });
+    let _ = form.transition_to_field(1);
+
+    let _ = form.dispatch_product_key_action(&CanvasKeyAction::CutLine, 1);
+
+    assert_eq!(form.fixed_field_count(), 3);
+    assert_eq!(
+        form.data_provider().capture_content(),
+        vec!["row1", "", "row3"]
+    );
+    assert_eq!(form.current_field(), 1);
+}
+
+#[cfg(all(feature = "keybindings", feature = "crossterm"))]
+#[test]
+fn vim_counted_dd_clears_fixed_slots_without_shifting_later_fields() {
+    let mut form = TextFormState::new(VecProvider {
+        fields: vec!["row1".to_string(), "row2".to_string(), "row3".to_string()],
+    });
+    form.set_keybindings(crate::keybindings::CanvasKeyBindings::vim_defaults());
+
+    let _ = form.handle_key_event(KeyEvent::new(KeyCode::Char('2'), KeyModifiers::NONE));
+    let _ = form.handle_key_event(KeyEvent::new(KeyCode::Char('d'), KeyModifiers::NONE));
+    let _ = form.handle_key_event(KeyEvent::new(KeyCode::Char('d'), KeyModifiers::NONE));
+
+    assert_eq!(form.fixed_field_count(), 3);
+    assert_eq!(form.data_provider().capture_content(), vec!["", "", "row3"]);
+    assert_eq!(form.current_field(), 0);
+}
+
+#[cfg(all(feature = "keybindings", feature = "crossterm"))]
+#[test]
+fn vim_visual_yank_copies_selection_and_exits_to_normal() {
+    use crate::editor::behavior::YankRegister;
+    use crate::canvas::modes::AppMode;
+
+    let mut form = TextFormState::new(VecProvider {
+        fields: vec!["hello world".to_string(), "second".to_string()],
+    });
+    form.set_keybindings(crate::keybindings::CanvasKeyBindings::vim_defaults());
+
+    // Enter visual mode and extend the selection over "hel".
+    let _ = form.handle_key_event(KeyEvent::new(KeyCode::Char('v'), KeyModifiers::NONE));
+    let _ = form.handle_key_event(KeyEvent::new(KeyCode::Char('l'), KeyModifiers::NONE));
+    let _ = form.handle_key_event(KeyEvent::new(KeyCode::Char('l'), KeyModifiers::NONE));
+    let _ = form.handle_key_event(KeyEvent::new(KeyCode::Char('y'), KeyModifiers::NONE));
+
+    // The selection (not the whole field) lands in the register...
+    assert_eq!(
+        form.core.behavior_state.yank().register().cloned(),
+        Some(YankRegister::Text(vec!["hel".to_string()]))
+    );
+    // ...and visual mode is left behind.
+    assert_eq!(form.mode(), AppMode::Nor);
+}
+
+#[cfg(all(feature = "keybindings", feature = "crossterm"))]
+#[test]
+fn vim_join_line_below_does_not_merge_or_remove_fixed_fields() {
+    let mut form = TextFormState::new(TestProvider {
+        fields: ["row1".to_string(), "row2".to_string()],
+    });
+    form.set_keybindings(crate::keybindings::CanvasKeyBindings::vim_defaults());
+
+    let _ = form.handle_key_event(KeyEvent::new(KeyCode::Char('J'), KeyModifiers::SHIFT));
+
+    assert_eq!(form.fixed_field_count(), 2);
+    assert_eq!(form.data_provider().field_value(0), "row1");
+    assert_eq!(form.data_provider().field_value(1), "row2");
+    assert_eq!(form.current_field(), 0);
+}
+
+#[cfg(all(feature = "keybindings", feature = "crossterm"))]
+#[test]
+fn helix_x_then_d_clears_selected_fixed_slot_without_shifting_following_fields() {
+    let mut form = TextFormState::new(TestProvider {
+        fields: ["row1".to_string(), "row2".to_string()],
+    });
+    form.use_keybinding_preset(crate::keybindings::BuiltinCanvasKeybindingPreset::Helix);
+
+    let _ = form.handle_key_event(KeyEvent::new(KeyCode::Char('x'), KeyModifiers::NONE));
+    let _ = form.handle_key_event(KeyEvent::new(KeyCode::Char('d'), KeyModifiers::NONE));
+
+    assert_eq!(form.fixed_field_count(), 2);
+    assert_eq!(form.data_provider().field_count(), 2);
+    assert_eq!(form.data_provider().field_value(0), "");
+    assert_eq!(form.data_provider().field_value(1), "row2");
+    assert_eq!(form.current_field(), 0);
+}
+
+#[cfg(all(feature = "keybindings", feature = "crossterm"))]
+#[test]
+fn helix_d_on_last_character_clamps_fixed_form_cursor() {
+    use crate::canvas::state::SelectionState;
+
+    let mut form = TextFormState::new(TestProvider {
+        fields: ["abc".to_string(), "row2".to_string()],
+    });
+    form.use_keybinding_preset(crate::keybindings::BuiltinCanvasKeybindingPreset::Helix);
+    form.move_line_end();
+
+    let _ = form.handle_key_event(KeyEvent::new(KeyCode::Char('d'), KeyModifiers::NONE));
+
+    assert_eq!(form.data_provider().field_value(0), "ab");
+    assert_eq!(form.cursor_position(), 1);
+    assert!(matches!(
+        form.selection_state(),
+        SelectionState::Characterwise { anchor: (0, 1) }
+    ));
+}
+
+#[cfg(all(feature = "keybindings", feature = "crossterm"))]
+#[test]
+fn helix_extended_line_delete_clears_fixed_slots_without_shifting_later_fields() {
+    let mut form = TextFormState::new(VecProvider {
+        fields: vec!["row1".to_string(), "row2".to_string(), "row3".to_string()],
+    });
+    form.use_keybinding_preset(crate::keybindings::BuiltinCanvasKeybindingPreset::Helix);
+
+    let _ = form.handle_key_event(KeyEvent::new(KeyCode::Char('x'), KeyModifiers::NONE));
+    let _ = form.handle_key_event(KeyEvent::new(KeyCode::Char('x'), KeyModifiers::NONE));
+    let _ = form.handle_key_event(KeyEvent::new(KeyCode::Char('d'), KeyModifiers::NONE));
+
+    assert_eq!(form.fixed_field_count(), 3);
+    assert_eq!(form.data_provider().capture_content(), vec!["", "", "row3"]);
+    assert_eq!(form.current_field(), 0);
+}
+
+#[cfg(all(feature = "keybindings", feature = "crossterm"))]
+#[test]
+fn helix_word_motion_sets_characterwise_selection_for_highlight() {
+    use crate::canvas::state::SelectionState;
+    use crate::keybindings::{BuiltinCanvasKeybindingPreset, KeyEventOutcome};
+
+    let mut form = TextFormState::new(TestProvider {
+        fields: ["one two three".to_string(), "row2".to_string()],
+    });
+    form.use_keybinding_preset(BuiltinCanvasKeybindingPreset::Helix);
+
+    let outcome = form.handle_key_event(KeyEvent::new(KeyCode::Char('w'), KeyModifiers::NONE));
+
+    assert!(matches!(outcome, KeyEventOutcome::Consumed(None)));
+    assert_eq!(form.cursor_position(), 3);
+    assert!(matches!(
+        form.selection_state(),
+        SelectionState::Characterwise { anchor: (0, 0) }
+    ));
+    assert_eq!(form.data_provider().field_value(1), "row2");
+}
+
+#[cfg(all(feature = "keybindings", feature = "crossterm"))]
+#[test]
+fn helix_word_then_delete_removes_selection_without_clearing_field() {
+    use crate::keybindings::{BuiltinCanvasKeybindingPreset, KeyEventOutcome};
+
+    let mut form = TextFormState::new(TestProvider {
+        fields: ["one two three".to_string(), "row2".to_string()],
+    });
+    form.use_keybinding_preset(BuiltinCanvasKeybindingPreset::Helix);
+
+    let _ = form.handle_key_event(KeyEvent::new(KeyCode::Char('w'), KeyModifiers::NONE));
+    let outcome = form.handle_key_event(KeyEvent::new(KeyCode::Char('d'), KeyModifiers::NONE));
+
+    assert!(matches!(outcome, KeyEventOutcome::Consumed(None)));
+    assert_eq!(form.fixed_field_count(), 2);
+    assert_eq!(form.data_provider().field_value(0), "two three");
+    assert_eq!(form.data_provider().field_value(1), "row2");
+    assert_eq!(form.current_field(), 0);
+    assert_eq!(form.cursor_position(), 0);
+}
+
+#[cfg(all(feature = "keybindings", feature = "crossterm"))]
+#[test]
+fn helix_cross_field_character_delete_does_not_merge_fixed_fields() {
+    use crate::canvas::state::SelectionState;
+    use crate::keybindings::BuiltinCanvasKeybindingPreset;
+
+    let mut form = TextFormState::new(TestProvider {
+        fields: ["abc".to_string(), "def".to_string()],
+    });
+    form.use_keybinding_preset(BuiltinCanvasKeybindingPreset::Helix);
+    let _ = form.transition_to_field(1);
+    form.set_cursor_position(1);
+    form.core.ui_state.selection = SelectionState::Characterwise { anchor: (0, 1) };
+
+    let _ = form.handle_key_event(KeyEvent::new(KeyCode::Char('d'), KeyModifiers::NONE));
+
+    assert_eq!(form.fixed_field_count(), 2);
+    assert_eq!(form.data_provider().field_value(0), "a");
+    assert_eq!(form.data_provider().field_value(1), "f");
+    assert_eq!(form.current_field(), 0);
+    assert_eq!(form.cursor_position(), 0);
+}
+
+#[cfg(all(feature = "keybindings", feature = "crossterm"))]
+#[test]
+fn helix_characterwise_yank_then_paste_inserts_inside_field() {
+    use crate::keybindings::{BuiltinCanvasKeybindingPreset, KeyEventOutcome};
+
+    let mut form = TextFormState::new(TestProvider {
+        fields: ["one two".to_string(), "row2".to_string()],
+    });
+    form.use_keybinding_preset(BuiltinCanvasKeybindingPreset::Helix);
+
+    let _ = form.handle_key_event(KeyEvent::new(KeyCode::Char('w'), KeyModifiers::NONE));
+    let _ = form.handle_key_event(KeyEvent::new(KeyCode::Char('y'), KeyModifiers::NONE));
+    let outcome = form.handle_key_event(KeyEvent::new(KeyCode::Char('p'), KeyModifiers::NONE));
+
+    assert!(matches!(outcome, KeyEventOutcome::Consumed(None)));
+    assert_eq!(form.fixed_field_count(), 2);
+    assert_eq!(form.data_provider().field_value(0), "one one two");
+    assert_eq!(form.data_provider().field_value(1), "row2");
+}
+
+#[cfg(all(feature = "keybindings", feature = "crossterm"))]
+#[test]
+fn helix_linewise_yank_then_paste_writes_fixed_slots_without_shifting() {
+    use crate::keybindings::BuiltinCanvasKeybindingPreset;
+
+    let mut form = TextFormState::new(VecProvider {
+        fields: vec!["row1".to_string(), "row2".to_string(), "row3".to_string()],
+    });
+    form.use_keybinding_preset(BuiltinCanvasKeybindingPreset::Helix);
+
+    let _ = form.handle_key_event(KeyEvent::new(KeyCode::Char('x'), KeyModifiers::NONE));
+    let _ = form.handle_key_event(KeyEvent::new(KeyCode::Char('y'), KeyModifiers::NONE));
+    let _ = form.handle_key_event(KeyEvent::new(KeyCode::Char('p'), KeyModifiers::NONE));
+
+    assert_eq!(form.fixed_field_count(), 3);
+    assert_eq!(
+        form.data_provider().capture_content(),
+        vec!["row1", "row1", "row3"]
+    );
+}
+
+#[cfg(all(feature = "keybindings", feature = "crossterm"))]
+#[test]
+fn helix_extend_line_stays_in_normal_mode_like_textarea() {
+    use crate::canvas::modes::AppMode;
+    use crate::keybindings::BuiltinCanvasKeybindingPreset;
+
+    let mut form = TextFormState::new(TestProvider {
+        fields: ["row1".to_string(), "row2".to_string()],
+    });
+    form.use_keybinding_preset(BuiltinCanvasKeybindingPreset::Helix);
+
+    // Helix `x` selects the whole line but stays in normal mode (there is no
+    // separate visual mode for it) — exactly like the text area.
+    let _ = form.handle_key_event(KeyEvent::new(KeyCode::Char('x'), KeyModifiers::NONE));
+    assert_eq!(form.mode(), AppMode::Nor);
+}
+
+#[cfg(all(feature = "keybindings", feature = "crossterm"))]
+#[test]
+fn helix_delete_after_extend_returns_to_normal_mode() {
+    use crate::canvas::modes::AppMode;
+    use crate::keybindings::BuiltinCanvasKeybindingPreset;
+
+    let mut form = TextFormState::new(TestProvider {
+        fields: ["row1".to_string(), "row2".to_string()],
+    });
+    form.use_keybinding_preset(BuiltinCanvasKeybindingPreset::Helix);
+
+    // `x` then `d`: the slot clears and we end in normal mode (no stuck SEL).
+    let _ = form.handle_key_event(KeyEvent::new(KeyCode::Char('x'), KeyModifiers::NONE));
+    let _ = form.handle_key_event(KeyEvent::new(KeyCode::Char('d'), KeyModifiers::NONE));
+    assert_eq!(form.mode(), AppMode::Nor);
+    assert_eq!(form.data_provider().field_value(0), "");
+    assert_eq!(form.data_provider().field_value(1), "row2");
+}
+
+#[cfg(all(feature = "keybindings", feature = "crossterm"))]
+#[test]
+fn helix_highlight_yank_returns_to_normal_mode() {
+    use crate::canvas::modes::AppMode;
+    use crate::keybindings::BuiltinCanvasKeybindingPreset;
+
+    let mut form = TextFormState::new(TestProvider {
+        fields: ["row1".to_string(), "row2".to_string()],
+    });
+    form.use_keybinding_preset(BuiltinCanvasKeybindingPreset::Helix);
+
+    // `v` enters the genuine highlight (select) mode; `y` yanks and must
+    // leave it, matching the text area.
+    let _ = form.handle_key_event(KeyEvent::new(KeyCode::Char('v'), KeyModifiers::NONE));
+    assert_eq!(form.mode(), AppMode::Sel);
+
+    let _ = form.handle_key_event(KeyEvent::new(KeyCode::Char('y'), KeyModifiers::NONE));
+    assert_eq!(form.mode(), AppMode::Nor);
+}
+
+#[cfg(all(feature = "keybindings", feature = "crossterm"))]
+#[test]
+fn helix_append_on_last_character_inserts_after_it() {
+    use crate::canvas::modes::AppMode;
+    use crate::keybindings::BuiltinCanvasKeybindingPreset;
+
+    let mut form = TextFormState::new(TestProvider {
+        fields: ["abc".to_string(), "row2".to_string()],
+    });
+    form.use_keybinding_preset(BuiltinCanvasKeybindingPreset::Helix);
+
+    // Selection on the last character of the field; `a` must position the
+    // cursor *after* it, not clamp back onto it.
+    form.move_line_end();
+    let _ = form.handle_key_event(KeyEvent::new(KeyCode::Char('a'), KeyModifiers::NONE));
+    assert_eq!(form.mode(), AppMode::Ins);
+    assert_eq!(form.cursor_position(), 3);
+
+    let _ = form.handle_key_event(KeyEvent::new(KeyCode::Char('X'), KeyModifiers::NONE));
+    assert_eq!(form.current_text(), "abcX");
+}
+
+#[cfg(feature = "keybindings")]
+#[test]
+fn multiline_text_register_paste_preserves_suffix_in_fixed_slot() {
+    use crate::editor::product::KeybindingProduct;
+    use crate::keybindings::CanvasKeyAction;
+
+    let mut form = TextFormState::new(VecProvider {
+        fields: vec!["aaZZ".to_string(), "row2".to_string(), "row3".to_string()],
+    });
+    form.set_cursor_position(2);
+    form.core
+        .behavior_state
+        .yank_mut()
+        .set_text_register(vec!["X".to_string(), "Y".to_string()]);
+
+    let _ = form.dispatch_product_key_action(&CanvasKeyAction::PasteBefore, 1);
+
+    assert_eq!(form.fixed_field_count(), 3);
+    assert_eq!(
+        form.data_provider().capture_content(),
+        vec!["aaX", "YZZ", "row3"]
+    );
+}
+
+#[test]
+fn guard_resyncs_field_count_changes_before_textform_mutation() {
+    let mut form = TextFormState::new(VecProvider {
+        fields: vec!["one".to_string(), "two".to_string()],
+    });
+    form.core.data_provider_mut().fields.pop();
+
+    let _ = form.paste("x");
+
+    assert_eq!(form.fixed_field_count(), 1);
+    assert_eq!(form.data_provider().capture_content(), vec!["xone"]);
+}
+
+#[test]
+fn deref_mut_resyncs_field_count_changes_before_core_method() {
+    let mut form = TextFormState::new(StrictVecProvider {
+        fields: vec!["one".to_string(), "two".to_string()],
+    });
+    let _ = form.transition_to_field(1);
+    form.core.data_provider_mut().fields.pop();
+
+    let moved = form.move_down();
+
+    assert!(!moved);
+    assert_eq!(form.fixed_field_count(), 1);
+    assert_eq!(form.current_field(), 0);
+}
+
+#[cfg(feature = "validation")]
+#[test]
+fn transition_clamps_stale_previous_field_before_validation() {
+    let mut form = TextFormState::new(StrictVecProvider {
+        fields: vec!["one".to_string(), "two".to_string()],
+    });
+    let _ = form.transition_to_field(1);
+    form.core.data_provider_mut().fields.pop();
+
+    assert!(form.core.transition_to_field(0).is_ok());
+    assert_eq!(form.core.current_field(), 0);
+}

@@ -1,0 +1,262 @@
+// src/form/render/mod.rs
+//! Canvas GUI rendering, split by stage: `options` (display options),
+//! `diagnostics` (inline validation diagnostics), `text` (clipping/label
+//! helpers), `active_line` (active-row rendering), `fields` (the field grid),
+//! `highlight` (selection highlighting), and `cursor` (cursor placement).
+
+mod active_line;
+mod cursor;
+mod diagnostics;
+mod fields;
+mod highlight;
+mod options;
+mod text;
+
+#[cfg(test)]
+mod tests;
+
+pub use options::{CanvasDisplayOptions, OverflowMode};
+use active_line::*;
+use cursor::*;
+use diagnostics::*;
+use fields::*;
+use highlight::*;
+use text::*;
+
+
+use ratatui::{
+    Frame,
+    layout::Rect,
+};
+
+use crate::canvas::modes::HighlightState;
+use crate::canvas::theme::{CanvasTheme, DefaultCanvasTheme};
+use crate::data_provider::DataProvider;
+use crate::editor::EditorCore;
+
+
+
+/// Render the canvas into the provided frame using default display options.
+/// Returns the rectangle of the active input field if present.
+pub fn render_canvas<T: CanvasTheme, D: DataProvider>(
+    f: &mut Frame,
+    area: Rect,
+    editor: &EditorCore<D>,
+    theme: &T,
+) -> Option<Rect> {
+    let opts = CanvasDisplayOptions::default();
+    render_canvas_with_options(f, area, editor, theme, opts)
+}
+
+/// Render the canvas without drawing the canvas-owned cursor cell.
+///
+/// Use this when the canvas is visible but focus is outside of it, so the host
+/// terminal cursor can show the inactive cursor shape.
+pub fn render_canvas_without_cursor<T: CanvasTheme, D: DataProvider>(
+    f: &mut Frame,
+    area: Rect,
+    editor: &EditorCore<D>,
+    theme: &T,
+) -> Option<Rect> {
+    let opts = CanvasDisplayOptions::default();
+    render_canvas_with_options_without_cursor(f, area, editor, theme, opts)
+}
+
+/// Render the canvas into the provided frame with explicit display options.
+///
+/// This is the more configurable entrypoint for rendering and is useful for
+/// tests or when callers need to override overflow handling.
+pub fn render_canvas_with_options<T: CanvasTheme, D: DataProvider>(
+    f: &mut Frame,
+    area: Rect,
+    editor: &EditorCore<D>,
+    theme: &T,
+    opts: CanvasDisplayOptions,
+) -> Option<Rect> {
+    render_canvas_with_options_inner(f, area, editor, theme, opts, true)
+}
+
+/// Render the canvas with explicit display options, without drawing the
+/// canvas-owned cursor cell.
+pub fn render_canvas_with_options_without_cursor<T: CanvasTheme, D: DataProvider>(
+    f: &mut Frame,
+    area: Rect,
+    editor: &EditorCore<D>,
+    theme: &T,
+    opts: CanvasDisplayOptions,
+) -> Option<Rect> {
+    render_canvas_with_options_inner(f, area, editor, theme, opts, false)
+}
+
+fn render_canvas_with_options_inner<T: CanvasTheme, D: DataProvider>(
+    f: &mut Frame,
+    area: Rect,
+    editor: &EditorCore<D>,
+    theme: &T,
+    opts: CanvasDisplayOptions,
+    draw_cursor: bool,
+) -> Option<Rect> {
+    let highlight_state = convert_selection_to_highlight(editor.ui_state().selection_state());
+
+    #[cfg(feature = "suggestions")]
+    let active_completion = if editor.ui_state().is_suggestions_active()
+        && editor.ui_state().suggestions.active_field == Some(editor.ui_state().current_field())
+    {
+        editor.ui_state().suggestions.completion_text.clone()
+    } else {
+        None
+    };
+    #[cfg(not(feature = "suggestions"))]
+    let active_completion: Option<String> = None;
+
+    render_canvas_with_highlight_and_options(
+        f,
+        area,
+        editor,
+        theme,
+        &highlight_state,
+        active_completion,
+        opts,
+        draw_cursor,
+    )
+}
+
+fn render_canvas_with_highlight_and_options<T: CanvasTheme, D: DataProvider>(
+    f: &mut Frame,
+    area: Rect,
+    editor: &EditorCore<D>,
+    theme: &T,
+    highlight_state: &HighlightState,
+    active_completion: Option<String>,
+    opts: CanvasDisplayOptions,
+    draw_cursor: bool,
+) -> Option<Rect> {
+    let ui_state = editor.ui_state();
+    let data_provider = editor.data_provider();
+
+    let field_count = data_provider.field_count();
+    let mut fields: Vec<&str> = Vec::with_capacity(field_count);
+    let mut inputs: Vec<String> = Vec::with_capacity(field_count);
+    let mut field_max_input_widths: Vec<Option<u16>> = Vec::with_capacity(field_count);
+
+    for i in 0..field_count {
+        fields.push(data_provider.field_name(i));
+        field_max_input_widths.push(data_provider.max_input_width(i));
+        #[cfg(feature = "validation")]
+        {
+            inputs.push(editor.display_text_for_field(i));
+        }
+        #[cfg(not(feature = "validation"))]
+        {
+            inputs.push(data_provider.field_value(i).to_string());
+        }
+    }
+
+    let current_field_idx = ui_state.current_field();
+
+    #[cfg(feature = "validation-diagnostics")]
+    let field_diagnostics = (0..field_count)
+        .map(|field_index| {
+            let mut diagnostics = editor
+                .validation_diagnostics(field_index)
+                .into_iter()
+                .map(|diagnostic| RenderDiagnostic {
+                    severity: match diagnostic.severity {
+                        crate::diagnostics::ValidationSeverity::Warning => {
+                            RenderDiagnosticSeverity::Warning
+                        }
+                        crate::diagnostics::ValidationSeverity::Error => {
+                            RenderDiagnosticSeverity::Error
+                        }
+                    },
+                    message: diagnostic.message,
+                })
+                .collect::<Vec<_>>();
+            diagnostics.sort_by_key(|diagnostic| diagnostic.severity.rank());
+            diagnostics
+        })
+        .collect::<Vec<_>>();
+    #[cfg(not(feature = "validation-diagnostics"))]
+    let field_diagnostics: Vec<Vec<RenderDiagnostic>> = vec![Vec::new(); field_count];
+
+    #[cfg(all(feature = "field-wrap", feature = "validation"))]
+    let active_at_character_limit = editor.cursor_position()
+            == data_provider.field_value(current_field_idx).chars().count()
+        && ui_state
+            .validation_state()
+            .get_field_config(current_field_idx)
+            .and_then(|cfg| cfg.character_limits.as_ref())
+            .and_then(|limits| {
+                limits.max_length().map(|max| {
+                    crate::validation::limits::count_text(
+                        data_provider.field_value(current_field_idx),
+                        limits.count_mode(),
+                    ) >= max
+                })
+            })
+            .unwrap_or(false);
+    #[cfg(all(feature = "field-wrap", not(feature = "validation")))]
+    let active_at_character_limit = false;
+
+    render_canvas_fields_with_options(
+        f,
+        area,
+        &fields,
+        &field_max_input_widths,
+        &current_field_idx,
+        &inputs,
+        &field_diagnostics,
+        theme,
+        highlight_state,
+        editor.display_cursor_position(),
+        editor.mode(),
+        #[cfg(feature = "validation")]
+        |field_idx| editor.display_text_for_field(field_idx),
+        #[cfg(not(feature = "validation"))]
+        |field_idx| data_provider.field_value(field_idx).to_string(),
+        #[cfg(feature = "validation")]
+        |field_idx| {
+            editor
+                .ui_state()
+                .validation_state()
+                .get_field_config(field_idx)
+                .map(|cfg| cfg.custom_formatter.is_some() || cfg.display_mask.is_some())
+                .unwrap_or(false)
+        },
+        #[cfg(not(feature = "validation"))]
+        |_field_idx| false,
+        active_completion,
+        opts,
+        draw_cursor,
+        #[cfg(feature = "field-wrap")]
+        active_at_character_limit,
+        #[cfg(feature = "field-wrap")]
+        &ui_state.field_wrap_widths,
+    )
+}
+
+fn convert_selection_to_highlight(
+    selection: &crate::canvas::state::SelectionState,
+) -> HighlightState {
+    use crate::canvas::state::SelectionState;
+
+    match selection {
+        SelectionState::None => HighlightState::Off,
+        SelectionState::Characterwise { anchor } => {
+            HighlightState::Characterwise { anchor: *anchor }
+        }
+        SelectionState::Linewise { anchor_field } => HighlightState::Linewise {
+            anchor_line: *anchor_field,
+        },
+    }
+}
+
+pub fn render_canvas_default<D: DataProvider>(
+    f: &mut Frame,
+    area: Rect,
+    editor: &EditorCore<D>,
+) -> Option<Rect> {
+    let theme = DefaultCanvasTheme;
+    render_canvas(f, area, editor, &theme)
+}
+

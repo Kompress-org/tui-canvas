@@ -160,7 +160,7 @@ impl ValidationConfig {
     ///
     /// # Examples
     /// ```
-    /// use canvas::{ValidationConfig, DisplayMask};
+    /// use tui_canvas::{ValidationConfig, DisplayMask};
     ///
     /// let phone_mask = DisplayMask::new("(###) ###-####", '#');
     /// let config = ValidationConfig::with_mask(phone_mask);
@@ -347,7 +347,7 @@ impl ValidationConfigBuilder {
     ///
     /// # Examples
     /// ```
-    /// use canvas::{ValidationConfigBuilder, DisplayMask};
+    /// use tui_canvas::{ValidationConfigBuilder, DisplayMask};
     ///
     /// // Phone number with dynamic formatting
     /// let phone_mask = DisplayMask::new("(###) ###-####", '#');
