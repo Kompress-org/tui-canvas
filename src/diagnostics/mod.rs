@@ -4,5 +4,7 @@
 //! and errors for individual editor fields.
 
 mod validation;
+mod state;
 
 pub use validation::{ValidationDiagnostic, ValidationSeverity};
+pub(crate) use state::DiagnosticState;

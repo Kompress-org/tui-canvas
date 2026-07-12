@@ -31,7 +31,7 @@ impl<D: DataProvider> EditorCore<D> {
                 self.record_checkpoint(EditKind::Delete);
 
                 for i in start..=end {
-                    self.data_provider_mut().set_field_value(i, String::new());
+                    self.replace_field_value(i, String::new());
                 }
                 let _ = self.transition_to_field(start);
                 self.move_line_start();
@@ -65,7 +65,7 @@ impl<D: DataProvider> EditorCore<D> {
                         start.1,
                         end.1,
                     );
-                    self.data_provider_mut().set_field_value(start.0, kept);
+                    self.replace_field_value(start.0, kept);
                 } else {
                     // Keep every row: trim the head row's tail, clear interior
                     // rows, trim the tail row's head. No merge.
@@ -75,9 +75,9 @@ impl<D: DataProvider> EditorCore<D> {
                         .chars()
                         .take(start.1)
                         .collect();
-                    self.data_provider_mut().set_field_value(start.0, first);
+                    self.replace_field_value(start.0, first);
                     for i in start.0 + 1..end.0 {
-                        self.data_provider_mut().set_field_value(i, String::new());
+                        self.replace_field_value(i, String::new());
                     }
                     let last: String = self
                         .data_provider()
@@ -85,7 +85,7 @@ impl<D: DataProvider> EditorCore<D> {
                         .chars()
                         .skip(end.1 + 1)
                         .collect();
-                    self.data_provider_mut().set_field_value(end.0, last);
+                    self.replace_field_value(end.0, last);
                 }
 
                 let _ = self.transition_to_field(start.0);
@@ -113,7 +113,7 @@ impl<D: DataProvider> EditorCore<D> {
         }
         self.record_checkpoint(EditKind::Delete);
         let kept = Self::remove_char_range(&current, col, col);
-        self.data_provider_mut().set_field_value(field, kept);
+        self.replace_field_value(field, kept);
         self.set_cursor_position(col);
         true
     }
@@ -147,8 +147,7 @@ impl<D: DataProvider> EditorCore<D> {
                 if field >= field_count {
                     break;
                 }
-                self.data_provider_mut()
-                    .set_field_value(field, line.clone());
+                self.replace_field_value(field, line.clone());
                 offset += 1;
             }
         }
@@ -178,15 +177,13 @@ impl<D: DataProvider> EditorCore<D> {
         let parts: Vec<&str> = text.split('\n').collect();
 
         if parts.len() == 1 {
-            self.data_provider_mut()
-                .set_field_value(field, format!("{prefix}{}{suffix}", parts[0]));
+            self.replace_field_value(field, format!("{prefix}{}{suffix}", parts[0]));
             return (field, col.saturating_add(parts[0].chars().count()));
         }
 
         let available = field_count - field;
         let last_offset = parts.len().min(available).saturating_sub(1);
-        self.data_provider_mut()
-            .set_field_value(field, format!("{prefix}{}", parts[0]));
+        self.replace_field_value(field, format!("{prefix}{}", parts[0]));
 
         let mut target = (field, col.saturating_add(parts[0].chars().count()));
         for (offset, part) in parts.iter().enumerate().skip(1) {
@@ -199,14 +196,13 @@ impl<D: DataProvider> EditorCore<D> {
             } else {
                 (*part).to_string()
             };
-            self.data_provider_mut().set_field_value(next_field, value);
+            self.replace_field_value(next_field, value);
             target = (next_field, part.chars().count());
         }
 
         // Only the first row fit: re-attach the suffix to it.
         if last_offset == 0 {
-            self.data_provider_mut()
-                .set_field_value(field, format!("{prefix}{}{suffix}", parts[0]));
+            self.replace_field_value(field, format!("{prefix}{}{suffix}", parts[0]));
         }
         target
     }

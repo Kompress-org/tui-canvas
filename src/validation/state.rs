@@ -26,12 +26,6 @@ pub struct ValidationState {
     /// once the user changes its field and must no longer be displayed.
     external_result_values: HashMap<usize, String>,
 
-    /// Warnings created by editor-side substitutions, keyed by the exact
-    /// value produced by the editor so an identical user value is not enough
-    /// to create the warning on its own.
-    #[cfg(feature = "validation-diagnostics")]
-    system_warnings: HashMap<usize, (String, String)>,
-
     last_switch_block: Option<String>,
 }
 
@@ -45,8 +39,6 @@ impl ValidationState {
             enabled: true,
             external_results: HashMap::new(),
             external_result_values: HashMap::new(),
-            #[cfg(feature = "validation-diagnostics")]
-            system_warnings: HashMap::new(),
             last_switch_block: None,
         }
     }
@@ -60,8 +52,6 @@ impl ValidationState {
             self.validated_fields.clear();
             self.external_results.clear(); // Also clear external results
             self.external_result_values.clear();
-            #[cfg(feature = "validation-diagnostics")]
-            self.system_warnings.clear();
         }
     }
 
@@ -80,8 +70,6 @@ impl ValidationState {
             self.validated_fields.remove(&field_index);
             self.external_results.remove(&field_index);
             self.external_result_values.remove(&field_index);
-            #[cfg(feature = "validation-diagnostics")]
-            self.system_warnings.remove(&field_index);
         }
     }
 
@@ -97,35 +85,6 @@ impl ValidationState {
         self.validated_fields.remove(&field_index);
         self.external_results.remove(&field_index);
         self.external_result_values.remove(&field_index);
-        #[cfg(feature = "validation-diagnostics")]
-        self.system_warnings.remove(&field_index);
-    }
-
-    #[cfg(feature = "validation-diagnostics")]
-    pub(crate) fn set_system_warning(
-        &mut self,
-        field_index: usize,
-        value: String,
-        message: String,
-    ) {
-        self.system_warnings.insert(field_index, (value, message));
-    }
-
-    #[cfg(feature = "validation-diagnostics")]
-    pub(crate) fn clear_system_warning(&mut self, field_index: usize) {
-        self.system_warnings.remove(&field_index);
-    }
-
-    #[cfg(feature = "validation-diagnostics")]
-    pub(crate) fn system_warning_for_value(
-        &self,
-        field_index: usize,
-        value: &str,
-    ) -> Option<&str> {
-        self.system_warnings
-            .get(&field_index)
-            .filter(|(generated_value, _)| generated_value == value)
-            .map(|(_, message)| message.as_str())
     }
 
     /// Set external validation state for a field (Feature 5)

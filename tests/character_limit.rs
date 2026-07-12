@@ -93,6 +93,11 @@ fn replacement_x_has_a_warning_only_when_created_by_the_editor() {
     assert_eq!(generated.data_provider().field_value(0), "abX");
     assert_eq!(generated.validation_diagnostics(0).len(), 1);
 
+    generated.delete_backward().unwrap();
+    generated.insert_text("X").unwrap();
+    assert_eq!(generated.data_provider().field_value(0), "abX");
+    assert!(generated.validation_diagnostics(0).is_empty());
+
     let mut typed = EditorCore::new(Provider {
         value: String::new(),
     });
@@ -104,4 +109,26 @@ fn replacement_x_has_a_warning_only_when_created_by_the_editor() {
     typed.insert_text("abX").unwrap();
 
     assert!(typed.validation_diagnostics(0).is_empty());
+}
+
+#[cfg(feature = "validation-diagnostics")]
+#[test]
+fn reported_diagnostic_expires_on_programmatic_field_change() {
+    let mut editor = EditorCore::new(Provider {
+        value: "abc".to_string(),
+    });
+    editor.set_field_validation(
+        0,
+        ValidationConfigBuilder::new().with_max_length(3).build(),
+    );
+    editor.report_diagnostic(
+        0,
+        tui_canvas::ValidationSeverity::Warning,
+        "Generated warning",
+    );
+    assert_eq!(editor.validation_diagnostics(0).len(), 1);
+
+    editor.set_field_value(0, "xyz".to_string());
+
+    assert!(editor.validation_diagnostics(0).is_empty());
 }

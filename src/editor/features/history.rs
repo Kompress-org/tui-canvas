@@ -80,6 +80,8 @@ impl<D: DataProvider> EditorCore<D> {
 
     fn apply_snapshot(&mut self, snapshot: EditSnapshot) {
         self.data_provider.restore_content(&snapshot.content);
+        #[cfg(feature = "validation-diagnostics")]
+        self.ui_state.diagnostics.clear_all();
 
         let field_count = self.data_provider.field_count();
         self.ui_state.current_field = if field_count == 0 {

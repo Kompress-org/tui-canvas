@@ -35,6 +35,9 @@ pub struct EditorState {
     #[cfg(feature = "validation")]
     pub(crate) validation: crate::validation::ValidationState,
 
+    #[cfg(feature = "validation-diagnostics")]
+    pub(crate) diagnostics: crate::diagnostics::DiagnosticState,
+
     /// Computed fields state (only when computed feature is enabled)
     #[cfg(feature = "computed")]
     pub(crate) computed: Option<crate::computed::ComputedState>,
@@ -100,6 +103,8 @@ impl EditorState {
             selection: SelectionState::None,
             #[cfg(feature = "validation")]
             validation: crate::validation::ValidationState::new(),
+            #[cfg(feature = "validation-diagnostics")]
+            diagnostics: crate::diagnostics::DiagnosticState::default(),
             #[cfg(feature = "computed")]
             computed: None,
             #[cfg(feature = "field-wrap")]

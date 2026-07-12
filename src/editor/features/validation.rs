@@ -7,6 +7,10 @@ impl<D: DataProvider> EditorCore<D> {
     #[cfg(feature = "validation")]
     pub fn set_validation_enabled(&mut self, enabled: bool) {
         self.ui_state.validation.set_enabled(enabled);
+        #[cfg(feature = "validation-diagnostics")]
+        if !enabled {
+            self.ui_state.diagnostics.clear_all();
+        }
     }
 
     #[cfg(feature = "validation")]

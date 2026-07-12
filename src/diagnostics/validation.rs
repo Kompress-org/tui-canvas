@@ -68,16 +68,7 @@ impl<D: DataProvider> EditorCore<D> {
             }
         }
 
-        if let Some(message) = self
-            .ui_state
-            .validation
-            .system_warning_for_value(field_index, text)
-        {
-            diagnostics.push(ValidationDiagnostic {
-                severity: ValidationSeverity::Warning,
-                message: message.to_string(),
-            });
-        }
+        diagnostics.extend(self.ui_state.diagnostics.for_field(field_index).cloned());
 
         match self
             .ui_state
@@ -102,5 +93,28 @@ impl<D: DataProvider> EditorCore<D> {
         }
 
         diagnostics
+    }
+
+    /// Report a diagnostic for the field's current revision. It is
+    /// automatically discarded when the editor next changes that field.
+    pub fn report_diagnostic(
+        &mut self,
+        field_index: usize,
+        severity: ValidationSeverity,
+        message: impl Into<String>,
+    ) {
+        if field_index < self.data_provider.field_count() {
+            self.ui_state
+                .diagnostics
+                .report(field_index, severity, message.into());
+        }
+    }
+
+    pub fn clear_reported_diagnostics(&mut self, field_index: usize) {
+        self.ui_state.diagnostics.clear_field(field_index);
+    }
+
+    pub fn clear_all_reported_diagnostics(&mut self) {
+        self.ui_state.diagnostics.clear_all();
     }
 }

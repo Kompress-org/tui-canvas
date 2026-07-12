@@ -65,12 +65,11 @@ impl<D: DataProvider> EditorCore<D> {
                                 crate::editor::features::history::EditKind::Insert,
                             );
                             let rejected_cursor = rejected_text.chars().count();
-                            self.data_provider
-                                .set_field_value(field_index, rejected_text.clone());
+                            self.replace_field_value(field_index, rejected_text);
                             #[cfg(feature = "validation-diagnostics")]
-                            self.ui_state.validation.set_system_warning(
+                            self.ui_state.diagnostics.report(
                                 field_index,
-                                rejected_text,
+                                crate::diagnostics::ValidationSeverity::Warning,
                                 warning_message,
                             );
                             self.set_cursor_raw(rejected_cursor);
@@ -144,12 +143,10 @@ impl<D: DataProvider> EditorCore<D> {
 
         self.record_checkpoint(crate::editor::features::history::EditKind::Insert);
 
-        self.data_provider
-            .set_field_value(field_index, new_raw_text.clone());
+        self.replace_field_value(field_index, new_raw_text.clone());
 
         #[cfg(feature = "validation-diagnostics")]
         {
-            self.ui_state.validation.clear_system_warning(field_index);
             let _ = self
                 .ui_state
                 .validation
@@ -212,8 +209,7 @@ impl<D: DataProvider> EditorCore<D> {
 
         self.record_checkpoint(crate::editor::features::history::EditKind::Delete);
 
-        self.data_provider
-            .set_field_value(field_index, current_text.clone());
+        self.replace_field_value(field_index, current_text.clone());
 
         #[cfg(feature = "validation")]
         let mut target_cursor = new_cursor;
@@ -264,8 +260,7 @@ impl<D: DataProvider> EditorCore<D> {
 
             self.record_checkpoint(crate::editor::features::history::EditKind::Delete);
 
-            self.data_provider
-                .set_field_value(field_index, current_text.clone());
+            self.replace_field_value(field_index, current_text.clone());
 
             #[cfg(feature = "validation")]
             let mut target_cursor = self.ui_state.cursor_pos;
@@ -327,8 +322,7 @@ impl<D: DataProvider> EditorCore<D> {
 
         self.record_checkpoint(crate::editor::features::history::EditKind::Other);
 
-        self.data_provider
-            .set_field_value(field_index, value.clone());
+        self.replace_field_value(field_index, value.clone());
         self.set_cursor_raw(0);
 
         #[cfg(feature = "validation")]
@@ -345,8 +339,7 @@ impl<D: DataProvider> EditorCore<D> {
         if field_index < self.data_provider.field_count() {
             self.record_checkpoint(crate::editor::features::history::EditKind::Other);
 
-            self.data_provider
-                .set_field_value(field_index, value.clone());
+            self.replace_field_value(field_index, value.clone());
             if field_index == self.ui_state.current_field {
                 self.set_cursor_raw(0);
             }
