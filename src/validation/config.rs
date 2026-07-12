@@ -61,6 +61,9 @@ impl AllowedValues {
 /// Main validation configuration for a field
 #[derive(Clone, Default)]
 pub struct ValidationConfig {
+    /// Require at least one non-whitespace character.
+    pub required: bool,
+
     /// Character limit configuration
     pub character_limits: Option<CharacterLimits>,
 
@@ -87,7 +90,8 @@ pub struct ValidationConfig {
 impl std::fmt::Debug for ValidationConfig {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         let mut ds = f.debug_struct("ValidationConfig");
-        ds.field("character_limits", &self.character_limits)
+        ds.field("required", &self.required)
+            .field("character_limits", &self.character_limits)
             .field("pattern_filters", &self.pattern_filters)
             .field("display_mask", &self.display_mask)
             // Do not print the formatter itself to avoid requiring Debug
@@ -203,6 +207,12 @@ impl ValidationConfig {
 
     /// Validate the current text content (raw text space)
     pub fn validate_content(&self, text: &str) -> ValidationResult {
+        // UI policy: required fields treat whitespace-only input as empty.
+        // The backend intentionally retains exact-empty semantics.
+        if self.required && text.trim().is_empty() {
+            return ValidationResult::error("Value required");
+        }
+
         // A soft warning (e.g. "approaching character limit") should still be
         // surfaced, but it must not short-circuit the harder error checks below.
         // Track it and only emit it if nothing more severe fails.
@@ -245,6 +255,12 @@ impl ValidationConfig {
     pub fn validate_diagnostics(&self, text: &str) -> Vec<ValidationResult> {
         let mut diagnostics = Vec::new();
 
+        // Keep diagnostics consistent with the frontend save check.
+        if self.required && text.trim().is_empty() {
+            diagnostics.push(ValidationResult::error("Value required"));
+            return diagnostics;
+        }
+
         if let Some(limits) = &self.character_limits {
             if let Some(result) = limits.validate_content(text) {
                 diagnostics.push(result);
@@ -274,7 +290,8 @@ impl ValidationConfig {
 
     /// Check if any validation rules are configured
     pub fn has_validation(&self) -> bool {
-        self.character_limits.is_some()
+        self.required
+            || self.character_limits.is_some()
             || self.pattern_filters.is_some()
             || self.display_mask.is_some()
             || {
@@ -329,6 +346,12 @@ impl ValidationConfigBuilder {
     /// Create a new validation config builder
     pub fn new() -> Self {
         Self::default()
+    }
+
+    /// Require at least one non-whitespace character.
+    pub fn with_required(mut self, required: bool) -> Self {
+        self.config.required = required;
+        self
     }
 
     /// Set character limits for the field
