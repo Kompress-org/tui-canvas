@@ -20,6 +20,27 @@ use unicode_width::UnicodeWidthChar;
 
 use std::cmp::{max, min};
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum RenderDiagnosticSeverity {
+    Warning,
+    Error,
+}
+
+#[derive(Debug, Clone)]
+struct RenderDiagnostic {
+    severity: RenderDiagnosticSeverity,
+    message: String,
+}
+
+impl RenderDiagnostic {
+    fn style<T: CanvasTheme>(&self, theme: &T) -> Style {
+        match self.severity {
+            RenderDiagnosticSeverity::Warning => theme.warning(),
+            RenderDiagnosticSeverity::Error => theme.error(),
+        }
+    }
+}
+
 #[derive(Debug, Clone, Copy)]
 /// How to handle overflow when rendering a field's content.
 pub enum OverflowMode {
@@ -461,12 +482,22 @@ fn render_canvas_with_highlight_and_options<T: CanvasTheme, D: DataProvider>(
             editor
                 .validation_diagnostics(field_index)
                 .into_iter()
-                .map(|diagnostic| diagnostic.message)
+                .map(|diagnostic| RenderDiagnostic {
+                    severity: match diagnostic.severity {
+                        crate::diagnostics::ValidationSeverity::Warning => {
+                            RenderDiagnosticSeverity::Warning
+                        }
+                        crate::diagnostics::ValidationSeverity::Error => {
+                            RenderDiagnosticSeverity::Error
+                        }
+                    },
+                    message: diagnostic.message,
+                })
                 .collect::<Vec<_>>()
         })
         .collect::<Vec<_>>();
     #[cfg(not(feature = "validation-diagnostics"))]
-    let field_diagnostics = vec![Vec::new(); field_count];
+    let field_diagnostics: Vec<Vec<RenderDiagnostic>> = vec![Vec::new(); field_count];
 
     #[cfg(all(feature = "field-wrap", feature = "validation"))]
     let active_at_character_limit = editor.cursor_position()
@@ -568,7 +599,7 @@ fn render_canvas_fields_with_options<T: CanvasTheme, F1, F2>(
     field_max_input_widths: &[Option<u16>],
     current_field_idx: &usize,
     inputs: &[String],
-    field_diagnostics: &[Vec<String>],
+    field_diagnostics: &[Vec<RenderDiagnostic>],
     theme: &T,
     highlight_state: &HighlightState,
     current_cursor_pos: usize,
@@ -735,8 +766,16 @@ where
         if field_diagnostics.get(i).is_some_and(|items| !items.is_empty())
             && input_row.right() < area.right()
         {
+            let marker_style = if field_diagnostics[i]
+                .iter()
+                .any(|diagnostic| diagnostic.severity == RenderDiagnosticSeverity::Error)
+            {
+                theme.error()
+            } else {
+                theme.warning()
+            };
             f.render_widget(
-                Paragraph::new(Span::styled("●", theme.error())),
+                Paragraph::new(Span::styled("●", marker_style)),
                 Rect {
                     x: input_row.right(),
                     y: row_y,
@@ -1012,15 +1051,15 @@ where
     let diagnostic_width = area.right().saturating_sub(diagnostic_x);
     if diagnostic_width > 0 {
         if let Some(diagnostics) = field_diagnostics.get(*current_field_idx) {
-            for (index, message) in diagnostics.iter().enumerate() {
+            for (index, diagnostic) in diagnostics.iter().enumerate() {
                 let y = diagnostic_y.saturating_add(index.min(u16::MAX as usize) as u16);
                 if y >= area.bottom() {
                     break;
                 }
                 f.render_widget(
                     Paragraph::new(Line::from(vec![
-                        Span::styled("└─ ", theme.error()),
-                        Span::styled(message.clone(), theme.error()),
+                        Span::styled("└─ ", diagnostic.style(theme)),
+                        Span::styled(diagnostic.message.clone(), diagnostic.style(theme)),
                     ])),
                     Rect {
                         x: diagnostic_x,
@@ -1553,7 +1592,9 @@ mod tests {
 
         let buffer = terminal.backend().buffer();
         assert_eq!(buffer[(7, 1)].symbol(), "└");
+        assert_eq!(buffer[(7, 1)].fg, Color::Red);
         assert_eq!(buffer[(7, 2)].symbol(), "└");
+        assert_eq!(buffer[(7, 2)].fg, Color::Yellow);
         assert_eq!(buffer[(0, 3)].symbol(), "s");
     }
 

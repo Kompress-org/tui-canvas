@@ -36,11 +36,7 @@ pub trait CanvasTheme {
     fn suggestions(&self) -> Style;
     /// Selected / highlighted suggestion in the dropdown.
     fn suggestion_selected(&self) -> Style;
-    /// Warning-style emphasis for validation errors, etc.
-    ///
-    /// Reserved for future use; not yet consumed by tui-canvas render
-    /// code. Implementors should map this to a suitable Helix scope
-    /// (e.g. `warning` / `diagnostic.warning`).
+    /// Warning diagnostics shown beside and below form fields.
     fn warning(&self) -> Style;
     /// Error diagnostics shown beside and below invalid form fields.
     fn error(&self) -> Style {
@@ -113,7 +109,7 @@ impl CanvasTheme for DefaultCanvasTheme {
             .add_modifier(Modifier::BOLD)
     }
     fn warning(&self) -> Style {
-        Style::default().fg(Color::Red)
+        Style::default().fg(Color::Yellow)
     }
     fn error(&self) -> Style {
         Style::default().fg(Color::Red)
