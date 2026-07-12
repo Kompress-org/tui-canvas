@@ -225,8 +225,6 @@ impl<D: DataProvider> EditorCore<D> {
         &self.data_provider
     }
     pub fn data_provider_mut(&mut self) -> &mut D {
-        #[cfg(feature = "validation-diagnostics")]
-        self.ui_state.diagnostics.clear_all();
         &mut self.data_provider
     }
     #[cfg(feature = "suggestions")]

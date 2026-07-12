@@ -132,3 +132,24 @@ fn reported_diagnostic_expires_on_programmatic_field_change() {
 
     assert!(editor.validation_diagnostics(0).is_empty());
 }
+
+#[cfg(feature = "validation-diagnostics")]
+#[test]
+fn mutable_provider_access_does_not_discard_reported_diagnostic() {
+    let mut editor = EditorCore::new(Provider {
+        value: "abc".to_string(),
+    });
+    editor.set_field_validation(
+        0,
+        ValidationConfigBuilder::new().with_max_length(3).build(),
+    );
+    editor.report_diagnostic(
+        0,
+        tui_canvas::ValidationSeverity::Warning,
+        "Generated warning",
+    );
+
+    let _ = editor.data_provider_mut();
+
+    assert_eq!(editor.validation_diagnostics(0).len(), 1);
+}
