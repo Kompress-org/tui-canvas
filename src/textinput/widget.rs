@@ -271,7 +271,9 @@ mod tests {
         input.set_cursor_position(2);
         input.form.core.ui_state.selection = SelectionState::Characterwise { anchor: (0, 0) };
 
-        let mut widget = TextInput::default().highlight_style(Style::default().bg(Color::Red));
+        let mut widget = TextInput::default()
+            .highlight_style(Style::default().bg(Color::Red))
+            .cursor_styles(Style::default(), Style::default(), Style::default());
         widget.block = None;
 
         let area = Rect::new(0, 0, 4, 1);

@@ -267,6 +267,9 @@ impl<P: TextInputDataProvider> TextInputState<P> {
         };
         let cursor_cols = self.current_cursor_cols();
         let total_cols = display_width(&self.current_display_text_for_render());
+        if total_cols <= inner.width {
+            return (inner.x.saturating_add(cursor_cols), inner.y);
+        }
         let left_cols = if self.h_scroll > 0 { 1 } else { 0 };
 
         let mut x_off_visible = cursor_cols

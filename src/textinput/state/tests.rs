@@ -4,10 +4,35 @@ use crossterm::event::Event;
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 
 #[cfg(feature = "gui")]
-use ratatui::layout::Rect;
+use ratatui::{layout::Rect, widgets::Block};
 
 use super::{TextInputEventOutcome, TextInputState};
 use crate::textinput::provider::TextInputProvider;
+
+#[cfg(feature = "gui")]
+#[test]
+fn exact_fit_text_does_not_shift_cursor_left() {
+    let mut input = TextInputState::<TextInputProvider>::from_text("abcd");
+    input.set_cursor_position(2);
+
+    let area = Rect::new(0, 0, 4, 1);
+    input.ensure_visible(area, None);
+
+    assert_eq!(input.cursor(area, None), (2, 0));
+}
+
+#[cfg(feature = "gui")]
+#[test]
+fn exact_fit_text_does_not_shift_cursor_left_inside_block() {
+    let mut input = TextInputState::<TextInputProvider>::from_text("abcd");
+    input.set_cursor_position(2);
+    let block = Block::bordered();
+    let area = Rect::new(0, 0, 6, 3);
+
+    input.ensure_visible(area, Some(&block));
+
+    assert_eq!(input.cursor(area, Some(&block)), (3, 1));
+}
 
 #[test]
 fn enter_submits_without_mutating_text() {
