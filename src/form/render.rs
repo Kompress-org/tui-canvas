@@ -51,6 +51,27 @@ impl RenderDiagnostic {
     }
 }
 
+/// Fit `text` into `max_width` terminal cells, replacing the overflow with a
+/// trailing `…` when it does not fit.
+fn ellipsize(text: &str, max_width: u16) -> String {
+    if display_width(text) <= max_width {
+        return text.to_string();
+    }
+    let budget = max_width.saturating_sub(1);
+    let mut out = String::new();
+    let mut used: u16 = 0;
+    for ch in text.chars() {
+        let ch_width = ch.width().unwrap_or(0) as u16;
+        if used.saturating_add(ch_width) > budget {
+            break;
+        }
+        out.push(ch);
+        used += ch_width;
+    }
+    out.push('…');
+    out
+}
+
 #[derive(Debug, Clone, Copy)]
 /// How to handle overflow when rendering a field's content.
 pub enum OverflowMode {
@@ -770,20 +791,30 @@ where
         if field_diagnostics.get(i).is_some_and(|items| !items.is_empty())
             && input_row.right() < area.right()
         {
-            let marker_style = if field_diagnostics[i]
-                .iter()
-                .any(|diagnostic| diagnostic.severity == RenderDiagnosticSeverity::Error)
-            {
-                theme.error()
-            } else {
-                theme.warning()
-            };
+            // Diagnostics are sorted most severe first, so the first entry
+            // decides the marker color and supplies the inline message.
+            let worst = &field_diagnostics[i][0];
+            let marker_style = worst.style(theme);
+            let marker_width = area.right().saturating_sub(input_row.right());
+            let mut spans = vec![Span::styled("●", marker_style)];
+            // The active field lists every message below itself, so inline
+            // text would duplicate it; other fields get the worst message
+            // next to the dot, ellipsized to the remaining row width.
+            if !is_active && marker_width > 2 {
+                spans.push(Span::styled(
+                    format!(
+                        " {}",
+                        ellipsize(&worst.message, marker_width.saturating_sub(2))
+                    ),
+                    marker_style,
+                ));
+            }
             f.render_widget(
-                Paragraph::new(Span::styled("●", marker_style)),
+                Paragraph::new(Line::from(spans)),
                 Rect {
                     x: input_row.right(),
                     y: row_y,
-                    width: 1,
+                    width: marker_width,
                     height: 1,
                 },
             );
@@ -1515,6 +1546,99 @@ mod tests {
         assert_eq!(buffer[(10, 0)].symbol(), "●");
         assert_eq!(buffer[(0, 1)].symbol(), "s");
         assert_ne!(buffer[(7, 1)].symbol(), "└");
+    }
+
+    #[cfg(feature = "validation-diagnostics")]
+    #[test]
+    fn inactive_field_shows_inline_message_with_ellipsis() {
+        let validation = crate::validation::ValidationConfigBuilder::new()
+            .with_max_length(30)
+            .build();
+        let mut editor = EditorCore::new(Provider::with_validations(
+            &["abc", "beta"],
+            &[Some(3), None],
+            vec![Some(validation), None],
+        ));
+        editor.transition_to_field(1).unwrap();
+        editor.report_diagnostic(
+            0,
+            crate::diagnostics::ValidationSeverity::Error,
+            "Server rejected value",
+        );
+
+        let backend = TestBackend::new(30, 4);
+        let mut terminal = Terminal::new(backend).unwrap();
+        terminal
+            .draw(|frame| {
+                render_canvas_with_options(
+                    frame,
+                    frame.area(),
+                    &editor,
+                    &DefaultCanvasTheme,
+                    CanvasDisplayOptions {
+                        max_label_width: 8,
+                        max_input_width: None,
+                        #[cfg(feature = "field-wrap")]
+                        wrap_active_field: false,
+                        ..Default::default()
+                    },
+                );
+            })
+            .unwrap();
+
+        let buffer = terminal.backend().buffer();
+        assert_eq!(buffer[(10, 0)].symbol(), "●");
+        assert_eq!(buffer[(10, 0)].fg, Color::Red);
+        // "Server rejected value" starts after "● " and overflows the row,
+        // so the last cell must hold the ellipsis.
+        assert_eq!(buffer[(12, 0)].symbol(), "S");
+        assert_eq!(buffer[(12, 0)].fg, Color::Red);
+        assert_eq!(buffer[(29, 0)].symbol(), "…");
+    }
+
+    #[cfg(feature = "validation-diagnostics")]
+    #[test]
+    fn inactive_field_shows_warning_message_when_no_errors() {
+        let validation = crate::validation::ValidationConfigBuilder::new()
+            .with_max_length(30)
+            .build();
+        let mut editor = EditorCore::new(Provider::with_validations(
+            &["abc", "beta"],
+            &[Some(3), None],
+            vec![Some(validation), None],
+        ));
+        editor.transition_to_field(1).unwrap();
+        editor.report_diagnostic(
+            0,
+            crate::diagnostics::ValidationSeverity::Warning,
+            "Check this value",
+        );
+
+        let backend = TestBackend::new(40, 4);
+        let mut terminal = Terminal::new(backend).unwrap();
+        terminal
+            .draw(|frame| {
+                render_canvas_with_options(
+                    frame,
+                    frame.area(),
+                    &editor,
+                    &DefaultCanvasTheme,
+                    CanvasDisplayOptions {
+                        max_label_width: 8,
+                        max_input_width: None,
+                        #[cfg(feature = "field-wrap")]
+                        wrap_active_field: false,
+                        ..Default::default()
+                    },
+                );
+            })
+            .unwrap();
+
+        let buffer = terminal.backend().buffer();
+        assert_eq!(buffer[(10, 0)].symbol(), "●");
+        assert_eq!(buffer[(10, 0)].fg, Color::Yellow);
+        assert_eq!(buffer[(12, 0)].symbol(), "C");
+        assert_eq!(buffer[(12, 0)].fg, Color::Yellow);
     }
 
     #[cfg(feature = "validation-diagnostics")]
