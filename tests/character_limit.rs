@@ -39,7 +39,7 @@ fn typing_stops_at_the_maximum_character_limit() {
 
     editor.insert_text("abcdef").unwrap();
 
-    assert_eq!(editor.data_provider().field_value(0), "abc");
+    assert_eq!(editor.data_provider().field_value(0), "abX");
     assert_eq!(editor.cursor_position(), 3);
 }
 
@@ -56,6 +56,23 @@ fn character_limit_counts_characters_across_the_wrapped_length() {
 
     editor.insert_text("abcdefghijk").unwrap();
 
-    assert_eq!(editor.data_provider().field_value(0), "abcdefgh");
+    assert_eq!(editor.data_provider().field_value(0), "abcdefgX");
     assert_eq!(editor.cursor_position(), 8);
+}
+
+#[test]
+fn replacement_x_can_be_deleted_normally() {
+    let mut editor = EditorCore::new(Provider {
+        value: String::new(),
+    });
+    editor.set_field_validation(
+        0,
+        ValidationConfigBuilder::new().with_max_length(3).build(),
+    );
+    editor.enter_edit_mode();
+    editor.insert_text("abcd").unwrap();
+
+    editor.delete_backward().unwrap();
+
+    assert_eq!(editor.data_provider().field_value(0), "ab");
 }

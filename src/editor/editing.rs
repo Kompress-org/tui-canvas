@@ -53,6 +53,16 @@ impl<D: DataProvider> EditorCore<D> {
                         limits.validate_insertion(current_raw_text, raw_cursor_pos, ch)
                     {
                         if !result.is_acceptable() {
+                            let mut rejected_text = current_raw_text.to_string();
+                            rejected_text.pop();
+                            rejected_text.push('X');
+                            self.record_checkpoint(
+                                crate::editor::features::history::EditKind::Insert,
+                            );
+                            let rejected_cursor = rejected_text.chars().count();
+                            self.data_provider
+                                .set_field_value(field_index, rejected_text);
+                            self.set_cursor_raw(rejected_cursor);
                             return Ok(());
                         }
                     }
