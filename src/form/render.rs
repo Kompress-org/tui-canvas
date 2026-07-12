@@ -26,6 +26,16 @@ enum RenderDiagnosticSeverity {
     Error,
 }
 
+impl RenderDiagnosticSeverity {
+    /// Sort rank: most severe first, matching how Helix orders diagnostics.
+    fn rank(self) -> u8 {
+        match self {
+            Self::Error => 0,
+            Self::Warning => 1,
+        }
+    }
+}
+
 #[derive(Debug, Clone)]
 struct RenderDiagnostic {
     severity: RenderDiagnosticSeverity,
@@ -479,7 +489,7 @@ fn render_canvas_with_highlight_and_options<T: CanvasTheme, D: DataProvider>(
     #[cfg(feature = "validation-diagnostics")]
     let field_diagnostics = (0..field_count)
         .map(|field_index| {
-            editor
+            let mut diagnostics = editor
                 .validation_diagnostics(field_index)
                 .into_iter()
                 .map(|diagnostic| RenderDiagnostic {
@@ -493,7 +503,9 @@ fn render_canvas_with_highlight_and_options<T: CanvasTheme, D: DataProvider>(
                     },
                     message: diagnostic.message,
                 })
-                .collect::<Vec<_>>()
+                .collect::<Vec<_>>();
+            diagnostics.sort_by_key(|diagnostic| diagnostic.severity.rank());
+            diagnostics
         })
         .collect::<Vec<_>>();
     #[cfg(not(feature = "validation-diagnostics"))]
@@ -1056,9 +1068,14 @@ where
                 if y >= area.bottom() {
                     break;
                 }
+                let connector = if index + 1 == diagnostics.len() {
+                    "╰─ "
+                } else {
+                    "├─ "
+                };
                 f.render_widget(
                     Paragraph::new(Line::from(vec![
-                        Span::styled("└─ ", diagnostic.style(theme)),
+                        Span::styled(connector, diagnostic.style(theme)),
                         Span::styled(diagnostic.message.clone(), diagnostic.style(theme)),
                     ])),
                     Rect {
@@ -1469,7 +1486,7 @@ mod tests {
         assert_eq!(buffer[(9, 0)].symbol(), "$");
         assert_eq!(buffer[(10, 0)].symbol(), "●");
         assert_eq!(buffer[(10, 0)].fg, Color::Red);
-        assert_eq!(buffer[(7, 1)].symbol(), "└");
+        assert_eq!(buffer[(7, 1)].symbol(), "╰");
         assert_eq!(buffer[(10, 1)].symbol(), "C");
         assert_eq!(buffer[(10, 1)].fg, Color::Red);
         assert_eq!(buffer[(0, 2)].symbol(), "s");
@@ -1591,10 +1608,12 @@ mod tests {
             .unwrap();
 
         let buffer = terminal.backend().buffer();
-        assert_eq!(buffer[(7, 1)].symbol(), "└");
+        assert_eq!(buffer[(7, 1)].symbol(), "├");
         assert_eq!(buffer[(7, 1)].fg, Color::Red);
-        assert_eq!(buffer[(7, 2)].symbol(), "└");
+        assert_eq!(buffer[(10, 1)].fg, Color::Red);
+        assert_eq!(buffer[(7, 2)].symbol(), "╰");
         assert_eq!(buffer[(7, 2)].fg, Color::Yellow);
+        assert_eq!(buffer[(10, 2)].fg, Color::Yellow);
         assert_eq!(buffer[(0, 3)].symbol(), "s");
     }
 
