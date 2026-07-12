@@ -88,7 +88,7 @@ impl DataProvider for Provider {
 
 #[cfg(feature = "validation-diagnostics")]
 #[test]
-fn invalid_active_field_renders_marker_and_inline_message() {
+fn unvisited_invalid_field_does_not_render_diagnostics() {
     let validation = crate::validation::ValidationConfigBuilder::new()
         .with_max_length(3)
         .build();
@@ -119,13 +119,9 @@ fn invalid_active_field_renders_marker_and_inline_message() {
         .unwrap();
 
     let buffer = terminal.backend().buffer();
-    assert_eq!(buffer[(9, 0)].symbol(), "$");
-    assert_eq!(buffer[(10, 0)].symbol(), "●");
-    assert_eq!(buffer[(10, 0)].fg, Color::Red);
-    assert_eq!(buffer[(7, 1)].symbol(), "╰");
-    assert_eq!(buffer[(10, 1)].symbol(), "C");
-    assert_eq!(buffer[(10, 1)].fg, Color::Red);
-    assert_eq!(buffer[(0, 2)].symbol(), "s");
+    assert_ne!(buffer[(10, 0)].symbol(), "●");
+    assert_ne!(buffer[(7, 1)].symbol(), "╰");
+    assert_eq!(buffer[(0, 1)].symbol(), "s");
 }
 
 #[cfg(feature = "validation-diagnostics")]
@@ -266,11 +262,12 @@ fn marker_reserves_last_cell_for_unbounded_input_width() {
     let validation = crate::validation::ValidationConfigBuilder::new()
         .with_character_limits(crate::validation::CharacterLimits::new_min(3))
         .build();
-    let editor = EditorCore::new(Provider::with_validations(
+    let mut editor = EditorCore::new(Provider::with_validations(
         &["", "beta"],
         &[None, None],
         vec![Some(validation), None],
     ));
+    editor.transition_to_field(1).unwrap();
 
     let backend = TestBackend::new(20, 4);
     let mut terminal = Terminal::new(backend).unwrap();
@@ -309,6 +306,8 @@ fn each_diagnostic_uses_its_own_row() {
         &[Some(3), None],
         vec![Some(validation), None],
     ));
+    editor.transition_to_field(1).unwrap();
+    editor.transition_to_field(0).unwrap();
     editor.set_external_validation(
         0,
         crate::validation::ExternalValidationState::Warning {
@@ -380,11 +379,12 @@ fn external_diagnostics_are_hidden_when_their_field_value_changes() {
         .with_external_validation_enabled(true)
         .build();
     let mut editor = EditorCore::new(Provider::with_validations(
-        &["before"],
-        &[None],
-        vec![Some(validation)],
+        &["before", "second"],
+        &[None, None],
+        vec![Some(validation), None],
     ));
 
+    editor.transition_to_field(1).unwrap();
     editor.set_external_validation(
         0,
         crate::validation::ExternalValidationState::Warning {
@@ -393,19 +393,20 @@ fn external_diagnostics_are_hidden_when_their_field_value_changes() {
     );
     assert_eq!(editor.validation_diagnostics(0).len(), 1);
 
-    editor.set_current_field_value("after".to_string());
+    editor.set_field_value(0, "after".to_string());
     assert!(editor.validation_diagnostics(0).is_empty());
 }
 
 #[cfg(feature = "validation-diagnostics")]
 #[test]
 fn reported_diagnostics_are_hidden_when_content_is_restored_directly() {
-    let mut editor = EditorCore::new(Provider::new(&["before"]));
+    let mut editor = EditorCore::new(Provider::new(&["before", "second"]));
     editor.report_diagnostic(
         0,
         crate::diagnostics::ValidationSeverity::Warning,
         "Character limit exceeded",
     );
+    editor.transition_to_field(1).unwrap();
     assert_eq!(editor.validation_diagnostics(0).len(), 1);
 
     editor
@@ -418,13 +419,14 @@ fn reported_diagnostics_are_hidden_when_content_is_restored_directly() {
 #[cfg(feature = "validation-diagnostics")]
 #[test]
 fn reported_diagnostics_follow_undo_and_redo_content() {
-    let mut editor = EditorCore::new(Provider::new(&["within limit"]));
-    editor.set_current_field_value("over limit".to_string());
+    let mut editor = EditorCore::new(Provider::new(&["within limit", "second"]));
+    editor.set_field_value(0, "over limit".to_string());
     editor.report_diagnostic(
         0,
         crate::diagnostics::ValidationSeverity::Warning,
         "Character limit exceeded",
     );
+    editor.transition_to_field(1).unwrap();
     assert_eq!(editor.validation_diagnostics(0).len(), 1);
 
     assert!(editor.undo());

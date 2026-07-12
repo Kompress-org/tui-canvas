@@ -113,6 +113,8 @@ impl<D: DataProvider> EditorCore<D> {
                     }
                 }
             }
+
+            self.ui_state.validation.mark_field_blurred(prev_field);
         }
 
         let ideal_cursor_column = self.ui_state.ideal_cursor_column;

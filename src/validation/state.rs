@@ -16,6 +16,9 @@ pub struct ValidationState {
     /// Track which fields have been validated
     validated_fields: std::collections::HashSet<usize>,
 
+    /// Fields whose diagnostics may be displayed after the user has left them.
+    blurred_fields: std::collections::HashSet<usize>,
+
     /// Global validation enabled/disabled
     enabled: bool,
 
@@ -36,6 +39,7 @@ impl ValidationState {
             field_configs: HashMap::new(),
             field_results: HashMap::new(),
             validated_fields: std::collections::HashSet::new(),
+            blurred_fields: std::collections::HashSet::new(),
             enabled: true,
             external_results: HashMap::new(),
             external_result_values: HashMap::new(),
@@ -50,6 +54,7 @@ impl ValidationState {
             // Clear all validation results when disabled
             self.field_results.clear();
             self.validated_fields.clear();
+            self.blurred_fields.clear();
             self.external_results.clear(); // Also clear external results
             self.external_result_values.clear();
         }
@@ -212,6 +217,16 @@ impl ValidationState {
         self.validated_fields.contains(&field_index)
     }
 
+    /// Mark a field as having been visited and subsequently left.
+    pub(crate) fn mark_field_blurred(&mut self, field_index: usize) {
+        self.blurred_fields.insert(field_index);
+    }
+
+    /// Whether diagnostics for a field are eligible to be displayed.
+    pub(crate) fn is_field_blurred(&self, field_index: usize) -> bool {
+        self.blurred_fields.contains(&field_index)
+    }
+
     /// Clear validation result for a field
     pub fn clear_field_result(&mut self, field_index: usize) {
         self.field_results.remove(&field_index);
@@ -222,6 +237,7 @@ impl ValidationState {
     pub fn clear_all_results(&mut self) {
         self.field_results.clear();
         self.validated_fields.clear();
+        self.blurred_fields.clear();
     }
 
     /// Get all field indices that have validation configured

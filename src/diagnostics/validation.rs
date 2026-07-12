@@ -41,6 +41,7 @@ impl<D: DataProvider> EditorCore<D> {
     pub fn validation_diagnostics(&self, field_index: usize) -> Vec<ValidationDiagnostic> {
         if !self.ui_state.validation.is_enabled()
             || field_index >= self.data_provider.field_count()
+            || !self.ui_state.validation.is_field_blurred(field_index)
         {
             return Vec::new();
         }
