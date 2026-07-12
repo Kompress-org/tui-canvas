@@ -130,9 +130,16 @@ impl<D: DataProvider> EditorCore<D> {
         &self,
         field_index: usize,
     ) -> crate::validation::ExternalValidationState {
+        if field_index >= self.data_provider.field_count() {
+            return crate::validation::ExternalValidationState::NotValidated;
+        }
+
         self.ui_state
             .validation
-            .get_external_validation(field_index)
+            .get_external_validation_for_value(
+                field_index,
+                self.data_provider.field_value(field_index),
+            )
     }
 
     #[cfg(feature = "validation")]
@@ -153,9 +160,14 @@ impl<D: DataProvider> EditorCore<D> {
         field_index: usize,
         state: crate::validation::ExternalValidationState,
     ) {
+        if field_index >= self.data_provider.field_count() {
+            return;
+        }
+
+        let value = self.data_provider.field_value(field_index).to_string();
         self.ui_state
             .validation
-            .set_external_validation(field_index, state);
+            .set_external_validation_for_value(field_index, value, state);
     }
 
     #[cfg(feature = "validation")]

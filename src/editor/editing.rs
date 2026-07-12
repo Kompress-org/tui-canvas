@@ -53,6 +53,11 @@ impl<D: DataProvider> EditorCore<D> {
                         limits.validate_insertion(current_raw_text, raw_cursor_pos, ch)
                     {
                         if !result.is_acceptable() {
+                            #[cfg(feature = "validation-diagnostics")]
+                            let warning_message = result
+                                .message()
+                                .unwrap_or("Character limit reached")
+                                .to_string();
                             let mut rejected_text = current_raw_text.to_string();
                             rejected_text.pop();
                             rejected_text.push('X');
@@ -61,7 +66,13 @@ impl<D: DataProvider> EditorCore<D> {
                             );
                             let rejected_cursor = rejected_text.chars().count();
                             self.data_provider
-                                .set_field_value(field_index, rejected_text);
+                                .set_field_value(field_index, rejected_text.clone());
+                            #[cfg(feature = "validation-diagnostics")]
+                            self.ui_state.validation.set_system_warning(
+                                field_index,
+                                rejected_text,
+                                warning_message,
+                            );
                             self.set_cursor_raw(rejected_cursor);
                             return Ok(());
                         }
@@ -138,6 +149,7 @@ impl<D: DataProvider> EditorCore<D> {
 
         #[cfg(feature = "validation-diagnostics")]
         {
+            self.ui_state.validation.clear_system_warning(field_index);
             let _ = self
                 .ui_state
                 .validation

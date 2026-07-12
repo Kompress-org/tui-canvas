@@ -22,6 +22,16 @@ pub struct ValidationState {
     /// External validation results per field (Feature 5)
     external_results: HashMap<usize, ExternalValidationState>,
 
+    /// Value for which each external result was produced. A result is stale
+    /// once the user changes its field and must no longer be displayed.
+    external_result_values: HashMap<usize, String>,
+
+    /// Warnings created by editor-side substitutions, keyed by the exact
+    /// value produced by the editor so an identical user value is not enough
+    /// to create the warning on its own.
+    #[cfg(feature = "validation-diagnostics")]
+    system_warnings: HashMap<usize, (String, String)>,
+
     last_switch_block: Option<String>,
 }
 
@@ -34,6 +44,9 @@ impl ValidationState {
             validated_fields: std::collections::HashSet::new(),
             enabled: true,
             external_results: HashMap::new(),
+            external_result_values: HashMap::new(),
+            #[cfg(feature = "validation-diagnostics")]
+            system_warnings: HashMap::new(),
             last_switch_block: None,
         }
     }
@@ -46,6 +59,9 @@ impl ValidationState {
             self.field_results.clear();
             self.validated_fields.clear();
             self.external_results.clear(); // Also clear external results
+            self.external_result_values.clear();
+            #[cfg(feature = "validation-diagnostics")]
+            self.system_warnings.clear();
         }
     }
 
@@ -63,6 +79,9 @@ impl ValidationState {
             self.field_results.remove(&field_index);
             self.validated_fields.remove(&field_index);
             self.external_results.remove(&field_index);
+            self.external_result_values.remove(&field_index);
+            #[cfg(feature = "validation-diagnostics")]
+            self.system_warnings.remove(&field_index);
         }
     }
 
@@ -77,11 +96,54 @@ impl ValidationState {
         self.field_results.remove(&field_index);
         self.validated_fields.remove(&field_index);
         self.external_results.remove(&field_index);
+        self.external_result_values.remove(&field_index);
+        #[cfg(feature = "validation-diagnostics")]
+        self.system_warnings.remove(&field_index);
+    }
+
+    #[cfg(feature = "validation-diagnostics")]
+    pub(crate) fn set_system_warning(
+        &mut self,
+        field_index: usize,
+        value: String,
+        message: String,
+    ) {
+        self.system_warnings.insert(field_index, (value, message));
+    }
+
+    #[cfg(feature = "validation-diagnostics")]
+    pub(crate) fn clear_system_warning(&mut self, field_index: usize) {
+        self.system_warnings.remove(&field_index);
+    }
+
+    #[cfg(feature = "validation-diagnostics")]
+    pub(crate) fn system_warning_for_value(
+        &self,
+        field_index: usize,
+        value: &str,
+    ) -> Option<&str> {
+        self.system_warnings
+            .get(&field_index)
+            .filter(|(generated_value, _)| generated_value == value)
+            .map(|(_, message)| message.as_str())
     }
 
     /// Set external validation state for a field (Feature 5)
     pub fn set_external_validation(&mut self, field_index: usize, state: ExternalValidationState) {
         self.external_results.insert(field_index, state);
+        self.external_result_values.remove(&field_index);
+    }
+
+    /// Store an external validation state for the exact field value that was
+    /// checked. It is considered stale once the field value changes.
+    pub fn set_external_validation_for_value(
+        &mut self,
+        field_index: usize,
+        value: impl Into<String>,
+        state: ExternalValidationState,
+    ) {
+        self.external_results.insert(field_index, state);
+        self.external_result_values.insert(field_index, value.into());
     }
 
     /// Get current external validation state for a field
@@ -92,14 +154,33 @@ impl ValidationState {
             .unwrap_or(ExternalValidationState::NotValidated)
     }
 
+    /// Get an external validation state only when it applies to `value`.
+    pub fn get_external_validation_for_value(
+        &self,
+        field_index: usize,
+        value: &str,
+    ) -> ExternalValidationState {
+        if self
+            .external_result_values
+            .get(&field_index)
+            .is_some_and(|validated_value| validated_value != value)
+        {
+            return ExternalValidationState::NotValidated;
+        }
+
+        self.get_external_validation(field_index)
+    }
+
     /// Clear external validation state for a field
     pub fn clear_external_validation(&mut self, field_index: usize) {
         self.external_results.remove(&field_index);
+        self.external_result_values.remove(&field_index);
     }
 
     /// Clear all external validation states
     pub fn clear_all_external_validation(&mut self) {
         self.external_results.clear();
+        self.external_result_values.clear();
     }
 
     /// Validate character insertion for a field

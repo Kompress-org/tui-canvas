@@ -68,10 +68,21 @@ impl<D: DataProvider> EditorCore<D> {
             }
         }
 
+        if let Some(message) = self
+            .ui_state
+            .validation
+            .system_warning_for_value(field_index, text)
+        {
+            diagnostics.push(ValidationDiagnostic {
+                severity: ValidationSeverity::Warning,
+                message: message.to_string(),
+            });
+        }
+
         match self
             .ui_state
             .validation
-            .get_external_validation(field_index)
+            .get_external_validation_for_value(field_index, text)
         {
             ExternalValidationState::Invalid { message, .. } => {
                 diagnostics.push(ValidationDiagnostic {

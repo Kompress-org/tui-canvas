@@ -1583,6 +1583,30 @@ mod tests {
         assert_eq!(editor.current_field(), 1);
     }
 
+    #[cfg(feature = "validation-diagnostics")]
+    #[test]
+    fn external_diagnostics_are_hidden_when_their_field_value_changes() {
+        let validation = crate::validation::ValidationConfigBuilder::new()
+            .with_external_validation_enabled(true)
+            .build();
+        let mut editor = EditorCore::new(Provider::with_validations(
+            &["before"],
+            &[None],
+            vec![Some(validation)],
+        ));
+
+        editor.set_external_validation(
+            0,
+            crate::validation::ExternalValidationState::Warning {
+                message: "Server warning".to_string(),
+            },
+        );
+        assert_eq!(editor.validation_diagnostics(0).len(), 1);
+
+        editor.set_current_field_value("after".to_string());
+        assert!(editor.validation_diagnostics(0).is_empty());
+    }
+
     #[test]
     fn diag_probe() {
         use crate::canvas::actions::CanvasAction;

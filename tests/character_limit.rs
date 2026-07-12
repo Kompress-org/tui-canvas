@@ -76,3 +76,32 @@ fn replacement_x_can_be_deleted_normally() {
 
     assert_eq!(editor.data_provider().field_value(0), "ab");
 }
+
+#[cfg(feature = "validation-diagnostics")]
+#[test]
+fn replacement_x_has_a_warning_only_when_created_by_the_editor() {
+    let mut generated = EditorCore::new(Provider {
+        value: String::new(),
+    });
+    generated.set_field_validation(
+        0,
+        ValidationConfigBuilder::new().with_max_length(3).build(),
+    );
+    generated.enter_edit_mode();
+    generated.insert_text("abcd").unwrap();
+
+    assert_eq!(generated.data_provider().field_value(0), "abX");
+    assert_eq!(generated.validation_diagnostics(0).len(), 1);
+
+    let mut typed = EditorCore::new(Provider {
+        value: String::new(),
+    });
+    typed.set_field_validation(
+        0,
+        ValidationConfigBuilder::new().with_max_length(3).build(),
+    );
+    typed.enter_edit_mode();
+    typed.insert_text("abX").unwrap();
+
+    assert!(typed.validation_diagnostics(0).is_empty());
+}
