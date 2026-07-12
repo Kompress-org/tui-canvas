@@ -68,7 +68,12 @@ impl<D: DataProvider> EditorCore<D> {
             }
         }
 
-        diagnostics.extend(self.ui_state.diagnostics.for_field(field_index).cloned());
+        diagnostics.extend(
+            self.ui_state
+                .diagnostics
+                .for_field(field_index, text)
+                .cloned(),
+        );
 
         match self
             .ui_state
@@ -106,7 +111,12 @@ impl<D: DataProvider> EditorCore<D> {
         if field_index < self.data_provider.field_count() {
             self.ui_state
                 .diagnostics
-                .report(field_index, severity, message.into());
+                .report(
+                    field_index,
+                    self.data_provider.field_value(field_index),
+                    severity,
+                    message.into(),
+                );
         }
     }
 

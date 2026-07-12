@@ -397,6 +397,43 @@ fn external_diagnostics_are_hidden_when_their_field_value_changes() {
     assert!(editor.validation_diagnostics(0).is_empty());
 }
 
+#[cfg(feature = "validation-diagnostics")]
+#[test]
+fn reported_diagnostics_are_hidden_when_content_is_restored_directly() {
+    let mut editor = EditorCore::new(Provider::new(&["before"]));
+    editor.report_diagnostic(
+        0,
+        crate::diagnostics::ValidationSeverity::Warning,
+        "Character limit exceeded",
+    );
+    assert_eq!(editor.validation_diagnostics(0).len(), 1);
+
+    editor
+        .data_provider_mut()
+        .restore_content(&["restored".to_string()]);
+
+    assert!(editor.validation_diagnostics(0).is_empty());
+}
+
+#[cfg(feature = "validation-diagnostics")]
+#[test]
+fn reported_diagnostics_follow_undo_and_redo_content() {
+    let mut editor = EditorCore::new(Provider::new(&["within limit"]));
+    editor.set_current_field_value("over limit".to_string());
+    editor.report_diagnostic(
+        0,
+        crate::diagnostics::ValidationSeverity::Warning,
+        "Character limit exceeded",
+    );
+    assert_eq!(editor.validation_diagnostics(0).len(), 1);
+
+    assert!(editor.undo());
+    assert!(editor.validation_diagnostics(0).is_empty());
+
+    assert!(editor.redo());
+    assert_eq!(editor.validation_diagnostics(0).len(), 1);
+}
+
 #[test]
 fn diag_probe() {
     use crate::canvas::actions::CanvasAction;

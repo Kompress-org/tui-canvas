@@ -5,6 +5,7 @@ use super::{ValidationDiagnostic, ValidationSeverity};
 #[derive(Debug, Clone)]
 struct ReportedDiagnostic {
     revision: u64,
+    field_value: String,
     diagnostic: ValidationDiagnostic,
 }
 
@@ -29,6 +30,7 @@ impl DiagnosticState {
     pub(crate) fn report(
         &mut self,
         field_index: usize,
+        field_value: &str,
         severity: ValidationSeverity,
         message: String,
     ) {
@@ -38,6 +40,7 @@ impl DiagnosticState {
             .or_default()
             .push(ReportedDiagnostic {
                 revision,
+                field_value: field_value.to_string(),
                 diagnostic: ValidationDiagnostic {
                     severity,
                     message,
@@ -45,13 +48,19 @@ impl DiagnosticState {
             });
     }
 
-    pub(crate) fn for_field(&self, field_index: usize) -> impl Iterator<Item = &ValidationDiagnostic> {
+    pub(crate) fn for_field(
+        &self,
+        field_index: usize,
+        field_value: &str,
+    ) -> impl Iterator<Item = &ValidationDiagnostic> {
         let revision = self.field_revisions.get(&field_index).copied().unwrap_or(0);
         self.reported
             .get(&field_index)
             .into_iter()
             .flatten()
-            .filter(move |reported| reported.revision == revision)
+            .filter(move |reported| {
+                reported.revision == revision && reported.field_value == field_value
+            })
             .map(|reported| &reported.diagnostic)
     }
 

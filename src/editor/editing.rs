@@ -69,6 +69,7 @@ impl<D: DataProvider> EditorCore<D> {
                             #[cfg(feature = "validation-diagnostics")]
                             self.ui_state.diagnostics.report(
                                 field_index,
+                                self.data_provider.field_value(field_index),
                                 crate::diagnostics::ValidationSeverity::Warning,
                                 warning_message,
                             );
