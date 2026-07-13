@@ -862,3 +862,47 @@ fn form_selection_background_overrides_active_input_background() {
     assert_eq!(buffer[(0, 1)].bg, Color::Black);
     assert_eq!(buffer[(8, 1)].bg, Color::DarkGray);
 }
+
+#[cfg(feature = "validation")]
+#[test]
+fn masked_form_selection_maps_anchor_to_display_position() {
+    let mut editor = EditorCore::new(Provider::new(&["1234", "beta"]));
+    editor.set_field_validation(
+        0,
+        crate::validation::ValidationConfigBuilder::new()
+            .with_display_mask(crate::DisplayMask::new("(##)-##", '#').with_template(' '))
+            .build(),
+    );
+    editor.ui_state.current_mode = AppMode::Sel;
+    editor.ui_state.selection = crate::canvas::state::SelectionState::Characterwise {
+        anchor: (0, 0),
+    };
+    editor.set_cursor_position(1);
+
+    let backend = TestBackend::new(20, 4);
+    let mut terminal = Terminal::new(backend).unwrap();
+    terminal
+        .draw(|frame| {
+            render_canvas_with_options(
+                frame,
+                frame.area(),
+                &editor,
+                &DefaultCanvasTheme,
+                CanvasDisplayOptions {
+                    max_label_width: 8,
+                    max_input_width: None,
+                    row_input_width: None,
+                    ..Default::default()
+                },
+            );
+        })
+        .unwrap();
+
+    let buffer = terminal.backend().buffer();
+    assert_eq!(buffer[(7, 0)].symbol(), "(");
+    assert_eq!(buffer[(7, 0)].bg, Color::DarkGray);
+    assert_eq!(buffer[(8, 0)].symbol(), "1");
+    assert_eq!(buffer[(8, 0)].bg, Color::Blue);
+    assert_eq!(buffer[(9, 0)].symbol(), "2");
+    assert_eq!(buffer[(9, 0)].bg, Color::Blue);
+}

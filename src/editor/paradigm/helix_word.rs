@@ -51,7 +51,7 @@ impl<D: DataProvider> EditorCore<D> {
         let mut field_starts: Vec<usize> = Vec::with_capacity(field_count);
         for f in 0..field_count {
             field_starts.push(chars.len());
-            chars.extend(self.data_provider().field_value(f).chars());
+            chars.extend(self.word_navigation_text(f).chars());
             if f + 1 < field_count {
                 chars.push('\n');
             }
@@ -63,7 +63,16 @@ impl<D: DataProvider> EditorCore<D> {
 
         let field = self.current_field();
         let cursor = self.cursor_position();
-        let to_flat = |pos: (usize, usize)| field_starts[pos.0] + pos.1;
+        let to_flat = |pos: (usize, usize)| {
+            field_starts[pos.0] + self.raw_to_word_navigation_position(pos.0, pos.1)
+        };
+        let from_flat = |flat| {
+            let (field, navigation_pos) = flat_to_field(&chars, &field_starts, flat);
+            (
+                field,
+                self.word_navigation_to_raw_cursor_position(field, navigation_pos),
+            )
+        };
 
         let flat_cursor = to_flat((field, cursor));
         let pinned_anchor = match self.selection_state() {
@@ -87,34 +96,55 @@ impl<D: DataProvider> EditorCore<D> {
             }
         };
 
-        let result = helix_word_move(&chars, input, target);
-
-        // Convert Helix's exclusive-head range back to inclusive endpoints.
-        let (motion_anchor, new_cursor) = if result.anchor < result.head {
-            (result.anchor, result.head - 1)
-        } else if result.head < result.anchor {
-            (result.anchor - 1, result.head)
-        } else {
-            let c = result.head.min(len - 1);
-            (c, c)
+        let endpoints = |range: HelixRange| {
+            if range.anchor < range.head {
+                (range.anchor, range.head - 1)
+            } else if range.head < range.anchor {
+                (range.anchor - 1, range.head)
+            } else {
+                let c = range.head.min(len - 1);
+                (c, c)
+            }
         };
+
+        let mut result = helix_word_move(&chars, input, target);
+        let (mut motion_anchor, mut new_cursor) = endpoints(result);
+        let mut mapped_cursor = from_flat(new_cursor);
+
+        // A mask separator is virtual and has no raw cursor position. If a
+        // forward motion lands on one that maps back to the current raw
+        // character, continue the same motion until it reaches another raw
+        // character instead of getting stuck on the separator forever.
+        while !target.is_prev() && mapped_cursor == (field, cursor) {
+            let next = helix_word_move(&chars, result, target);
+            if next == result {
+                break;
+            }
+            result = next;
+            (motion_anchor, new_cursor) = endpoints(result);
+            mapped_cursor = from_flat(new_cursor);
+        }
+
+        if mapped_cursor == (field, cursor) {
+            return;
+        }
 
         // Nothing moved (already at the document edge).
         if new_cursor == flat_cursor && (extend || motion_anchor == flat_anchor) {
             return;
         }
 
-        let (cur_field, cur_char) = flat_to_field(&chars, &field_starts, new_cursor);
+        let (cur_field, cur_char) = mapped_cursor;
+        let anchor = if extend {
+            pinned_anchor
+        } else {
+            from_flat(motion_anchor)
+        };
         let _ = self.transition_to_field(cur_field);
         let field_len = self.current_text().chars().count();
         self.ui_state.set_cursor(cur_char, field_len, false);
 
         // Extend keeps the pinned anchor; replace adopts the motion's anchor.
-        let anchor = if extend {
-            pinned_anchor
-        } else {
-            flat_to_field(&chars, &field_starts, motion_anchor)
-        };
         self.ui_state.selection = SelectionState::Characterwise { anchor };
     }
 }

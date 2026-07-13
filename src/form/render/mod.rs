@@ -96,7 +96,8 @@ fn render_canvas_with_options_inner<T: CanvasTheme, D: DataProvider>(
     opts: CanvasDisplayOptions,
     draw_cursor: bool,
 ) -> Option<Rect> {
-    let highlight_state = convert_selection_to_highlight(editor.ui_state().selection_state());
+    let highlight_state =
+        convert_selection_to_highlight(editor, editor.ui_state().selection_state());
 
     #[cfg(feature = "suggestions")]
     let active_completion = if editor.ui_state().is_suggestions_active()
@@ -235,16 +236,20 @@ fn render_canvas_with_highlight_and_options<T: CanvasTheme, D: DataProvider>(
     )
 }
 
-fn convert_selection_to_highlight(
+fn convert_selection_to_highlight<D: DataProvider>(
+    editor: &EditorCore<D>,
     selection: &crate::canvas::state::SelectionState,
 ) -> HighlightState {
     use crate::canvas::state::SelectionState;
 
     match selection {
         SelectionState::None => HighlightState::Off,
-        SelectionState::Characterwise { anchor } => {
-            HighlightState::Characterwise { anchor: *anchor }
-        }
+        SelectionState::Characterwise { anchor } => HighlightState::Characterwise {
+            anchor: (
+                anchor.0,
+                editor.display_position_for_field(anchor.0, anchor.1),
+            ),
+        },
         SelectionState::Linewise { anchor_field } => HighlightState::Linewise {
             anchor_line: *anchor_field,
         },
@@ -259,4 +264,3 @@ pub fn render_canvas_default<D: DataProvider>(
     let theme = DefaultCanvasTheme;
     render_canvas(f, area, editor, &theme)
 }
-

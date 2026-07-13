@@ -688,6 +688,44 @@ fn helix_word_motion_sets_characterwise_selection_for_highlight() {
     assert_eq!(form.data_provider().field_value(1), "row2");
 }
 
+#[cfg(all(
+    feature = "keybindings",
+    feature = "crossterm",
+    feature = "validation"
+))]
+#[test]
+fn helix_word_motion_stops_before_mask_literal() {
+    use crate::canvas::state::SelectionState;
+    use crate::keybindings::BuiltinCanvasKeybindingPreset;
+
+    let mut form = TextFormState::new(TestProvider {
+        fields: ["1234".to_string(), "row2".to_string()],
+    });
+    form.set_field_validation(
+        0,
+        crate::validation::ValidationConfigBuilder::new()
+            .with_display_mask(crate::DisplayMask::new("(##)-##", '#'))
+            .build(),
+    );
+    form.use_keybinding_preset(BuiltinCanvasKeybindingPreset::Helix);
+
+    let _ = form.handle_key_event(KeyEvent::new(KeyCode::Char('w'), KeyModifiers::NONE));
+
+    assert_eq!(form.cursor_position(), 1);
+    assert!(matches!(
+        form.selection_state(),
+        SelectionState::Characterwise { anchor: (0, 0) }
+    ));
+
+    let _ = form.handle_key_event(KeyEvent::new(KeyCode::Char('w'), KeyModifiers::NONE));
+
+    assert_eq!(form.cursor_position(), 3);
+    assert!(matches!(
+        form.selection_state(),
+        SelectionState::Characterwise { anchor: (0, 2) }
+    ));
+}
+
 #[cfg(all(feature = "keybindings", feature = "crossterm"))]
 #[test]
 fn helix_word_then_delete_removes_selection_without_clearing_field() {

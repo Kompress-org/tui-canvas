@@ -90,13 +90,25 @@ impl<D: DataProvider> EditorCore<D> {
             }
         };
 
+        self.display_position_for_field(self.ui_state.current_field, raw_pos)
+    }
+
+    /// Map a raw position in any field to its rendered position.
+    pub fn display_position_for_field(&self, field_index: usize, raw_pos: usize) -> usize {
         #[cfg(feature = "validation")]
         {
-            let field_index = self.ui_state.current_field;
+            let raw = if field_index < self.data_provider.field_count() {
+                self.data_provider.field_value(field_index)
+            } else {
+                ""
+            };
+
             if let Some(cfg) = self.ui_state.validation.get_field_config(field_index) {
-                if !matches!(self.ui_state.current_mode, AppMode::Ins) {
-                    if let Some((formatted, mapper, _)) = cfg.run_custom_formatter(current_text) {
-                        return mapper.raw_to_formatted(current_text, &formatted, raw_pos);
+                let shows_raw_custom_value = field_index == self.ui_state.current_field
+                    && matches!(self.ui_state.current_mode, AppMode::Ins);
+                if !shows_raw_custom_value {
+                    if let Some((formatted, mapper, _)) = cfg.run_custom_formatter(raw) {
+                        return mapper.raw_to_formatted(raw, &formatted, raw_pos);
                     }
                 }
                 if let Some(mask) = &cfg.display_mask {
