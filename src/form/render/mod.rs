@@ -139,6 +139,7 @@ fn render_canvas_with_highlight_and_options<T: CanvasTheme, D: DataProvider>(
     let mut fields: Vec<&str> = Vec::with_capacity(field_count);
     let mut inputs: Vec<String> = Vec::with_capacity(field_count);
     let mut field_max_input_widths: Vec<Option<u16>> = Vec::with_capacity(field_count);
+    let mut field_selectable_positions: Vec<Option<Vec<bool>>> = Vec::with_capacity(field_count);
 
     for i in 0..field_count {
         fields.push(data_provider.field_name(i));
@@ -146,10 +147,17 @@ fn render_canvas_with_highlight_and_options<T: CanvasTheme, D: DataProvider>(
         #[cfg(feature = "validation")]
         {
             inputs.push(editor.display_text_for_field(i));
+            let projection = editor.navigation_projection(i);
+            field_selectable_positions.push(
+                projection
+                    .has_virtual_cells()
+                    .then(|| projection.selectable_display_positions()),
+            );
         }
         #[cfg(not(feature = "validation"))]
         {
             inputs.push(data_provider.field_value(i).to_string());
+            field_selectable_positions.push(None);
         }
     }
 
@@ -206,6 +214,7 @@ fn render_canvas_with_highlight_and_options<T: CanvasTheme, D: DataProvider>(
         &field_max_input_widths,
         &current_field_idx,
         &inputs,
+        &field_selectable_positions,
         &field_diagnostics,
         theme,
         highlight_state,

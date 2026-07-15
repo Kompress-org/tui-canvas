@@ -28,6 +28,7 @@ pub(super) fn render_canvas_fields_with_options<T: CanvasTheme, F1, F2>(
     field_max_input_widths: &[Option<u16>],
     current_field_idx: &usize,
     inputs: &[String],
+    field_selectable_positions: &[Option<Vec<bool>>],
     field_diagnostics: &[Vec<RenderDiagnostic>],
     theme: &T,
     highlight_state: &HighlightState,
@@ -268,6 +269,7 @@ where
                     current_field_idx,
                     current_cursor_pos,
                     highlight_state,
+                    field_selectable_positions.get(i).and_then(Option::as_deref),
                     theme,
                     is_active,
                 ),
@@ -319,6 +321,7 @@ where
                     current_field_idx,
                     current_cursor_pos,
                     highlight_state,
+                    field_selectable_positions.get(i).and_then(Option::as_deref),
                     theme,
                     is_active,
                 );
@@ -598,4 +601,3 @@ pub(super) fn render_field_labels<T: CanvasTheme>(
         );
     }
 }
-

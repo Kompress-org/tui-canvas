@@ -18,6 +18,7 @@ pub(super) fn apply_highlighting<'a, T: CanvasTheme>(
     current_field_idx: &usize,
     current_cursor_pos: usize,
     highlight_state: &HighlightState,
+    selectable_positions: Option<&[bool]>,
     theme: &T,
     is_active: bool,
 ) -> Line<'a> {
@@ -32,6 +33,7 @@ pub(super) fn apply_highlighting<'a, T: CanvasTheme>(
             current_field_idx,
             current_cursor_pos,
             anchor,
+            selectable_positions,
             theme,
             is_active,
         ),
@@ -40,6 +42,7 @@ pub(super) fn apply_highlighting<'a, T: CanvasTheme>(
             field_index,
             current_field_idx,
             anchor_line,
+            selectable_positions,
             theme,
             is_active,
         ),
@@ -54,6 +57,7 @@ pub(super) fn apply_characterwise_highlighting<'a, T: CanvasTheme>(
     current_field_idx: &usize,
     current_cursor_pos: usize,
     anchor: &(usize, usize),
+    selectable_positions: Option<&[bool]>,
     theme: &T,
     _is_active: bool,
 ) -> Line<'a> {
@@ -81,61 +85,61 @@ pub(super) fn apply_characterwise_highlighting<'a, T: CanvasTheme>(
             let clamped_start = start_char.min(text_len);
             let clamped_end = end_char.min(text_len);
 
-            let before: String = text.chars().take(clamped_start).collect();
-            let highlighted: String = text
-                .chars()
-                .skip(clamped_start)
-                .take(clamped_end.saturating_sub(clamped_start) + 1)
-                .collect();
-            let after: String = text.chars().skip(clamped_end + 1).collect();
-
-            Line::from(vec![
-                Span::styled(before, normal_style),
-                Span::styled(highlighted, highlight_style),
-                Span::styled(after, normal_style),
-            ])
+            styled_selection_line(
+                text,
+                Some((clamped_start, clamped_end)),
+                selectable_positions,
+                normal_style,
+                highlight_style,
+            )
         } else if field_index == anchor_field {
             if anchor_field < *current_field_idx {
                 let clamped_start = anchor_char.min(text_len);
-                let before: String = text.chars().take(clamped_start).collect();
-                let highlighted: String = text.chars().skip(clamped_start).collect();
-
-                Line::from(vec![
-                    Span::styled(before, normal_style),
-                    Span::styled(highlighted, highlight_style),
-                ])
+                styled_selection_line(
+                    text,
+                    Some((clamped_start, text_len.saturating_sub(1))),
+                    selectable_positions,
+                    normal_style,
+                    highlight_style,
+                )
             } else {
                 let clamped_end = anchor_char.min(text_len);
-                let highlighted: String = text.chars().take(clamped_end + 1).collect();
-                let after: String = text.chars().skip(clamped_end + 1).collect();
-
-                Line::from(vec![
-                    Span::styled(highlighted, highlight_style),
-                    Span::styled(after, normal_style),
-                ])
+                styled_selection_line(
+                    text,
+                    Some((0, clamped_end)),
+                    selectable_positions,
+                    normal_style,
+                    highlight_style,
+                )
             }
         } else if field_index == *current_field_idx {
             if anchor_field < *current_field_idx {
                 let clamped_end = current_cursor_pos.min(text_len);
-                let highlighted: String = text.chars().take(clamped_end + 1).collect();
-                let after: String = text.chars().skip(clamped_end + 1).collect();
-
-                Line::from(vec![
-                    Span::styled(highlighted, highlight_style),
-                    Span::styled(after, normal_style),
-                ])
+                styled_selection_line(
+                    text,
+                    Some((0, clamped_end)),
+                    selectable_positions,
+                    normal_style,
+                    highlight_style,
+                )
             } else {
                 let clamped_start = current_cursor_pos.min(text_len);
-                let before: String = text.chars().take(clamped_start).collect();
-                let highlighted: String = text.chars().skip(clamped_start).collect();
-
-                Line::from(vec![
-                    Span::styled(before, normal_style),
-                    Span::styled(highlighted, highlight_style),
-                ])
+                styled_selection_line(
+                    text,
+                    Some((clamped_start, text_len.saturating_sub(1))),
+                    selectable_positions,
+                    normal_style,
+                    highlight_style,
+                )
             }
         } else {
-            Line::from(Span::styled(text, highlight_style))
+            styled_selection_line(
+                text,
+                Some((0, text_len.saturating_sub(1))),
+                selectable_positions,
+                normal_style,
+                highlight_style,
+            )
         }
     } else {
         Line::from(Span::styled(text, normal_style))
@@ -148,6 +152,7 @@ pub(super) fn apply_linewise_highlighting<'a, T: CanvasTheme>(
     field_index: usize,
     current_field_idx: &usize,
     anchor_line: &usize,
+    selectable_positions: Option<&[bool]>,
     theme: &T,
     _is_active: bool,
 ) -> Line<'a> {
@@ -159,9 +164,44 @@ pub(super) fn apply_linewise_highlighting<'a, T: CanvasTheme>(
     let normal_style = theme.input();
 
     if field_index >= start_field && field_index <= end_field {
-        Line::from(Span::styled(text, highlight_style))
+        styled_selection_line(
+            text,
+            Some((0, text.chars().count().saturating_sub(1))),
+            selectable_positions,
+            normal_style,
+            highlight_style,
+        )
     } else {
         Line::from(Span::styled(text, normal_style))
     }
 }
 
+fn styled_selection_line<'a>(
+    text: &'a str,
+    selected: Option<(usize, usize)>,
+    selectable_positions: Option<&[bool]>,
+    normal_style: ratatui::style::Style,
+    highlight_style: ratatui::style::Style,
+) -> Line<'a> {
+    let spans = text
+        .chars()
+        .enumerate()
+        .map(|(index, ch)| {
+            let in_selection = selected
+                .is_some_and(|(start, end)| index >= start && index <= end);
+            let selectable = selectable_positions
+                .and_then(|positions| positions.get(index))
+                .copied()
+                .unwrap_or(true);
+            Span::styled(
+                ch.to_string(),
+                if in_selection && selectable {
+                    highlight_style
+                } else {
+                    normal_style
+                },
+            )
+        })
+        .collect::<Vec<_>>();
+    Line::from(spans)
+}

@@ -111,8 +111,8 @@ impl<D: DataProvider> EditorCore<D> {
                         return mapper.raw_to_formatted(raw, &formatted, raw_pos);
                     }
                 }
-                if let Some(mask) = &cfg.display_mask {
-                    return mask.raw_pos_to_display_pos(raw_pos);
+                if cfg.display_mask.is_some() {
+                    return self.navigation_projection(field_index).cell_for_raw(raw_pos);
                 }
             }
         }

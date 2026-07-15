@@ -905,4 +905,33 @@ fn masked_form_selection_maps_anchor_to_display_position() {
     assert_eq!(buffer[(8, 0)].bg, Color::Blue);
     assert_eq!(buffer[(9, 0)].symbol(), "2");
     assert_eq!(buffer[(9, 0)].bg, Color::Blue);
+
+    editor.ui_state.selection = crate::canvas::state::SelectionState::Characterwise {
+        anchor: (0, 0),
+    };
+    editor.set_cursor_position(3);
+    terminal
+        .draw(|frame| {
+            render_canvas_with_options(
+                frame,
+                frame.area(),
+                &editor,
+                &DefaultCanvasTheme,
+                CanvasDisplayOptions {
+                    max_label_width: 8,
+                    max_input_width: None,
+                    row_input_width: None,
+                    ..Default::default()
+                },
+            );
+        })
+        .unwrap();
+
+    let buffer = terminal.backend().buffer();
+    assert_eq!(buffer[(8, 0)].bg, Color::Blue);
+    assert_eq!(buffer[(9, 0)].bg, Color::Blue);
+    assert_eq!(buffer[(10, 0)].bg, Color::DarkGray);
+    assert_eq!(buffer[(11, 0)].bg, Color::DarkGray);
+    assert_eq!(buffer[(12, 0)].bg, Color::Blue);
+    assert_eq!(buffer[(13, 0)].bg, Color::Blue);
 }

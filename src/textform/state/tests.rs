@@ -724,6 +724,46 @@ fn helix_word_motion_stops_before_mask_literal() {
         form.selection_state(),
         SelectionState::Characterwise { anchor: (0, 2) }
     ));
+
+    let _ = form.handle_key_event(KeyEvent::new(KeyCode::Char('b'), KeyModifiers::NONE));
+
+    assert_eq!(form.cursor_position(), 0);
+    assert!(matches!(
+        form.selection_state(),
+        SelectionState::Characterwise { anchor: (0, 1) }
+    ));
+}
+
+#[cfg(all(
+    feature = "keybindings",
+    feature = "crossterm",
+    feature = "validation"
+))]
+#[test]
+fn helix_select_mode_word_next_extends_to_next_masked_span() {
+    use crate::canvas::{modes::AppMode, state::SelectionState};
+    use crate::keybindings::BuiltinCanvasKeybindingPreset;
+
+    let mut form = TextFormState::new(TestProvider {
+        fields: ["1234".to_string(), "row2".to_string()],
+    });
+    form.set_field_validation(
+        0,
+        crate::validation::ValidationConfigBuilder::new()
+            .with_display_mask(crate::DisplayMask::new("(##)-##", '#'))
+            .build(),
+    );
+    form.use_keybinding_preset(BuiltinCanvasKeybindingPreset::Helix);
+
+    let _ = form.handle_key_event(KeyEvent::new(KeyCode::Char('v'), KeyModifiers::NONE));
+    let _ = form.handle_key_event(KeyEvent::new(KeyCode::Char('w'), KeyModifiers::NONE));
+
+    assert_eq!(form.mode(), AppMode::Sel);
+    assert_eq!(form.cursor_position(), 3);
+    assert!(matches!(
+        form.selection_state(),
+        SelectionState::Characterwise { anchor: (0, 0) }
+    ));
 }
 
 #[cfg(all(feature = "keybindings", feature = "crossterm"))]
