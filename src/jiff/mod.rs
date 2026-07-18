@@ -13,6 +13,15 @@ pub enum JiffFieldType {
     Date,
     Time { precision: u8 },
     RawDateTime { precision: u8 },
+    /// Local civil date-time input using the same structured editor as an
+    /// instant, without imposing an instant/timezone persistence contract.
+    UserDateTime { precision: u8 },
+    /// Local civil date-time input representing an absolute instant.
+    ///
+    /// Canvas does not know the user's timezone and deliberately emits no
+    /// offset. Hosts should only use this field type when a trusted backend
+    /// resolves the value with the authenticated user's IANA timezone and
+    /// persists the resulting absolute timestamp.
     Instant { precision: u8 },
 }
 
@@ -32,6 +41,9 @@ impl JiffFieldType {
                 precision: precision.unwrap_or(0),
             }),
             "raw_datetime" => Some(Self::RawDateTime {
+                precision: precision.unwrap_or(0),
+            }),
+            "user_datetime" => Some(Self::UserDateTime {
                 precision: precision.unwrap_or(0),
             }),
             "instant" => Some(Self::Instant {
@@ -54,15 +66,24 @@ impl JiffFieldType {
             Self::Date => 0,
             Self::Time { precision }
             | Self::RawDateTime { precision }
+            | Self::UserDateTime { precision }
             | Self::Instant { precision } => precision,
         }
+    }
+
+    /// Whether this editor's local civil value must be resolved using a
+    /// trusted authenticated-user timezone before it represents an instant.
+    pub fn requires_authenticated_user_timezone(self) -> bool {
+        matches!(self, Self::Instant { .. })
     }
 
     fn slot_count(self) -> usize {
         match self {
             Self::Date => 8,
             Self::Time { precision } => 6 + usize::from(precision),
-            Self::RawDateTime { precision } | Self::Instant { precision } => {
+            Self::RawDateTime { precision }
+            | Self::UserDateTime { precision }
+            | Self::Instant { precision } => {
                 14 + usize::from(precision)
             }
         }
@@ -101,7 +122,7 @@ impl JiffFieldType {
                 let datetime = parse_civil_datetime(value)?;
                 session.set_datetime(datetime, precision);
             }
-            Self::Instant { precision } => {
+            Self::UserDateTime { precision } | Self::Instant { precision } => {
                 let datetime = match value.parse::<Zoned>() {
                     Ok(zoned) => zoned.datetime(),
                     Err(_) => parse_civil_datetime(value)?,
@@ -284,6 +305,7 @@ impl JiffEditSession {
                 format_time(time, precision)
             }
             JiffFieldType::RawDateTime { precision }
+            | JiffFieldType::UserDateTime { precision }
             | JiffFieldType::Instant { precision } => {
                 let date = self.date_at(0)?;
                 let time = self.time_at(8, precision)?;
@@ -306,8 +328,11 @@ impl JiffEditSession {
             JiffFieldType::Time { precision: 0 } => "HH:MM:SS",
             JiffFieldType::Time { .. } => "HH:MM:SS.fraction",
             JiffFieldType::RawDateTime { precision: 0 }
+            | JiffFieldType::UserDateTime { precision: 0 }
             | JiffFieldType::Instant { precision: 0 } => "YYYY-MM-DD HH:MM:SS",
-            JiffFieldType::RawDateTime { .. } | JiffFieldType::Instant { .. } => {
+            JiffFieldType::RawDateTime { .. }
+            | JiffFieldType::UserDateTime { .. }
+            | JiffFieldType::Instant { .. } => {
                 "YYYY-MM-DD HH:MM:SS.fraction"
             }
         }
@@ -377,8 +402,10 @@ impl JiffEditSession {
             JiffFieldType::Time { precision: 0 } => 8,
             JiffFieldType::Time { precision } => 9 + usize::from(precision),
             JiffFieldType::RawDateTime { precision: 0 }
+            | JiffFieldType::UserDateTime { precision: 0 }
             | JiffFieldType::Instant { precision: 0 } => 19,
             JiffFieldType::RawDateTime { precision }
+            | JiffFieldType::UserDateTime { precision }
             | JiffFieldType::Instant { precision } => 20 + usize::from(precision),
         }
     }
@@ -388,6 +415,7 @@ impl JiffEditSession {
             JiffFieldType::Date => date_display_position(slot),
             JiffFieldType::Time { precision } => time_display_position(slot, precision),
             JiffFieldType::RawDateTime { precision }
+            | JiffFieldType::UserDateTime { precision }
             | JiffFieldType::Instant { precision } => {
                 if slot < 8 {
                     date_display_position(slot)
@@ -413,13 +441,17 @@ impl JiffEditSession {
                 8 => '.',
                 _ => ' ',
             },
-            JiffFieldType::RawDateTime { .. } | JiffFieldType::Instant { .. } => match display {
-                4 | 7 => '-',
-                10 => ' ',
-                13 | 16 => ':',
-                19 => '.',
-                _ => ' ',
-            },
+            JiffFieldType::RawDateTime { .. }
+            | JiffFieldType::UserDateTime { .. }
+            | JiffFieldType::Instant { .. } => {
+                match display {
+                    4 | 7 => '-',
+                    10 => ' ',
+                    13 | 16 => ':',
+                    19 => '.',
+                    _ => ' ',
+                }
+            }
         }
     }
 }
@@ -481,9 +513,15 @@ mod tests {
             JiffFieldType::RawDateTime { precision: 6 }
         );
         assert_eq!(
+            type_for("user_datetime(3)"),
+            JiffFieldType::UserDateTime { precision: 3 }
+        );
+        assert_eq!(
             type_for("instant"),
             JiffFieldType::Instant { precision: 0 }
         );
+        assert!(!type_for("user_datetime").requires_authenticated_user_timezone());
+        assert!(type_for("instant").requires_authenticated_user_timezone());
         assert!(JiffFieldType::from_logical_type("duration(3)").is_none());
         assert!(JiffFieldType::from_logical_type("period").is_none());
     }
@@ -516,11 +554,20 @@ mod tests {
     }
 
     #[test]
-    fn datetime_and_instant_render_server_values_as_local_slots() {
+    fn datetime_user_datetime_and_instant_render_server_values_as_local_slots() {
         let raw = type_for("raw_datetime(3)")
             .begin_edit("2026-07-18T15:45:12.123")
             .unwrap();
         assert_eq!(raw.render(), "2026-07-18 15:45:12.123");
+
+        let user_datetime = type_for("user_datetime")
+            .begin_edit("2026-07-18T15:45:12+02:00[Europe/Bratislava]")
+            .unwrap();
+        assert_eq!(user_datetime.render(), "2026-07-18 15:45:12");
+        assert_eq!(
+            user_datetime.canonical_value().unwrap(),
+            "2026-07-18 15:45:12"
+        );
 
         let instant = type_for("instant")
             .begin_edit("2026-07-18T15:45:12+02:00[Europe/Bratislava]")
