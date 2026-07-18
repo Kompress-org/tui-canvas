@@ -132,6 +132,15 @@ pub trait DataProvider {
         None // Default: use actual value
     }
 
+    /// Return the automatic Jiff editor for this field.
+    ///
+    /// Jiff fields own their temporal formatting and editing behavior. They do
+    /// not use a display mask.
+    #[cfg(feature = "jiff")]
+    fn jiff_field_type(&self, _field_index: usize) -> Option<crate::jiff::JiffFieldType> {
+        None
+    }
+
     /// Get validation configuration for a field (optional)
     /// Only available when the 'validation' feature is enabled
     #[cfg(feature = "validation")]

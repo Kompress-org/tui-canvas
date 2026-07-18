@@ -9,6 +9,13 @@ impl<D: DataProvider> EditorCore<D> {
     #[cfg(feature = "validation")]
     pub fn current_display_text(&self) -> String {
         let field_index = self.ui_state.current_field;
+        #[cfg(feature = "jiff")]
+        if let Some(text) = self.jiff_display_text(
+            field_index,
+            matches!(self.ui_state.current_mode, AppMode::Ins),
+        ) {
+            return text;
+        }
         let raw = if field_index < self.data_provider.field_count() {
             self.data_provider.field_value(field_index)
         } else {
@@ -42,6 +49,14 @@ impl<D: DataProvider> EditorCore<D> {
     /// Get effective display text for any field index (Feature 4 + masks).
     #[cfg(feature = "validation")]
     pub fn display_text_for_field(&self, field_index: usize) -> String {
+        #[cfg(feature = "jiff")]
+        if let Some(text) = self.jiff_display_text(
+            field_index,
+            field_index == self.ui_state.current_field
+                && matches!(self.ui_state.current_mode, AppMode::Ins),
+        ) {
+            return text;
+        }
         let raw = if field_index < self.data_provider.field_count() {
             self.data_provider.field_value(field_index)
         } else {
@@ -76,6 +91,10 @@ impl<D: DataProvider> EditorCore<D> {
 
     /// Map raw cursor to display position (formatter/mask aware).
     pub fn display_cursor_position(&self) -> usize {
+        #[cfg(feature = "jiff")]
+        if let Some(position) = self.jiff_display_cursor_position(self.ui_state.current_field) {
+            return position;
+        }
         let current_text = self.current_text();
         let char_count = current_text.chars().count();
 

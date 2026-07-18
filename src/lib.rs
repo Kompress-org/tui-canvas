@@ -21,6 +21,9 @@ pub mod data_provider;
 pub mod editor;
 pub mod integration;
 
+#[cfg(feature = "jiff")]
+pub mod jiff;
+
 #[cfg(feature = "validation-diagnostics")]
 pub mod diagnostics;
 
@@ -65,6 +68,8 @@ mod clipboard;
 pub use cursor::CursorManager;
 
 pub use data_provider::DataProvider;
+#[cfg(feature = "jiff")]
+pub use jiff::{JiffFieldType, JiffInputError};
 #[cfg(feature = "suggestions")]
 pub use data_provider::{SuggestionItem, SuggestionQuery, SuggestionTrigger};
 pub use textform::{TextFormEventOutcome, TextFormState};

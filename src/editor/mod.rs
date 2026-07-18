@@ -10,6 +10,8 @@ pub(crate) mod behavior;
 pub mod core;
 pub mod display;
 pub mod editing;
+#[cfg(feature = "jiff")]
+pub(crate) mod jiff;
 pub mod features;
 pub mod mode;
 pub mod movement;

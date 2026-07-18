@@ -12,6 +12,8 @@ use crate::editor::behavior::{EditorBehaviorState, KeybindingParadigm};
 #[cfg(feature = "keybindings")]
 use crate::keybindings::BuiltinCanvasKeybindingPreset;
 use derivative::Derivative;
+#[cfg(feature = "jiff")]
+use std::collections::HashMap;
 
 #[cfg(feature = "keybindings")]
 use crate::keybindings::{CanvasKeyBindings, KeySequenceTracker};
@@ -48,6 +50,9 @@ pub struct EditorCore<D: DataProvider> {
     pub(crate) history_last_kind: Option<crate::editor::features::history::EditKind>,
     #[derivative(Default(value = "true"))]
     pub(crate) history_enabled: bool,
+
+    #[cfg(feature = "jiff")]
+    pub(crate) jiff_sessions: HashMap<usize, crate::jiff::JiffEditSession>,
 }
 
 impl<D: DataProvider> EditorCore<D> {
@@ -101,6 +106,8 @@ impl<D: DataProvider> EditorCore<D> {
             history_limit: crate::editor::features::history::DEFAULT_HISTORY_LIMIT,
             history_last_kind: None,
             history_enabled: true,
+            #[cfg(feature = "jiff")]
+            jiff_sessions: HashMap::new(),
         };
 
         #[cfg(feature = "validation")]

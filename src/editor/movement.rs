@@ -10,6 +10,11 @@ impl<D: DataProvider> EditorCore<D> {
     pub fn move_left(&mut self) -> anyhow::Result<()> {
         self.break_undo_coalescing();
 
+        #[cfg(feature = "jiff")]
+        if self.try_jiff_move_left()? {
+            return Ok(());
+        }
+
         #[cfg(feature = "validation")]
         let mut moved = false;
         #[cfg(not(feature = "validation"))]
@@ -46,6 +51,11 @@ impl<D: DataProvider> EditorCore<D> {
     pub fn move_right(&mut self) -> anyhow::Result<()> {
         self.break_undo_coalescing();
 
+        #[cfg(feature = "jiff")]
+        if self.try_jiff_move_right()? {
+            return Ok(());
+        }
+
         #[cfg(feature = "validation")]
         let mut moved = false;
         #[cfg(not(feature = "validation"))]
@@ -77,12 +87,20 @@ impl<D: DataProvider> EditorCore<D> {
 
     /// Move to start of current field (vim 0)
     pub fn move_line_start(&mut self) {
+        #[cfg(feature = "jiff")]
+        if self.try_jiff_move_start() {
+            return;
+        }
         let new_pos = line_start_position();
         self.set_cursor_raw(new_pos);
     }
 
     /// Move to end of current field (vim $)
     pub fn move_line_end(&mut self) {
+        #[cfg(feature = "jiff")]
+        if self.try_jiff_move_end() {
+            return;
+        }
         let current_text = self.current_text();
         let is_edit_mode = self.ui_state.current_mode == AppMode::Ins;
 
