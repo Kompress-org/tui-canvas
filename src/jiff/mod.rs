@@ -28,11 +28,22 @@ pub enum JiffFieldType {
 impl JiffFieldType {
     pub const MAX_PRECISION: u8 = 6;
 
-    /// Parse a supported logical temporal type.
+    /// Parse a supported logical temporal type without enabling instants.
     ///
-    /// `duration` and `period` deliberately return `None`; their structured
+    /// Instant deliberately requires the explicit authenticated-user timezone
+    /// constructor. Duration and period return None because their structured
     /// component editors are not implemented yet.
     pub fn from_logical_type(value: &str) -> Option<Self> {
+        Self::parse_logical_type(value, false)
+    }
+
+    /// Parse a logical temporal type for a host whose trusted backend resolves
+    /// local instant input with the authenticated user's IANA timezone.
+    pub fn from_logical_type_with_authenticated_user_timezone(value: &str) -> Option<Self> {
+        Self::parse_logical_type(value, true)
+    }
+
+    fn parse_logical_type(value: &str, allow_instant: bool) -> Option<Self> {
         let normalized = value.trim().to_ascii_lowercase();
         let (kind, precision) = parse_kind_and_precision(&normalized)?;
         match kind {
@@ -46,7 +57,7 @@ impl JiffFieldType {
             "user_datetime" => Some(Self::UserDateTime {
                 precision: precision.unwrap_or(0),
             }),
-            "instant" => Some(Self::Instant {
+            "instant" if allow_instant => Some(Self::Instant {
                 precision: precision.unwrap_or(0),
             }),
             "duration" | "period" => {
@@ -59,6 +70,10 @@ impl JiffFieldType {
 
     pub fn is_automatic_logical_type(value: &str) -> bool {
         Self::from_logical_type(value).is_some()
+    }
+
+    pub fn is_automatic_logical_type_with_authenticated_user_timezone(value: &str) -> bool {
+        Self::from_logical_type_with_authenticated_user_timezone(value).is_some()
     }
 
     pub fn precision(self) -> u8 {
@@ -501,7 +516,7 @@ mod tests {
     use super::{JiffFieldType, JiffInputError};
 
     fn type_for(value: &str) -> JiffFieldType {
-        JiffFieldType::from_logical_type(value).unwrap()
+        JiffFieldType::from_logical_type_with_authenticated_user_timezone(value).unwrap()
     }
 
     #[test]
@@ -522,6 +537,10 @@ mod tests {
         );
         assert!(!type_for("user_datetime").requires_authenticated_user_timezone());
         assert!(type_for("instant").requires_authenticated_user_timezone());
+        assert!(JiffFieldType::from_logical_type("instant").is_none());
+        assert!(
+            JiffFieldType::from_logical_type_with_authenticated_user_timezone("instant").is_some()
+        );
         assert!(JiffFieldType::from_logical_type("duration(3)").is_none());
         assert!(JiffFieldType::from_logical_type("period").is_none());
     }
