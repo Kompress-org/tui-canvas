@@ -59,7 +59,23 @@ impl<D: DataProvider> EditorCore<D> {
                                 .unwrap_or("Character limit reached")
                                 .to_string();
                             let mut rejected_text = current_raw_text.to_string();
-                            rejected_text.pop();
+                            let byte_pos = Self::char_to_byte_index(
+                                current_raw_text,
+                                raw_cursor_pos,
+                            );
+                            rejected_text.insert(byte_pos, ch);
+                            if let Some(max_length) = limits.max_length() {
+                                while crate::validation::limits::count_text(
+                                    &rejected_text,
+                                    limits.count_mode(),
+                                ) + crate::validation::limits::count_text(
+                                    "X",
+                                    limits.count_mode(),
+                                ) > max_length
+                                {
+                                    rejected_text.pop();
+                                }
+                            }
                             rejected_text.push('X');
                             self.record_checkpoint(
                                 crate::editor::features::history::EditKind::Insert,

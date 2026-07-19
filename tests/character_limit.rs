@@ -61,6 +61,24 @@ fn character_limit_counts_characters_across_the_wrapped_length() {
 }
 
 #[test]
+fn overflow_insertion_preserves_text_inserted_at_the_cursor() {
+    let mut editor = EditorCore::new(Provider {
+        value: "12345".to_string(),
+    });
+    editor.set_field_validation(
+        0,
+        ValidationConfigBuilder::new().with_max_length(5).build(),
+    );
+    editor.enter_edit_mode();
+    editor.set_cursor_position(2);
+
+    editor.insert_char('a').unwrap();
+
+    assert_eq!(editor.data_provider().field_value(0), "12a3X");
+    assert_eq!(editor.cursor_position(), 5);
+}
+
+#[test]
 fn replacement_x_can_be_deleted_normally() {
     let mut editor = EditorCore::new(Provider {
         value: String::new(),
