@@ -201,6 +201,9 @@ impl PhoneNumberField {
 
     fn formatted_value(self, raw: &str) -> Option<String> {
         let number = self.parse(raw).ok()?;
+        if number.code().source() == country::Source::Number {
+            return None;
+        }
         phonenumber::is_valid(&number).then(|| {
             phonenumber::format(&number)
                 .mode(self.display_mode.into())
@@ -212,11 +215,16 @@ impl PhoneNumberField {
 impl FieldSemantic for PhoneNumberField {
     fn normalize_value(&self, raw: &str, raw_position: usize) -> Option<(String, usize)> {
         let number = self.parse(raw).ok()?;
-        if number.code().source() != country::Source::Idd || !phonenumber::is_valid(&number) {
+        if number.code().source() == country::Source::Number || !phonenumber::is_valid(&number) {
             return None;
         }
 
-        let normalized = phonenumber::format(&number).mode(Mode::E164).to_string();
+        let normalized = phonenumber::format(&number)
+            .mode(self.display_mode.into())
+            .to_string();
+        if normalized == raw {
+            return None;
+        }
         let normalized_position = map_dialable_position(raw, &normalized, raw_position);
         Some((normalized, normalized_position))
     }
@@ -366,7 +374,37 @@ mod tests {
         PhoneNumberCountry, PhoneNumberDisplayMode, PhoneNumberExtensionError, PhoneNumberField,
         PhoneNumberFieldGroup, PhoneNumberInputError,
     };
-    use crate::{FieldSemantic, FieldVisibility, FieldVisibilityContext};
+    use crate::{
+        DataProvider, FieldSemantic, FieldVisibility, FieldVisibilityContext,
+        canvas::modes::AppMode, editor::EditorCore,
+    };
+
+    struct PhoneProvider {
+        value: String,
+        semantic: PhoneNumberField,
+    }
+
+    impl DataProvider for PhoneProvider {
+        fn field_count(&self) -> usize {
+            1
+        }
+
+        fn field_name(&self, _index: usize) -> &str {
+            "phone"
+        }
+
+        fn field_value(&self, _index: usize) -> &str {
+            &self.value
+        }
+
+        fn set_field_value(&mut self, _index: usize, value: String) {
+            self.value = value;
+        }
+
+        fn field_semantic(&self, _index: usize) -> Option<&dyn FieldSemantic> {
+            Some(&self.semantic)
+        }
+    }
 
     #[test]
     fn logical_phone_type_is_mapped() {
@@ -421,7 +459,7 @@ mod tests {
         let national = international.display_mode(PhoneNumberDisplayMode::National);
         assert_eq!(national.display_position("+421905123456", 0), 1);
         assert_eq!(national.display_position("+421905123456", 4), 1);
-        assert_eq!(national.display_position("+421905123456", 7), 4);
+        assert_eq!(national.display_position("+421905123456", 7), 5);
     }
 
     #[test]
@@ -429,11 +467,49 @@ mod tests {
         let field = PhoneNumberField::with_default_country(PhoneNumberCountry::SK);
         assert_eq!(
             field.normalize_value("00420 601 123 456", 17),
-            Some(("+420601123456".to_string(), 13))
+            Some(("+420 601 123 456".to_string(), 16))
         );
         assert_eq!(field.normalize_value("00420", 5), None);
         assert_eq!(field.normalize_value("+420 601 123 456", 16), None);
-        assert_eq!(field.normalize_value("0905 123 456", 4), None);
+        assert_eq!(
+            field.normalize_value("0905 123 456", 4),
+            Some(("+421 905 123 456".to_string(), 9))
+        );
+    }
+
+    #[test]
+    fn normalized_phone_is_edited_as_its_real_string() {
+        let mut editor = EditorCore::new(PhoneProvider {
+            value: String::new(),
+            semantic: PhoneNumberField::with_default_country(PhoneNumberCountry::SK),
+        });
+        editor.set_mode(AppMode::Ins);
+        editor.enter_edit_mode();
+        editor.insert_text("00421 905 123 456").unwrap();
+
+        assert_eq!(editor.current_text(), "+421 905 123 456");
+        assert_eq!(editor.current_display_text(), "+421 905 123 456");
+        assert_eq!(editor.cursor_position(), 16);
+
+        for _ in 0..16 {
+            editor.move_left().unwrap();
+        }
+        assert_eq!(editor.cursor_position(), 0);
+        assert_eq!(editor.current_text().chars().next(), Some('+'));
+
+        editor.delete_forward().unwrap();
+        assert_eq!(editor.current_text(), "421 905 123 456");
+        assert_eq!(editor.current_display_text(), "421 905 123 456");
+    }
+
+    #[test]
+    fn country_code_without_plus_does_not_render_a_synthetic_plus() {
+        let field = PhoneNumberField::with_default_country(PhoneNumberCountry::SK);
+        assert_eq!(
+            field.display_value("421 905 123 456"),
+            "421 905 123 456"
+        );
+        assert_eq!(field.display_position("421 905 123 456", 0), 0);
     }
 
     #[test]
