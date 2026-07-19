@@ -35,6 +35,7 @@ derivative = "2.2.0"
 validation-core = { path = "tui-canvas-validation-core", package = "tui-canvas-validation-core", version = "0.8.1", optional = true }
 arboard = { version = "3.6", optional = true }
 jiff = { version = "0.2.15", optional = true, default-features = false, features = ["std", "tzdb-bundle-always"] }
+phonenumber = { version = "0.3.10", optional = true }
 
 [dev-dependencies]
 tokio-test = "0.4.5"
@@ -59,6 +60,7 @@ field-wrap = ["gui"]
 # Mirror yanks into the OS clipboard: native via `arboard`, OSC 52 as fallback.
 clipboard = ["dep:arboard"]
 jiff = ["dep:jiff"]
+phonenumber = ["dep:phonenumber"]
 
 # text modes (mutually exclusive; default to vim)
 textmode-vim = []
@@ -77,7 +79,8 @@ full = [
     "keybindings",
     "field-wrap",
     "clipboard",
-    "jiff"
+    "jiff",
+    "phonenumber"
 ]
 
 [[example]]

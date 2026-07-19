@@ -25,6 +25,9 @@ pub mod integration;
 #[cfg(feature = "jiff")]
 pub mod jiff;
 
+#[cfg(feature = "phonenumber")]
+pub mod phone_number;
+
 #[cfg(feature = "validation-diagnostics")]
 pub mod diagnostics;
 
@@ -74,6 +77,10 @@ pub use field_semantic::{
 };
 #[cfg(feature = "jiff")]
 pub use jiff::{JiffFieldType, JiffInputError};
+#[cfg(feature = "phonenumber")]
+pub use phone_number::{
+    PhoneNumberCountry, PhoneNumberDisplayMode, PhoneNumberField, PhoneNumberInputError,
+};
 #[cfg(feature = "suggestions")]
 pub use data_provider::{SuggestionItem, SuggestionQuery, SuggestionTrigger};
 pub use textform::{TextFormEventOutcome, TextFormState};
