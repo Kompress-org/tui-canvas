@@ -1,5 +1,33 @@
 //! Optional field-level presentation and diagnostic behavior.
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum FieldSemanticDiagnosticSeverity {
+    Warning,
+    Error,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct FieldSemanticDiagnostic {
+    pub severity: FieldSemanticDiagnosticSeverity,
+    pub message: String,
+}
+
+impl FieldSemanticDiagnostic {
+    pub fn warning(message: impl Into<String>) -> Self {
+        Self {
+            severity: FieldSemanticDiagnosticSeverity::Warning,
+            message: message.into(),
+        }
+    }
+
+    pub fn error(message: impl Into<String>) -> Self {
+        Self {
+            severity: FieldSemanticDiagnosticSeverity::Error,
+            message: message.into(),
+        }
+    }
+}
+
 /// Presentation and validation semantics layered over unrestricted text input.
 ///
 /// Implementations never receive editing events and cannot reject mutations or
@@ -23,9 +51,9 @@ pub trait FieldSemantic {
         None
     }
 
-    /// Return an error message for the raw value, or `None` when it is valid.
-    fn diagnostic(&self, _raw: &str) -> Option<String> {
-        None
+    /// Return every independent diagnostic for the raw value.
+    fn diagnostics(&self, _raw: &str) -> Vec<FieldSemanticDiagnostic> {
+        Vec::new()
     }
 
     /// Optional mask metadata used for projected cursor and selection cells.

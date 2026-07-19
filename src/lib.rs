@@ -69,7 +69,9 @@ mod clipboard;
 pub use cursor::CursorManager;
 
 pub use data_provider::DataProvider;
-pub use field_semantic::FieldSemantic;
+pub use field_semantic::{
+    FieldSemantic, FieldSemanticDiagnostic, FieldSemanticDiagnosticSeverity,
+};
 #[cfg(feature = "jiff")]
 pub use jiff::{JiffFieldType, JiffInputError};
 #[cfg(feature = "suggestions")]

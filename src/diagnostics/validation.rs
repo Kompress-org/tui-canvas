@@ -105,12 +105,19 @@ impl<D: DataProvider> EditorCore<D> {
             | ExternalValidationState::Valid(_) => {}
         }
 
-        if let Some(message) = self.semantic_validation_error(field_index) {
-            diagnostics.push(ValidationDiagnostic {
-                severity: ValidationSeverity::Error,
-                message,
-            });
-        }
+        diagnostics.extend(
+            self.semantic_validation_diagnostics(field_index)
+                .into_iter()
+                .map(|diagnostic| ValidationDiagnostic {
+                    severity: match diagnostic.severity {
+                        crate::FieldSemanticDiagnosticSeverity::Warning => {
+                            ValidationSeverity::Warning
+                        }
+                        crate::FieldSemanticDiagnosticSeverity::Error => ValidationSeverity::Error,
+                    },
+                    message: diagnostic.message,
+                }),
+        );
 
         diagnostics
     }

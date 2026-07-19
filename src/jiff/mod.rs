@@ -8,7 +8,7 @@ use thiserror::Error;
 
 #[cfg(feature = "validation")]
 use crate::DisplayMask;
-use crate::FieldSemantic;
+use crate::{FieldSemantic, FieldSemanticDiagnostic};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum JiffFieldType {
@@ -210,8 +210,41 @@ impl FieldSemantic for JiffFieldType {
         Some(self.display_width().saturating_add(3))
     }
 
-    fn diagnostic(&self, raw: &str) -> Option<String> {
-        self.validate(raw).err().map(|error| error.to_string())
+    fn diagnostics(&self, raw: &str) -> Vec<FieldSemanticDiagnostic> {
+        if raw.is_empty() {
+            return Vec::new();
+        }
+
+        let mut diagnostics = Vec::new();
+        let has_separators = contains_temporal_separator(raw);
+        if raw.chars().any(|character| {
+            !character.is_ascii_digit()
+                && !matches!(character, '-' | ':' | '.' | ' ' | 'T')
+        }) {
+            let message = if has_separators {
+                "Only numbers and temporal separators are allowed"
+            } else {
+                "Only numbers are allowed"
+            };
+            diagnostics.push(FieldSemanticDiagnostic::error(message));
+        }
+
+        let maximum = if has_separators {
+            usize::from(self.display_width())
+        } else {
+            self.input_width()
+        };
+        let actual = raw.chars().count();
+        if actual > maximum {
+            diagnostics.push(FieldSemanticDiagnostic::error(format!(
+                "Too many characters: expected at most {maximum}, got {actual}"
+            )));
+        }
+
+        if let Err(error) = self.validate(raw) {
+            diagnostics.push(FieldSemanticDiagnostic::error(error.to_string()));
+        }
+        diagnostics
     }
 
     #[cfg(feature = "validation")]

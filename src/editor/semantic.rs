@@ -1,4 +1,6 @@
 use crate::{DataProvider, FieldSemantic, editor::EditorCore};
+#[cfg(any(test, feature = "validation-diagnostics"))]
+use crate::FieldSemanticDiagnostic;
 
 impl<D: DataProvider> EditorCore<D> {
     pub(crate) fn field_semantic(&self, field_index: usize) -> Option<&dyn FieldSemantic> {
@@ -21,9 +23,14 @@ impl<D: DataProvider> EditorCore<D> {
     }
 
     #[cfg(feature = "validation-diagnostics")]
-    pub(crate) fn semantic_validation_error(&self, field_index: usize) -> Option<String> {
-        let semantic = self.field_semantic(field_index)?;
-        semantic.diagnostic(self.data_provider.field_value(field_index))
+    pub(crate) fn semantic_validation_diagnostics(
+        &self,
+        field_index: usize,
+    ) -> Vec<FieldSemanticDiagnostic> {
+        let Some(semantic) = self.field_semantic(field_index) else {
+            return Vec::new();
+        };
+        semantic.diagnostics(self.data_provider.field_value(field_index))
     }
 }
 
@@ -47,8 +54,15 @@ mod tests {
             Some(12)
         }
 
-        fn diagnostic(&self, raw: &str) -> Option<String> {
-            (!raw.is_empty()).then(|| "semantic error".to_string())
+        fn diagnostics(&self, raw: &str) -> Vec<FieldSemanticDiagnostic> {
+            if raw.is_empty() {
+                Vec::new()
+            } else {
+                vec![
+                    FieldSemanticDiagnostic::error("first semantic error"),
+                    FieldSemanticDiagnostic::warning("semantic warning"),
+                ]
+            }
         }
     }
 
@@ -109,6 +123,6 @@ mod tests {
 
         assert!(editor.validation_diagnostics(0).is_empty());
         editor.transition_to_field(1).unwrap();
-        assert_eq!(editor.validation_diagnostics(0).len(), 1);
+        assert_eq!(editor.validation_diagnostics(0).len(), 2);
     }
 }
