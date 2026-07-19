@@ -37,6 +37,7 @@ arboard = { version = "3.6", optional = true }
 jiff = { version = "0.2.15", optional = true, default-features = false, features = ["std", "tzdb-bundle-always"] }
 phonenumber = { version = "0.3.10", optional = true }
 iban_validate = { version = "5.0.1", optional = true }
+email_address = { version = "0.2.9", optional = true }
 
 [dev-dependencies]
 tokio-test = "0.4.5"
@@ -63,6 +64,7 @@ clipboard = ["dep:arboard"]
 jiff = ["dep:jiff"]
 phonenumber = ["dep:phonenumber"]
 iban = ["dep:iban_validate"]
+email-address = ["dep:email_address"]
 
 # text modes (mutually exclusive; default to vim)
 textmode-vim = []
@@ -83,7 +85,8 @@ full = [
     "clipboard",
     "jiff",
     "phonenumber",
-    "iban"
+    "iban",
+    "email-address"
 ]
 
 [[example]]

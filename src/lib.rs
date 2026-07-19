@@ -31,6 +31,9 @@ pub mod phone_number;
 #[cfg(feature = "iban")]
 pub mod iban;
 
+#[cfg(feature = "email-address")]
+pub mod email_address;
+
 #[cfg(feature = "validation-diagnostics")]
 pub mod diagnostics;
 
@@ -87,6 +90,8 @@ pub use phone_number::{
 };
 #[cfg(feature = "iban")]
 pub use iban::{IbanDisplayMode, IbanField, IbanInputError};
+#[cfg(feature = "email-address")]
+pub use email_address::{EmailAddressField, EmailAddressInputError};
 #[cfg(feature = "suggestions")]
 pub use data_provider::{SuggestionItem, SuggestionQuery, SuggestionTrigger};
 pub use textform::{TextFormEventOutcome, TextFormState};
