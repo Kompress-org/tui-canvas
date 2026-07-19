@@ -39,6 +39,7 @@ phonenumber = { version = "0.3.10", optional = true }
 iban_validate = { version = "5.0.1", optional = true }
 email_address = { version = "0.2.9", optional = true }
 card-validate = { version = "2.4.0", optional = true }
+gtin-validate = { version = "1.3.0", optional = true }
 
 [dev-dependencies]
 tokio-test = "0.4.5"
@@ -67,6 +68,7 @@ phonenumber = ["dep:phonenumber"]
 iban = ["dep:iban_validate"]
 email-address = ["dep:email_address"]
 credit-card = ["dep:card-validate"]
+gtin = ["dep:gtin-validate"]
 
 # text modes (mutually exclusive; default to vim)
 textmode-vim = []
@@ -89,7 +91,8 @@ full = [
     "phonenumber",
     "iban",
     "email-address",
-    "credit-card"
+    "credit-card",
+    "gtin"
 ]
 
 [[example]]

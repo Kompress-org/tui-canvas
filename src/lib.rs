@@ -37,6 +37,9 @@ pub mod email_address;
 #[cfg(feature = "credit-card")]
 pub mod credit_card;
 
+#[cfg(feature = "gtin")]
+pub mod gtin;
+
 #[cfg(feature = "validation-diagnostics")]
 pub mod diagnostics;
 
@@ -97,6 +100,8 @@ pub use iban::{IbanDisplayMode, IbanField, IbanInputError};
 pub use email_address::{EmailAddressField, EmailAddressInputError};
 #[cfg(feature = "credit-card")]
 pub use credit_card::{CreditCardDisplayMode, CreditCardField, CreditCardInputError};
+#[cfg(feature = "gtin")]
+pub use gtin::{GtinField, GtinFormat, GtinInputError};
 #[cfg(feature = "suggestions")]
 pub use data_provider::{SuggestionItem, SuggestionQuery, SuggestionTrigger};
 pub use textform::{TextFormEventOutcome, TextFormState};
