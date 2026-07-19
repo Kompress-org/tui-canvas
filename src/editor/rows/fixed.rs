@@ -141,7 +141,7 @@ impl<D: DataProvider> EditorCore<D> {
         if lines.is_empty() {
             return;
         }
-        let fields = self.navigable_field_indices();
+        let fields = self.navigable_fields().collect::<Vec<_>>();
         if fields.is_empty() {
             return;
         }
@@ -178,7 +178,7 @@ impl<D: DataProvider> EditorCore<D> {
         col: usize,
         text: &str,
     ) -> (usize, usize) {
-        let fields = self.navigable_field_indices();
+        let fields = self.navigable_fields().collect::<Vec<_>>();
         if fields.is_empty() {
             return (field, col);
         }

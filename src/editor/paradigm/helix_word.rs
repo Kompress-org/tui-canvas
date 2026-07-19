@@ -38,7 +38,7 @@ impl<D: DataProvider> EditorCore<D> {
     }
 
     fn select_word_motion_step_helix(&mut self, target: HelixWordTarget, extend: bool) {
-        let fields = self.navigable_field_indices();
+        let fields = self.navigable_fields().collect::<Vec<_>>();
         if fields.is_empty() {
             return;
         }
@@ -139,7 +139,7 @@ impl<D: DataProvider> EditorCore<D> {
         }
 
         let mut words = Vec::new();
-        for field in self.navigable_field_indices() {
+        for field in self.navigable_fields() {
             words.extend(
                 self.navigation_projection(field)
                     .word_spans(target.is_long())

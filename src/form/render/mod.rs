@@ -137,7 +137,7 @@ fn render_canvas_with_highlight_and_options<T: CanvasTheme, D: DataProvider>(
     let data_provider = editor.data_provider();
 
     let field_count = data_provider.field_count();
-    let visible_fields = editor.visible_field_indices();
+    let visible_fields = editor.visible_fields().collect::<Vec<_>>();
     let visible_field_count = visible_fields.len();
     let mut fields: Vec<&str> = Vec::with_capacity(visible_field_count);
     let mut inputs: Vec<String> = Vec::with_capacity(visible_field_count);
@@ -160,8 +160,9 @@ fn render_canvas_with_highlight_and_options<T: CanvasTheme, D: DataProvider>(
     }
 
     let current_logical_field_idx = ui_state.current_field();
-    let current_field_idx = editor
-        .visible_position(current_logical_field_idx)
+    let current_field_idx = visible_fields
+        .iter()
+        .position(|field| *field == current_logical_field_idx)
         .unwrap_or_default();
 
     if visible_fields.is_empty() {

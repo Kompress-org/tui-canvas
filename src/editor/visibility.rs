@@ -12,14 +12,18 @@ impl<D: DataProvider> EditorCore<D> {
                 .is_visible()
     }
 
-    pub fn visible_field_indices(&self) -> Vec<usize> {
+    pub fn visible_fields(&self) -> impl DoubleEndedIterator<Item = usize> + '_ {
         (0..self.data_provider.field_count())
             .filter(|field_index| self.field_is_visible(*field_index))
+    }
+
+    pub fn visible_field_indices(&self) -> Vec<usize> {
+        self.visible_fields()
             .collect()
     }
 
     pub fn visible_field_count(&self) -> usize {
-        self.visible_field_indices().len()
+        self.visible_fields().count()
     }
 
     pub fn field_is_navigable(&self, field_index: usize) -> bool {
@@ -38,45 +42,46 @@ impl<D: DataProvider> EditorCore<D> {
         true
     }
 
-    pub fn navigable_field_indices(&self) -> Vec<usize> {
+    pub fn navigable_fields(&self) -> impl DoubleEndedIterator<Item = usize> + '_ {
         (0..self.data_provider.field_count())
             .filter(|field_index| self.field_is_navigable(*field_index))
+    }
+
+    pub fn navigable_field_indices(&self) -> Vec<usize> {
+        self.navigable_fields()
             .collect()
     }
 
     pub fn visible_position(&self, field_index: usize) -> Option<usize> {
-        self.visible_field_indices()
-            .iter()
-            .position(|visible| *visible == field_index)
+        self.visible_fields()
+            .position(|visible| visible == field_index)
     }
 
     pub fn first_visible_field(&self) -> Option<usize> {
-        self.visible_field_indices().first().copied()
+        self.visible_fields().next()
     }
 
     pub fn last_visible_field(&self) -> Option<usize> {
-        self.visible_field_indices().last().copied()
+        self.visible_fields().next_back()
     }
 
     pub fn first_navigable_field(&self) -> Option<usize> {
-        self.navigable_field_indices().first().copied()
+        self.navigable_fields().next()
     }
 
     pub fn last_navigable_field(&self) -> Option<usize> {
-        self.navigable_field_indices().last().copied()
+        self.navigable_fields().next_back()
     }
 
     pub(crate) fn previous_navigable_field(&self, field_index: usize) -> Option<usize> {
-        self.navigable_field_indices()
-            .into_iter()
-            .take_while(|visible| *visible < field_index)
-            .last()
+        (0..field_index.min(self.data_provider.field_count()))
+            .rev()
+            .find(|candidate| self.field_is_navigable(*candidate))
     }
 
     pub(crate) fn next_navigable_field(&self, field_index: usize) -> Option<usize> {
-        self.navigable_field_indices()
-            .into_iter()
-            .find(|visible| *visible > field_index)
+        (field_index.saturating_add(1)..self.data_provider.field_count())
+            .find(|candidate| self.field_is_navigable(*candidate))
     }
 
     pub(crate) fn nearest_navigable_field(&self, requested: usize, previous: usize) -> Option<usize> {

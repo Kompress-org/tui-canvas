@@ -281,15 +281,12 @@ impl<D: DataProvider> EditorCore<D> {
 
     /// Move to next field cyclic
     pub fn move_to_next_field(&mut self) -> anyhow::Result<()> {
-        let navigable = self.navigable_field_indices();
-        if navigable.is_empty() {
+        let Some(new_field) = self
+            .next_navigable_field(self.ui_state.current_field)
+            .or_else(|| self.first_navigable_field())
+        else {
             return Ok(());
-        }
-        let current_position = navigable
-            .iter()
-            .position(|field| *field == self.ui_state.current_field)
-            .unwrap_or(navigable.len() - 1);
-        let new_field = navigable[(current_position + 1) % navigable.len()];
+        };
         self.transition_to_field(new_field)
     }
 
