@@ -36,6 +36,7 @@ validation-core = { path = "tui-canvas-validation-core", package = "tui-canvas-v
 arboard = { version = "3.6", optional = true }
 jiff = { version = "0.2.15", optional = true, default-features = false, features = ["std", "tzdb-bundle-always"] }
 phonenumber = { version = "0.3.10", optional = true }
+iban_validate = { version = "5.0.1", optional = true }
 
 [dev-dependencies]
 tokio-test = "0.4.5"
@@ -61,6 +62,7 @@ field-wrap = ["gui"]
 clipboard = ["dep:arboard"]
 jiff = ["dep:jiff"]
 phonenumber = ["dep:phonenumber"]
+iban = ["dep:iban_validate"]
 
 # text modes (mutually exclusive; default to vim)
 textmode-vim = []
@@ -80,7 +82,8 @@ full = [
     "field-wrap",
     "clipboard",
     "jiff",
-    "phonenumber"
+    "phonenumber",
+    "iban"
 ]
 
 [[example]]

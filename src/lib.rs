@@ -28,6 +28,9 @@ pub mod jiff;
 #[cfg(feature = "phonenumber")]
 pub mod phone_number;
 
+#[cfg(feature = "iban")]
+pub mod iban;
+
 #[cfg(feature = "validation-diagnostics")]
 pub mod diagnostics;
 
@@ -82,6 +85,8 @@ pub use phone_number::{
     PhoneNumberCountry, PhoneNumberDisplayMode, PhoneNumberExtensionError,
     PhoneNumberExtensionField, PhoneNumberField, PhoneNumberFieldGroup, PhoneNumberInputError,
 };
+#[cfg(feature = "iban")]
+pub use iban::{IbanDisplayMode, IbanField, IbanInputError};
 #[cfg(feature = "suggestions")]
 pub use data_provider::{SuggestionItem, SuggestionQuery, SuggestionTrigger};
 pub use textform::{TextFormEventOutcome, TextFormState};
