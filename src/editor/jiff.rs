@@ -153,14 +153,14 @@ impl<D: DataProvider> EditorCore<D> {
         }
     }
 
-    pub(crate) fn jiff_display_text(&self, field_index: usize, active: bool) -> Option<String> {
+    pub(crate) fn jiff_display_text(&self, field_index: usize) -> Option<String> {
         let field_type = self.jiff_field_type(field_index)?;
         if let Some(session) = self.jiff_sessions.get(&field_index) {
             return Some(session.render());
         }
 
         let value = self.data_provider.field_value(field_index);
-        if value.is_empty() && active {
+        if value.is_empty() {
             return field_type.begin_edit("").ok().map(|session| session.render());
         }
         Some(field_type.display_value(value))
@@ -286,6 +286,7 @@ mod tests {
     #[test]
     fn date_field_is_automatic_and_commits_only_when_complete() {
         let mut editor = date_editor();
+        assert_eq!(editor.current_display_text(), "____-__-__");
         editor.set_mode(AppMode::Ins);
         editor.enter_edit_mode();
         assert_eq!(editor.current_display_text(), "____-__-__");

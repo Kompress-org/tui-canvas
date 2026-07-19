@@ -10,10 +10,7 @@ impl<D: DataProvider> EditorCore<D> {
     pub fn current_display_text(&self) -> String {
         let field_index = self.ui_state.current_field;
         #[cfg(feature = "jiff")]
-        if let Some(text) = self.jiff_display_text(
-            field_index,
-            matches!(self.ui_state.current_mode, AppMode::Ins),
-        ) {
+        if let Some(text) = self.jiff_display_text(field_index) {
             return text;
         }
         let raw = if field_index < self.data_provider.field_count() {
@@ -50,11 +47,7 @@ impl<D: DataProvider> EditorCore<D> {
     #[cfg(feature = "validation")]
     pub fn display_text_for_field(&self, field_index: usize) -> String {
         #[cfg(feature = "jiff")]
-        if let Some(text) = self.jiff_display_text(
-            field_index,
-            field_index == self.ui_state.current_field
-                && matches!(self.ui_state.current_mode, AppMode::Ins),
-        ) {
+        if let Some(text) = self.jiff_display_text(field_index) {
             return text;
         }
         let raw = if field_index < self.data_provider.field_count() {
