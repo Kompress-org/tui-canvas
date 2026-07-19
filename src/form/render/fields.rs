@@ -30,6 +30,8 @@ pub(super) fn render_canvas_fields_with_options<T: CanvasTheme, F1, F2>(
     inputs: &[String],
     field_selectable_positions: &[Option<Vec<bool>>],
     field_diagnostics: &[Vec<RenderDiagnostic>],
+    logical_field_indices: &[usize],
+    logical_field_count: usize,
     theme: &T,
     highlight_state: &HighlightState,
     current_cursor_pos: usize,
@@ -70,7 +72,7 @@ where
     let active_wrap_on = opts.wrap_active_field
         && opts
             .row_wrap
-            .map_or(true, |row_wrap| row_wrap(*current_field_idx));
+            .map_or(true, |row_wrap| row_wrap(logical_field_indices[*current_field_idx]));
 
     // Publish every field's wrap width so vertical navigation can move
     // through a wrapped field's visual rows and pick the right visual row
@@ -79,8 +81,11 @@ where
     {
         let mut widths = wrap_width_sink.borrow_mut();
         widths.clear();
-        widths.extend((0..inputs.len()).map(|i| {
-            let wraps = opts.wrap_active_field && opts.row_wrap.map_or(true, |row_wrap| row_wrap(i));
+        widths.resize(logical_field_count, None);
+        for i in 0..inputs.len() {
+            let logical_index = logical_field_indices[i];
+            let wraps = opts.wrap_active_field
+                && opts.row_wrap.map_or(true, |row_wrap| row_wrap(logical_index));
             let row_available_input_width = if field_diagnostics
                 .get(i)
                 .is_some_and(|items| !items.is_empty())
@@ -89,9 +94,9 @@ where
             } else {
                 available_input_width
             };
-            wraps.then(|| {
+            let width = wraps.then(|| {
                 let width = opts.input_width_for_row(
-                    i,
+                    logical_index,
                     row_available_input_width,
                     field_max_input_widths.get(i).copied().flatten(),
                 );
@@ -100,8 +105,9 @@ where
                 } else {
                     width
                 }
-            })
-        }));
+            });
+            widths[logical_index] = width;
+        }
     }
 
     #[cfg(feature = "field-wrap")]
@@ -115,7 +121,7 @@ where
             available_input_width
         };
         let width = opts.input_width_for_row(
-            *current_field_idx,
+            logical_field_indices[*current_field_idx],
             row_available_input_width,
             field_max_input_widths
                 .get(*current_field_idx)
@@ -189,7 +195,7 @@ where
             available_input_width
         };
         let configured_input_width = opts.input_width_for_row(
-            i,
+            logical_field_indices[i],
             row_available_input_width,
             field_max_input_widths.get(i).copied().flatten(),
         );

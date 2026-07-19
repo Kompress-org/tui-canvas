@@ -21,6 +21,7 @@ pub(crate) mod product;
 #[cfg(feature = "keybindings")]
 pub(crate) mod rows;
 pub(crate) mod semantic;
+pub(crate) mod visibility;
 #[cfg(feature = "keybindings")]
 pub(crate) mod selection;
 

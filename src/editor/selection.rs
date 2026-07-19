@@ -18,22 +18,32 @@ impl<D: DataProvider> EditorCore<D> {
                 let current = self.current_field();
                 let start = anchor_field.min(current);
                 let end = anchor_field.max(current);
-                let lines = self.data_provider().capture_content();
-                if start < lines.len() {
+                let lines = (start..=end)
+                    .filter(|field| self.field_is_visible(*field))
+                    .map(|field| self.data_provider().field_value(field).to_string())
+                    .collect::<Vec<_>>();
+                if !lines.is_empty() {
                     self.behavior_state
                         .yank_mut()
-                        .set_line_register(lines[start..=end.min(lines.len() - 1)].to_vec());
+                        .set_line_register(lines);
                 }
             }
             SelectionState::Characterwise { anchor } => {
                 let cursor = (self.current_field(), self.cursor_position());
                 let start = anchor.min(cursor);
                 let end = anchor.max(cursor);
-                let lines = self.data_provider().capture_content();
-                if start.0 >= lines.len() || end.0 >= lines.len() {
+                let lines = (start.0..=end.0)
+                    .filter(|field| self.field_is_visible(*field))
+                    .map(|field| self.data_provider().field_value(field).to_string())
+                    .collect::<Vec<_>>();
+                if lines.is_empty() {
                     return;
                 }
-                let yanked = Self::extract_characterwise_text_core(&lines, start, end);
+                let yanked = Self::extract_characterwise_text_core(
+                    &lines,
+                    (0, start.1),
+                    (lines.len() - 1, end.1),
+                );
                 if yanked.iter().all(|text| text.is_empty()) {
                     return;
                 }

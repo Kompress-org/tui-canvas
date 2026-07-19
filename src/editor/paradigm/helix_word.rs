@@ -38,12 +38,15 @@ impl<D: DataProvider> EditorCore<D> {
     }
 
     fn select_word_motion_step_helix(&mut self, target: HelixWordTarget, extend: bool) {
-        let field_count = self.data_provider().field_count();
-        if field_count == 0 {
+        let fields = self.navigable_field_indices();
+        if fields.is_empty() {
             return;
         }
 
-        if (0..field_count).any(|field| self.navigation_projection(field).has_virtual_cells()) {
+        if fields
+            .iter()
+            .any(|field| self.navigation_projection(*field).has_virtual_cells())
+        {
             self.select_projected_word_motion_helix(target, extend);
             return;
         }
@@ -51,11 +54,11 @@ impl<D: DataProvider> EditorCore<D> {
         // Flatten the document into one char buffer with `\n` between fields,
         // recording where each field starts so positions can be mapped back.
         let mut chars: Vec<char> = Vec::new();
-        let mut field_starts: Vec<usize> = Vec::with_capacity(field_count);
-        for f in 0..field_count {
+        let mut field_starts: Vec<usize> = Vec::with_capacity(fields.len());
+        for (position, &f) in fields.iter().enumerate() {
             field_starts.push(chars.len());
             chars.extend(self.data_provider().field_value(f).chars());
-            if f + 1 < field_count {
+            if position + 1 < fields.len() {
                 chars.push('\n');
             }
         }
@@ -66,7 +69,13 @@ impl<D: DataProvider> EditorCore<D> {
 
         let field = self.current_field();
         let cursor = self.cursor_position();
-        let to_flat = |pos: (usize, usize)| field_starts[pos.0] + pos.1;
+        let to_flat = |pos: (usize, usize)| {
+            let position = fields
+                .iter()
+                .position(|field| *field == pos.0)
+                .unwrap_or_default();
+            field_starts[position] + pos.1
+        };
 
         let flat_cursor = to_flat((field, cursor));
         let pinned_anchor = match self.selection_state() {
@@ -107,11 +116,11 @@ impl<D: DataProvider> EditorCore<D> {
             return;
         }
 
-        let (cur_field, cur_char) = flat_to_field(&chars, &field_starts, new_cursor);
+        let (cur_field, cur_char) = flat_to_field(&chars, &field_starts, &fields, new_cursor);
         let anchor = if extend {
             pinned_anchor
         } else {
-            flat_to_field(&chars, &field_starts, motion_anchor)
+            flat_to_field(&chars, &field_starts, &fields, motion_anchor)
         };
         let _ = self.transition_to_field(cur_field);
         let field_len = self.current_text().chars().count();
@@ -130,7 +139,7 @@ impl<D: DataProvider> EditorCore<D> {
         }
 
         let mut words = Vec::new();
-        for field in 0..self.data_provider().field_count() {
+        for field in self.navigable_field_indices() {
             words.extend(
                 self.navigation_projection(field)
                     .word_spans(target.is_long())
@@ -221,7 +230,12 @@ struct HelixRange {
 /// Map a flat char index in the document buffer back to a `(field, char)`
 /// position. An index that lands on a `\n` separator is clamped to the last
 /// real char of that line (or 0 for an empty line).
-fn flat_to_field(chars: &[char], field_starts: &[usize], flat: usize) -> (usize, usize) {
+fn flat_to_field(
+    chars: &[char],
+    field_starts: &[usize],
+    field_indices: &[usize],
+    flat: usize,
+) -> (usize, usize) {
     let field_count = field_starts.len();
     for f in 0..field_count {
         let start = field_starts[f];
@@ -233,16 +247,19 @@ fn flat_to_field(chars: &[char], field_starts: &[usize], flat: usize) -> (usize,
             chars.len()
         };
         if flat < field_end {
-            return (f, flat - start);
+            return (field_indices[f], flat - start);
         }
         if flat == field_end {
             // On the `\n` separator: clamp to this line's last real char.
-            return (f, (field_end - start).saturating_sub(1));
+            return (field_indices[f], (field_end - start).saturating_sub(1));
         }
     }
     let last = field_count - 1;
     let start = field_starts[last];
-    (last, chars.len().saturating_sub(start).saturating_sub(1))
+    (
+        field_indices[last],
+        chars.len().saturating_sub(start).saturating_sub(1),
+    )
 }
 
 impl HelixWordTarget {

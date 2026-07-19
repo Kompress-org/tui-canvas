@@ -71,7 +71,7 @@ mod clipboard;
 #[cfg(feature = "cursor-style")]
 pub use cursor::CursorManager;
 
-pub use data_provider::DataProvider;
+pub use data_provider::{DataProvider, FieldVisibility, FieldVisibilityContext};
 pub use field_semantic::{
     FieldSemantic, FieldSemanticDiagnostic, FieldSemanticDiagnosticSeverity,
 };
@@ -80,8 +80,7 @@ pub use jiff::{JiffFieldType, JiffInputError};
 #[cfg(feature = "phonenumber")]
 pub use phone_number::{
     PhoneNumberCountry, PhoneNumberDisplayMode, PhoneNumberExtensionError,
-    PhoneNumberExtensionField, PhoneNumberField, PhoneNumberFieldGroup, PhoneNumberFieldMember,
-    PhoneNumberInputError,
+    PhoneNumberExtensionField, PhoneNumberField, PhoneNumberFieldGroup, PhoneNumberInputError,
 };
 #[cfg(feature = "suggestions")]
 pub use data_provider::{SuggestionItem, SuggestionQuery, SuggestionTrigger};

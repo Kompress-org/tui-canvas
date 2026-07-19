@@ -24,13 +24,17 @@ impl<D: DataProvider> EditorCore<D> {
 
                 if yank {
                     let lines: Vec<String> = (start..=end)
+                        .filter(|i| self.field_is_visible(*i))
                         .map(|i| self.data_provider().field_value(i).to_string())
                         .collect();
                     self.behavior_state.yank_mut().set_line_register(lines);
                 }
                 self.record_checkpoint(EditKind::Delete);
 
-                for i in start..=end {
+                let visible_fields = (start..=end)
+                    .filter(|i| self.field_is_visible(*i))
+                    .collect::<Vec<_>>();
+                for i in visible_fields {
                     self.replace_field_value(i, String::new());
                 }
                 let _ = self.transition_to_field(start);
@@ -53,8 +57,18 @@ impl<D: DataProvider> EditorCore<D> {
                 }
 
                 if yank {
-                    let lines = self.data_provider().capture_content();
-                    let yanked = Self::extract_characterwise_text_core(&lines, start, end);
+                    let lines = (start.0..=end.0)
+                        .filter(|field| self.field_is_visible(*field))
+                        .map(|field| self.data_provider().field_value(field).to_string())
+                        .collect::<Vec<_>>();
+                    if lines.is_empty() {
+                        return false;
+                    }
+                    let yanked = Self::extract_characterwise_text_core(
+                        &lines,
+                        (0, start.1),
+                        (lines.len() - 1, end.1),
+                    );
                     self.behavior_state.yank_mut().set_text_register(yanked);
                 }
                 self.record_checkpoint(EditKind::Delete);
@@ -76,7 +90,10 @@ impl<D: DataProvider> EditorCore<D> {
                         .take(start.1)
                         .collect();
                     self.replace_field_value(start.0, first);
-                    for i in start.0 + 1..end.0 {
+                    let visible_fields = (start.0 + 1..end.0)
+                        .filter(|i| self.field_is_visible(*i))
+                        .collect::<Vec<_>>();
+                    for i in visible_fields {
                         self.replace_field_value(i, String::new());
                     }
                     let last: String = self
@@ -124,29 +141,27 @@ impl<D: DataProvider> EditorCore<D> {
         if lines.is_empty() {
             return;
         }
-        let field_count = self.data_provider().field_count();
-        if field_count == 0 {
+        let fields = self.navigable_field_indices();
+        if fields.is_empty() {
             return;
         }
         let current = self.current_field();
-        let start = if after {
-            current.saturating_add(1)
-        } else {
-            current
-        };
-        if start >= field_count {
+        let Some(current_position) = fields.iter().position(|field| *field == current) else {
             return;
-        }
+        };
+        let start_position = current_position + usize::from(after);
+        let Some(&start) = fields.get(start_position) else {
+            return;
+        };
 
         self.record_checkpoint(EditKind::Other);
         let repeat = count.max(1);
         let mut offset = 0;
         for _ in 0..repeat {
             for line in &lines {
-                let field = start.saturating_add(offset);
-                if field >= field_count {
+                let Some(&field) = fields.get(start_position + offset) else {
                     break;
-                }
+                };
                 self.replace_field_value(field, line.clone());
                 offset += 1;
             }
@@ -163,11 +178,15 @@ impl<D: DataProvider> EditorCore<D> {
         col: usize,
         text: &str,
     ) -> (usize, usize) {
-        let field_count = self.data_provider().field_count();
-        if field_count == 0 {
+        let fields = self.navigable_field_indices();
+        if fields.is_empty() {
             return (field, col);
         }
-        let field = field.min(field_count - 1);
+        let field_position = fields
+            .iter()
+            .position(|candidate| *candidate == field)
+            .unwrap_or_default();
+        let field = fields[field_position];
 
         self.record_checkpoint(EditKind::Other);
         let current = self.data_provider().field_value(field).to_string();
@@ -181,16 +200,15 @@ impl<D: DataProvider> EditorCore<D> {
             return (field, col.saturating_add(parts[0].chars().count()));
         }
 
-        let available = field_count - field;
+        let available = fields.len() - field_position;
         let last_offset = parts.len().min(available).saturating_sub(1);
         self.replace_field_value(field, format!("{prefix}{}", parts[0]));
 
         let mut target = (field, col.saturating_add(parts[0].chars().count()));
         for (offset, part) in parts.iter().enumerate().skip(1) {
-            let next_field = field.saturating_add(offset);
-            if next_field >= field_count {
+            let Some(&next_field) = fields.get(field_position + offset) else {
                 break;
-            }
+            };
             let value = if offset == last_offset {
                 format!("{part}{suffix}")
             } else {

@@ -7,7 +7,9 @@
 use phonenumber::{Mode, PhoneNumber, Type, country};
 use thiserror::Error;
 
-use crate::{FieldSemantic, FieldSemanticDiagnostic};
+use crate::{
+    FieldSemantic, FieldSemanticDiagnostic, FieldVisibility, FieldVisibilityContext,
+};
 
 pub use phonenumber::country::Id as PhoneNumberCountry;
 
@@ -38,12 +40,6 @@ pub struct PhoneNumberField {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum PhoneNumberFieldMember {
-    Number,
-    Extension,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct PhoneNumberFieldGroup {
     number: PhoneNumberField,
     extension: PhoneNumberExtensionField,
@@ -66,40 +62,24 @@ impl PhoneNumberFieldGroup {
         &self.extension
     }
 
-    /// Show an empty extension only while focus is inside the phone group.
-    /// A populated extension always remains reachable.
-    pub fn extension_is_visible(
+    /// Visibility rule for a separate extension field in a Canvas provider.
+    ///
+    /// The empty extension is offered after a number has been entered and
+    /// while either member of the group has focus. A populated extension
+    /// remains visible when focus leaves the group.
+    pub fn extension_visibility(
         &self,
         number: &str,
         extension: &str,
-        group_has_focus: bool,
-    ) -> bool {
-        !extension.trim().is_empty() || (group_has_focus && !number.trim().is_empty())
-    }
-
-    pub fn visible_field_count(
-        &self,
-        number: &str,
-        extension: &str,
-        group_has_focus: bool,
-    ) -> usize {
-        1 + usize::from(self.extension_is_visible(number, extension, group_has_focus))
-    }
-
-    pub fn visible_member(
-        &self,
-        visible_index: usize,
-        number: &str,
-        extension: &str,
-        group_has_focus: bool,
-    ) -> Option<PhoneNumberFieldMember> {
-        match visible_index {
-            0 => Some(PhoneNumberFieldMember::Number),
-            1 if self.extension_is_visible(number, extension, group_has_focus) => {
-                Some(PhoneNumberFieldMember::Extension)
-            }
-            _ => None,
-        }
+        context: FieldVisibilityContext,
+        number_field: usize,
+        extension_field: usize,
+    ) -> FieldVisibility {
+        FieldVisibility::when(
+            !extension.trim().is_empty()
+                || (!number.trim().is_empty()
+                    && context.is_any_active(&[number_field, extension_field])),
+        )
     }
 
     pub fn validate_extension(
@@ -384,9 +364,9 @@ pub enum PhoneNumberInputError {
 mod tests {
     use super::{
         PhoneNumberCountry, PhoneNumberDisplayMode, PhoneNumberExtensionError, PhoneNumberField,
-        PhoneNumberFieldGroup, PhoneNumberFieldMember, PhoneNumberInputError,
+        PhoneNumberFieldGroup, PhoneNumberInputError,
     };
-    use crate::FieldSemantic;
+    use crate::{FieldSemantic, FieldVisibility, FieldVisibilityContext};
 
     #[test]
     fn logical_phone_type_is_mapped() {
@@ -462,15 +442,46 @@ mod tests {
             PhoneNumberCountry::SK,
         ));
 
-        assert_eq!(group.visible_field_count("", "", true), 1);
-        assert_eq!(group.visible_member(1, "", "", true), None);
-        assert_eq!(group.visible_field_count("0905", "", true), 2);
         assert_eq!(
-            group.visible_member(1, "0905", "", true),
-            Some(PhoneNumberFieldMember::Extension)
+            group.extension_visibility(
+                "",
+                "",
+                FieldVisibilityContext::new(Some(3)),
+                3,
+                4,
+            ),
+            FieldVisibility::Hidden
         );
-        assert_eq!(group.visible_field_count("0905", "", false), 1);
-        assert_eq!(group.visible_field_count("", "204", false), 2);
+        assert_eq!(
+            group.extension_visibility(
+                "0905",
+                "",
+                FieldVisibilityContext::new(Some(3)),
+                3,
+                4,
+            ),
+            FieldVisibility::Visible
+        );
+        assert_eq!(
+            group.extension_visibility(
+                "0905",
+                "",
+                FieldVisibilityContext::new(Some(5)),
+                3,
+                4,
+            ),
+            FieldVisibility::Hidden
+        );
+        assert_eq!(
+            group.extension_visibility(
+                "",
+                "204",
+                FieldVisibilityContext::new(Some(5)),
+                3,
+                4,
+            ),
+            FieldVisibility::Visible
+        );
     }
 
     #[test]

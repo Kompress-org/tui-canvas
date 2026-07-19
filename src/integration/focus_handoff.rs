@@ -48,8 +48,9 @@ pub fn execute_action_for_host_with_options<D: DataProvider>(
 
     match action {
         CanvasAction::MoveDown | CanvasAction::NextField => {
-            let last = editor.data_provider().field_count().saturating_sub(1);
-            let at_bottom = editor.current_field() >= last;
+            let at_bottom = editor
+                .last_navigable_field()
+                .map_or(true, |last| editor.current_field() >= last);
             if allow_exit && at_bottom {
                 HostActionOutcome::ExitCanvas(BoundaryExit::Bottom)
             } else {
@@ -58,7 +59,9 @@ pub fn execute_action_for_host_with_options<D: DataProvider>(
             }
         }
         CanvasAction::MoveUp | CanvasAction::PrevField => {
-            let at_top = editor.current_field() == 0;
+            let at_top = editor
+                .first_navigable_field()
+                .map_or(true, |first| editor.current_field() <= first);
             if allow_exit && at_top {
                 HostActionOutcome::ExitCanvas(BoundaryExit::Top)
             } else {

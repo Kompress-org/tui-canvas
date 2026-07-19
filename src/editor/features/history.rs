@@ -82,11 +82,8 @@ impl<D: DataProvider> EditorCore<D> {
         self.data_provider.restore_content(&snapshot.content);
 
         let field_count = self.data_provider.field_count();
-        self.ui_state.current_field = if field_count == 0 {
-            0
-        } else {
-            snapshot.current_field.min(field_count - 1)
-        };
+        self.ui_state.current_field = snapshot.current_field;
+        self.clamp_current_field_to_count(field_count);
 
         let len = self.current_text().chars().count();
         self.set_cursor_raw(snapshot.cursor_pos.min(len));

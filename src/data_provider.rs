@@ -1,6 +1,48 @@
 // src/data_provider.rs
 //! Simplified user interface - only business data, no UI state
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum FieldVisibility {
+    #[default]
+    Visible,
+    Hidden,
+}
+
+impl FieldVisibility {
+    /// Return `Visible` when `condition` is true, otherwise `Hidden`.
+    pub const fn when(condition: bool) -> Self {
+        if condition { Self::Visible } else { Self::Hidden }
+    }
+
+    pub const fn is_visible(self) -> bool {
+        matches!(self, Self::Visible)
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct FieldVisibilityContext {
+    active_field: Option<usize>,
+}
+
+impl FieldVisibilityContext {
+    pub const fn new(active_field: Option<usize>) -> Self {
+        Self { active_field }
+    }
+
+    pub const fn active_field(self) -> Option<usize> {
+        self.active_field
+    }
+
+    pub fn is_active(self, field_index: usize) -> bool {
+        self.active_field == Some(field_index)
+    }
+
+    pub fn is_any_active(self, field_indices: &[usize]) -> bool {
+        self.active_field
+            .is_some_and(|active| field_indices.contains(&active))
+    }
+}
+
 /// Defines when suggestions should be shown for a field
 #[cfg(feature = "suggestions")]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -50,6 +92,35 @@ pub trait DataProvider {
 
     /// Set field value (library calls this when text changes)
     fn set_field_value(&mut self, index: usize, value: String);
+
+    /// Decide whether a logical field is currently part of the visible form.
+    ///
+    /// Field indexes remain stable regardless of visibility. Canvas skips
+    /// hidden fields during rendering and navigation while preserving their
+    /// values in history and provider storage.
+    ///
+    /// Value-driven fields can inspect other provider values through `self`.
+    /// Focus-driven fields can use `context.is_active(index)` or
+    /// `context.is_any_active(&[first, second])`. For example:
+    ///
+    /// ```ignore
+    /// match field_index {
+    ///     ROUNDING => FieldVisibility::when(self.column_type == "money"),
+    ///     EXTENSION => FieldVisibility::when(
+    ///         !self.extension.is_empty()
+    ///             || (!self.phone.is_empty()
+    ///                 && context.is_any_active(&[PHONE, EXTENSION])),
+    ///     ),
+    ///     _ => FieldVisibility::Visible,
+    /// }
+    /// ```
+    fn field_visibility(
+        &self,
+        _field_index: usize,
+        _context: FieldVisibilityContext,
+    ) -> FieldVisibility {
+        FieldVisibility::Visible
+    }
 
     /// Optional maximum visual width for a single field.
     fn max_input_width(&self, _field_index: usize) -> Option<u16> {

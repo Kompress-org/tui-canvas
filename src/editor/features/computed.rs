@@ -21,6 +21,7 @@ impl<D: DataProvider> EditorCore<D> {
                 }
             }
         }
+        self.clamp_current_field_to_count(field_count);
     }
 
     #[cfg(feature = "computed")]

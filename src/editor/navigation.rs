@@ -52,9 +52,12 @@ impl<D: DataProvider> EditorCore<D> {
         let prev_field = self.clamp_current_field_to_count(field_count).unwrap_or(0);
 
         #[cfg(feature = "computed")]
-        let target_field = self.resolved_navigable_field(new_field, prev_field, field_count);
+        let requested_field = self.resolved_navigable_field(new_field, prev_field, field_count);
         #[cfg(not(feature = "computed"))]
-        let target_field = new_field.min(field_count - 1);
+        let requested_field = new_field.min(field_count - 1);
+        let Some(target_field) = self.nearest_navigable_field(requested_field, prev_field) else {
+            return Ok(());
+        };
 
         if target_field == prev_field {
             return Ok(());
@@ -135,13 +138,20 @@ impl<D: DataProvider> EditorCore<D> {
 
     /// Move to first line (vim gg)
     pub fn move_first_line(&mut self) -> anyhow::Result<()> {
-        self.transition_to_field(0)
+        if let Some(first) = self.first_navigable_field() {
+            self.transition_to_field(first)
+        } else {
+            Ok(())
+        }
     }
 
     /// Move to last line (vim G)
     pub fn move_last_line(&mut self) -> anyhow::Result<()> {
-        let last_field = self.data_provider.field_count().saturating_sub(1);
-        self.transition_to_field(last_field)
+        if let Some(last) = self.last_navigable_field() {
+            self.transition_to_field(last)
+        } else {
+            Ok(())
+        }
     }
 
     /// Wrap width of `field` as published by the last render pass, when that
@@ -236,11 +246,10 @@ impl<D: DataProvider> EditorCore<D> {
         if self.move_within_wrapped_field(false) {
             return true;
         }
-        if self.ui_state.current_field == 0 {
-            return false;
-        }
         let before = self.ui_state.current_field;
-        let new_field = self.ui_state.current_field - 1;
+        let Some(new_field) = self.previous_navigable_field(before) else {
+            return false;
+        };
         let moved =
             self.transition_to_field(new_field).is_ok() && self.ui_state.current_field != before;
         #[cfg(feature = "field-wrap")]
@@ -257,12 +266,10 @@ impl<D: DataProvider> EditorCore<D> {
         if self.move_within_wrapped_field(true) {
             return true;
         }
-        let last = self.data_provider.field_count().saturating_sub(1);
-        if self.ui_state.current_field >= last {
-            return false;
-        }
         let before = self.ui_state.current_field;
-        let new_field = self.ui_state.current_field + 1;
+        let Some(new_field) = self.next_navigable_field(before) else {
+            return false;
+        };
         let moved =
             self.transition_to_field(new_field).is_ok() && self.ui_state.current_field != before;
         #[cfg(feature = "field-wrap")]
@@ -274,11 +281,15 @@ impl<D: DataProvider> EditorCore<D> {
 
     /// Move to next field cyclic
     pub fn move_to_next_field(&mut self) -> anyhow::Result<()> {
-        let field_count = self.data_provider.field_count();
-        if field_count == 0 {
+        let navigable = self.navigable_field_indices();
+        if navigable.is_empty() {
             return Ok(());
         }
-        let new_field = (self.ui_state.current_field + 1) % field_count;
+        let current_position = navigable
+            .iter()
+            .position(|field| *field == self.ui_state.current_field)
+            .unwrap_or(navigable.len() - 1);
+        let new_field = navigable[(current_position + 1) % navigable.len()];
         self.transition_to_field(new_field)
     }
 

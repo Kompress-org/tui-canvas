@@ -84,7 +84,7 @@ impl<D: DataProvider> EditorCore<D> {
     }
 
     pub fn new(data_provider: D) -> Self {
-        let editor = Self {
+        let mut editor = Self {
             ui_state: EditorState::new(),
             data_provider,
             #[cfg(feature = "suggestions")]
@@ -103,10 +103,11 @@ impl<D: DataProvider> EditorCore<D> {
             history_last_kind: None,
             history_enabled: true,
         };
+        let field_count = editor.data_provider.field_count();
+        editor.clamp_current_field_to_count(field_count);
 
         #[cfg(feature = "validation")]
         {
-            let mut editor = editor;
             editor.initialize_validation();
 
             #[cfg(feature = "cursor-style")]
@@ -174,7 +175,13 @@ impl<D: DataProvider> EditorCore<D> {
             return None;
         }
 
-        let field_index = self.ui_state.current_field.min(field_count - 1);
+        let bounded = self.ui_state.current_field.min(field_count - 1);
+        let field_index = if self.field_is_navigable(bounded) {
+            bounded
+        } else {
+            self.nearest_navigable_field(bounded, bounded)
+                .or_else(|| self.first_navigable_field())?
+        };
         if field_index != self.ui_state.current_field {
             self.ui_state.current_field = field_index;
             let len = self.current_text().chars().count();

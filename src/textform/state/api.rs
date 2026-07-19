@@ -451,8 +451,11 @@ impl<D: DataProvider> TextFormState<D> {
 
     #[cfg(feature = "crossterm")]
     fn enter_next_field_or_submit(&mut self) -> TextFormEventOutcome {
-        let last = self.core.data_provider().field_count().saturating_sub(1);
-        if self.core.current_field() >= last {
+        if self
+            .core
+            .last_navigable_field()
+            .map_or(true, |last| self.core.current_field() >= last)
+        {
             TextFormEventOutcome::Submitted
         } else {
             let _ = self.core.next_field();
@@ -619,4 +622,3 @@ impl<D: DataProvider> TextFormState<D> {
         }
     }
 }
-
