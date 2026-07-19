@@ -68,8 +68,8 @@ impl<D: DataProvider> EditorCore<D> {
 
     /// Exit insert mode to normal mode
     pub fn exit_edit_mode(&mut self) -> anyhow::Result<()> {
-        #[cfg(all(feature = "jiff", feature = "validation"))]
-        if self.jiff_field_type(self.ui_state.current_field).is_some() {
+        #[cfg(feature = "validation")]
+        if self.field_semantic(self.ui_state.current_field).is_some() {
             self.ui_state
                 .validation
                 .mark_field_blurred(self.ui_state.current_field);

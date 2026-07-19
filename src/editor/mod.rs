@@ -10,8 +10,6 @@ pub(crate) mod behavior;
 pub mod core;
 pub mod display;
 pub mod editing;
-#[cfg(feature = "jiff")]
-pub(crate) mod jiff;
 pub mod features;
 pub mod mode;
 pub mod movement;
@@ -22,6 +20,7 @@ pub(crate) mod paradigm;
 pub(crate) mod product;
 #[cfg(feature = "keybindings")]
 pub(crate) mod rows;
+pub(crate) mod semantic;
 #[cfg(feature = "keybindings")]
 pub(crate) mod selection;
 

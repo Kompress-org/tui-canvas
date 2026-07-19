@@ -144,24 +144,15 @@ fn render_canvas_with_highlight_and_options<T: CanvasTheme, D: DataProvider>(
     for i in 0..field_count {
         fields.push(data_provider.field_name(i));
         let max_input_width = data_provider.max_input_width(i);
-        #[cfg(feature = "jiff")]
-        let max_input_width = max_input_width.or_else(|| editor.jiff_input_width(i));
+        let max_input_width = max_input_width.or_else(|| editor.semantic_input_width(i));
         field_max_input_widths.push(max_input_width);
-        #[cfg(feature = "validation")]
-        {
-            inputs.push(editor.display_text_for_field(i));
-            let projection = editor.navigation_projection(i);
-            field_selectable_positions.push(
-                projection
-                    .has_virtual_cells()
-                    .then(|| projection.selectable_display_positions()),
-            );
-        }
-        #[cfg(not(feature = "validation"))]
-        {
-            inputs.push(data_provider.field_value(i).to_string());
-            field_selectable_positions.push(None);
-        }
+        inputs.push(editor.display_text_for_field(i));
+        let projection = editor.navigation_projection(i);
+        field_selectable_positions.push(
+            projection
+                .has_virtual_cells()
+                .then(|| projection.selectable_display_positions()),
+        );
     }
 
     let current_field_idx = ui_state.current_field();
@@ -223,10 +214,7 @@ fn render_canvas_with_highlight_and_options<T: CanvasTheme, D: DataProvider>(
         highlight_state,
         editor.display_cursor_position(),
         editor.mode(),
-        #[cfg(feature = "validation")]
         |field_idx| editor.display_text_for_field(field_idx),
-        #[cfg(not(feature = "validation"))]
-        |field_idx| data_provider.field_value(field_idx).to_string(),
         #[cfg(feature = "validation")]
         |field_idx| {
             editor

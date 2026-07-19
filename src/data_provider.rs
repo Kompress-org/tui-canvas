@@ -132,14 +132,11 @@ pub trait DataProvider {
         None // Default: use actual value
     }
 
-    /// Return the automatic Jiff editor for this field.
-    ///
-    /// Jiff fields own their temporal formatting and editing behavior. They do
-    /// not use a display mask. JiffFieldType::Instant emits local civil time
-    /// and must only be exposed by hosts that resolve it with the authenticated
-    /// user's trusted IANA timezone on the backend.
-    #[cfg(feature = "jiff")]
-    fn jiff_field_type(&self, _field_index: usize) -> Option<crate::jiff::JiffFieldType> {
+    /// Optional presentation and diagnostic semantics for this field.
+    fn field_semantic(
+        &self,
+        _field_index: usize,
+    ) -> Option<&dyn crate::field_semantic::FieldSemantic> {
         None
     }
 

@@ -216,10 +216,12 @@ impl<D: DataProvider> EditorCore<D> {
             ""
         };
 
-        #[cfg(all(feature = "jiff", feature = "validation"))]
-        if let Some(field_type) = self.jiff_field_type(field_index) {
-            if field_type.display_value(raw) != raw {
-                return NavigationProjection::from_mask(raw, &field_type.display_mask());
+        #[cfg(feature = "validation")]
+        if let Some(semantic) = self.field_semantic(field_index) {
+            if semantic.display_value(raw) != raw {
+                if let Some(mask) = semantic.display_mask() {
+                    return NavigationProjection::from_mask(raw, &mask);
+                }
             }
         }
 

@@ -36,18 +36,15 @@ impl<D: DataProvider> EditorCore<D> {
     /// Returns validation warnings and errors for `field_index`.
     ///
     /// This includes configured validation rules, formatter warnings, and
-    /// externally supplied validation state. Jiff diagnostics remain available
-    /// without configured validation rules.
+    /// externally supplied validation state. Field-semantic diagnostics remain
+    /// available without configured validation rules.
     pub fn validation_diagnostics(&self, field_index: usize) -> Vec<ValidationDiagnostic> {
         if field_index >= self.data_provider.field_count() {
             return Vec::new();
         }
 
-        #[cfg(feature = "jiff")]
-        let has_jiff_diagnostics = self.jiff_field_type(field_index).is_some();
-        #[cfg(not(feature = "jiff"))]
-        let has_jiff_diagnostics = false;
-        if !self.ui_state.validation.is_enabled() && !has_jiff_diagnostics {
+        let has_semantic_diagnostics = self.field_semantic(field_index).is_some();
+        if !self.ui_state.validation.is_enabled() && !has_semantic_diagnostics {
             return Vec::new();
         }
 
@@ -108,8 +105,7 @@ impl<D: DataProvider> EditorCore<D> {
             | ExternalValidationState::Valid(_) => {}
         }
 
-        #[cfg(feature = "jiff")]
-        if let Some(message) = self.jiff_validation_error(field_index) {
+        if let Some(message) = self.semantic_validation_error(field_index) {
             diagnostics.push(ValidationDiagnostic {
                 severity: ValidationSeverity::Error,
                 message,

@@ -8,6 +8,7 @@ use thiserror::Error;
 
 #[cfg(feature = "validation")]
 use crate::DisplayMask;
+use crate::FieldSemantic;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum JiffFieldType {
@@ -74,7 +75,7 @@ impl JiffFieldType {
     }
 
     #[cfg(feature = "validation")]
-    pub(crate) fn display_mask(self) -> DisplayMask {
+    fn mask(self) -> DisplayMask {
         DisplayMask::new(self.pattern(), '#').with_template('_')
     }
 
@@ -193,6 +194,29 @@ impl JiffFieldType {
                 "YYYY-MM-DD HH:MM:SS with the configured fractional precision"
             }
         }
+    }
+}
+
+impl FieldSemantic for JiffFieldType {
+    fn display_value(&self, raw: &str) -> String {
+        (*self).display_value(raw)
+    }
+
+    fn display_position(&self, raw: &str, raw_position: usize) -> usize {
+        (*self).display_position(raw, raw_position)
+    }
+
+    fn preferred_width(&self) -> Option<u16> {
+        Some(self.display_width().saturating_add(3))
+    }
+
+    fn diagnostic(&self, raw: &str) -> Option<String> {
+        self.validate(raw).err().map(|error| error.to_string())
+    }
+
+    #[cfg(feature = "validation")]
+    fn display_mask(&self) -> Option<DisplayMask> {
+        Some(self.mask())
     }
 }
 

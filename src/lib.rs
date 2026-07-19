@@ -19,6 +19,7 @@ compile_error!(
 pub mod canvas;
 pub mod data_provider;
 pub mod editor;
+pub mod field_semantic;
 pub mod integration;
 
 #[cfg(feature = "jiff")]
@@ -68,6 +69,7 @@ mod clipboard;
 pub use cursor::CursorManager;
 
 pub use data_provider::DataProvider;
+pub use field_semantic::FieldSemantic;
 #[cfg(feature = "jiff")]
 pub use jiff::{JiffFieldType, JiffInputError};
 #[cfg(feature = "suggestions")]
