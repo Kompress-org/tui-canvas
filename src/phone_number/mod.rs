@@ -110,6 +110,17 @@ impl PhoneNumberField {
 }
 
 impl FieldSemantic for PhoneNumberField {
+    fn normalize_value(&self, raw: &str, raw_position: usize) -> Option<(String, usize)> {
+        let number = self.parse(raw).ok()?;
+        if number.code().source() != country::Source::Idd || !phonenumber::is_valid(&number) {
+            return None;
+        }
+
+        let normalized = phonenumber::format(&number).mode(Mode::E164).to_string();
+        let normalized_position = map_dialable_position(raw, &normalized, raw_position);
+        Some((normalized, normalized_position))
+    }
+
     fn display_value(&self, raw: &str) -> String {
         self.formatted_value(raw).unwrap_or_else(|| raw.to_string())
     }
@@ -310,5 +321,17 @@ mod tests {
         assert_eq!(national.display_position("+421905123456", 0), 1);
         assert_eq!(national.display_position("+421905123456", 4), 1);
         assert_eq!(national.display_position("+421905123456", 7), 4);
+    }
+
+    #[test]
+    fn international_dialing_prefix_is_replaced_in_the_real_value() {
+        let field = PhoneNumberField::with_default_country(PhoneNumberCountry::SK);
+        assert_eq!(
+            field.normalize_value("00420 601 123 456", 17),
+            Some(("+420601123456".to_string(), 13))
+        );
+        assert_eq!(field.normalize_value("00420", 5), None);
+        assert_eq!(field.normalize_value("+420 601 123 456", 16), None);
+        assert_eq!(field.normalize_value("0905 123 456", 4), None);
     }
 }

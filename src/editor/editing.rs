@@ -135,6 +135,11 @@ impl<D: DataProvider> EditorCore<D> {
             temp.insert(byte_pos, ch);
             temp
         };
+        let (new_raw_text, new_raw_cursor_pos) = self.normalize_semantic_value(
+            field_index,
+            new_raw_text,
+            raw_cursor_pos + 1,
+        );
 
         #[cfg(all(feature = "validation", not(feature = "validation-diagnostics")))]
         {
@@ -174,7 +179,7 @@ impl<D: DataProvider> EditorCore<D> {
         {
             if let Some(cfg) = self.ui_state.validation.get_field_config(field_index) {
                 if let Some(mask) = &cfg.display_mask {
-                    let new_raw_pos = raw_cursor_pos + 1;
+                    let new_raw_pos = new_raw_cursor_pos;
                     let display_pos = mask.raw_pos_to_display_pos(new_raw_pos);
                     let next_input_display = mask.next_input_position(display_pos);
                     let next_raw_pos = mask.display_pos_to_raw_pos(next_input_display);
@@ -186,7 +191,7 @@ impl<D: DataProvider> EditorCore<D> {
             }
         }
 
-        self.set_cursor_raw(raw_cursor_pos + 1);
+        self.set_cursor_raw(new_raw_cursor_pos);
 
         #[cfg(feature = "suggestions")]
         self.check_suggestion_trigger();
@@ -223,6 +228,8 @@ impl<D: DataProvider> EditorCore<D> {
         let start = Self::char_to_byte_index(&current_text, self.ui_state.cursor_pos - 1);
         let end = Self::char_to_byte_index(&current_text, self.ui_state.cursor_pos);
         current_text.replace_range(start..end, "");
+        let (current_text, new_cursor) =
+            self.normalize_semantic_value(field_index, current_text, new_cursor);
 
         self.record_checkpoint(crate::editor::features::history::EditKind::Delete);
 
@@ -274,21 +281,26 @@ impl<D: DataProvider> EditorCore<D> {
             let start = Self::char_to_byte_index(&current_text, self.ui_state.cursor_pos);
             let end = Self::char_to_byte_index(&current_text, self.ui_state.cursor_pos + 1);
             current_text.replace_range(start..end, "");
+            let (current_text, normalized_cursor) = self.normalize_semantic_value(
+                field_index,
+                current_text,
+                self.ui_state.cursor_pos,
+            );
 
             self.record_checkpoint(crate::editor::features::history::EditKind::Delete);
 
             self.replace_field_value(field_index, current_text.clone());
 
             #[cfg(feature = "validation")]
-            let mut target_cursor = self.ui_state.cursor_pos;
+            let mut target_cursor = normalized_cursor;
             #[cfg(not(feature = "validation"))]
-            let target_cursor = self.ui_state.cursor_pos;
+            let target_cursor = normalized_cursor;
 
             #[cfg(feature = "validation")]
             {
                 if let Some(cfg) = self.ui_state.validation.get_field_config(field_index) {
                     if let Some(mask) = &cfg.display_mask {
-                        let display_pos = mask.raw_pos_to_display_pos(self.ui_state.cursor_pos);
+                        let display_pos = mask.raw_pos_to_display_pos(normalized_cursor);
                         let next_input = mask.next_input_position(display_pos);
                         target_cursor = mask
                             .display_pos_to_raw_pos(next_input)
@@ -336,6 +348,7 @@ impl<D: DataProvider> EditorCore<D> {
     /// Set current field value (validates under feature flag)
     pub fn set_current_field_value(&mut self, value: String) {
         let field_index = self.ui_state.current_field;
+        let (value, _) = self.normalize_semantic_value(field_index, value, 0);
 
         self.record_checkpoint(crate::editor::features::history::EditKind::Other);
 
@@ -354,6 +367,7 @@ impl<D: DataProvider> EditorCore<D> {
     /// Set specific field value by index (validates under feature flag)
     pub fn set_field_value(&mut self, field_index: usize, value: String) {
         if field_index < self.data_provider.field_count() {
+            let (value, _) = self.normalize_semantic_value(field_index, value, 0);
             self.record_checkpoint(crate::editor::features::history::EditKind::Other);
 
             self.replace_field_value(field_index, value.clone());

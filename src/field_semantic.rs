@@ -33,6 +33,16 @@ impl FieldSemanticDiagnostic {
 /// Implementations never receive editing events and cannot reject mutations or
 /// navigation. The data provider remains the source of truth for every value.
 pub trait FieldSemantic {
+    /// Canonicalize the provider value after an edit.
+    ///
+    /// The returned position is the raw cursor position in the canonical
+    /// value. Most semantics should leave values untouched; this hook is for
+    /// unambiguous rewrites such as an international phone prefix from `00`
+    /// to `+`.
+    fn normalize_value(&self, _raw: &str, _raw_position: usize) -> Option<(String, usize)> {
+        None
+    }
+
     /// Render the raw provider value.
     fn display_value(&self, raw: &str) -> String {
         raw.to_string()

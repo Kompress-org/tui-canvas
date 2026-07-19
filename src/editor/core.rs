@@ -51,6 +51,8 @@ pub struct EditorCore<D: DataProvider> {
 
 impl<D: DataProvider> EditorCore<D> {
     pub(crate) fn replace_field_value(&mut self, field_index: usize, value: String) {
+        let end = value.chars().count();
+        let (value, _) = self.normalize_semantic_value(field_index, value, end);
         self.data_provider.set_field_value(field_index, value);
         #[cfg(feature = "validation-diagnostics")]
         self.ui_state.diagnostics.field_changed(field_index);

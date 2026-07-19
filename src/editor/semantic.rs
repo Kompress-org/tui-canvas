@@ -22,6 +22,17 @@ impl<D: DataProvider> EditorCore<D> {
         self.field_semantic(field_index)?.preferred_width()
     }
 
+    pub(crate) fn normalize_semantic_value(
+        &self,
+        field_index: usize,
+        value: String,
+        raw_position: usize,
+    ) -> (String, usize) {
+        self.field_semantic(field_index)
+            .and_then(|semantic| semantic.normalize_value(&value, raw_position))
+            .unwrap_or((value, raw_position))
+    }
+
     #[cfg(feature = "validation-diagnostics")]
     pub(crate) fn semantic_validation_diagnostics(
         &self,
