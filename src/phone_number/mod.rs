@@ -1,8 +1,8 @@
 //! Phone-number presentation and diagnostics backed by `phonenumber`.
 //!
-//! Phone fields use the normal Canvas text editor. The provider value remains
-//! exactly as typed; valid values are projected into the configured display
-//! mode and parsing only contributes validation diagnostics.
+//! Phone fields use the normal Canvas text editor. Valid values are projected
+//! into the configured display mode. An IDD-prefixed value is canonicalized to
+//! E.164 only when `phonenumber` recognizes and validates it.
 
 use phonenumber::{Mode, PhoneNumber, Type, country};
 use thiserror::Error;
@@ -35,6 +35,126 @@ impl From<PhoneNumberDisplayMode> for Mode {
 pub struct PhoneNumberField {
     default_country: Option<country::Id>,
     display_mode: PhoneNumberDisplayMode,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PhoneNumberFieldMember {
+    Number,
+    Extension,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct PhoneNumberFieldGroup {
+    number: PhoneNumberField,
+    extension: PhoneNumberExtensionField,
+}
+
+impl PhoneNumberFieldGroup {
+    /// Group a phone-number semantic with its separate extension semantic.
+    pub const fn new(number: PhoneNumberField) -> Self {
+        Self {
+            number,
+            extension: PhoneNumberExtensionField,
+        }
+    }
+
+    pub const fn number(&self) -> &PhoneNumberField {
+        &self.number
+    }
+
+    pub const fn extension(&self) -> &PhoneNumberExtensionField {
+        &self.extension
+    }
+
+    /// Show an empty extension only while focus is inside the phone group.
+    /// A populated extension always remains reachable.
+    pub fn extension_is_visible(
+        &self,
+        number: &str,
+        extension: &str,
+        group_has_focus: bool,
+    ) -> bool {
+        !extension.trim().is_empty() || (group_has_focus && !number.trim().is_empty())
+    }
+
+    pub fn visible_field_count(
+        &self,
+        number: &str,
+        extension: &str,
+        group_has_focus: bool,
+    ) -> usize {
+        1 + usize::from(self.extension_is_visible(number, extension, group_has_focus))
+    }
+
+    pub fn visible_member(
+        &self,
+        visible_index: usize,
+        number: &str,
+        extension: &str,
+        group_has_focus: bool,
+    ) -> Option<PhoneNumberFieldMember> {
+        match visible_index {
+            0 => Some(PhoneNumberFieldMember::Number),
+            1 if self.extension_is_visible(number, extension, group_has_focus) => {
+                Some(PhoneNumberFieldMember::Extension)
+            }
+            _ => None,
+        }
+    }
+
+    pub fn validate_extension(
+        &self,
+        number: &str,
+        extension: &str,
+    ) -> Result<(), PhoneNumberExtensionError> {
+        if !extension.trim().is_empty() && number.trim().is_empty() {
+            return Err(PhoneNumberExtensionError::MissingPhoneNumber);
+        }
+        self.extension.validate(extension)
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct PhoneNumberExtensionField;
+
+impl PhoneNumberExtensionField {
+    pub const MAX_DIGITS: usize = 20;
+
+    pub fn validate(self, value: &str) -> Result<(), PhoneNumberExtensionError> {
+        let extension = value.trim();
+        if extension.chars().count() > Self::MAX_DIGITS {
+            return Err(PhoneNumberExtensionError::TooLong {
+                maximum: Self::MAX_DIGITS,
+            });
+        }
+        if !extension.chars().all(|character| character.is_ascii_digit()) {
+            return Err(PhoneNumberExtensionError::DigitsOnly);
+        }
+        Ok(())
+    }
+}
+
+impl FieldSemantic for PhoneNumberExtensionField {
+    fn preferred_width(&self) -> Option<u16> {
+        Some(10)
+    }
+
+    fn diagnostics(&self, raw: &str) -> Vec<FieldSemanticDiagnostic> {
+        self.validate(raw)
+            .err()
+            .map(|error| vec![FieldSemanticDiagnostic::error(error.to_string())])
+            .unwrap_or_default()
+    }
+}
+
+#[derive(Debug, Error, Clone, PartialEq, Eq)]
+pub enum PhoneNumberExtensionError {
+    #[error("phone extension requires a phone number")]
+    MissingPhoneNumber,
+    #[error("phone extension must contain digits only")]
+    DigitsOnly,
+    #[error("phone extension cannot exceed {maximum} digits")]
+    TooLong { maximum: usize },
 }
 
 impl PhoneNumberField {
@@ -263,7 +383,8 @@ pub enum PhoneNumberInputError {
 #[cfg(test)]
 mod tests {
     use super::{
-        PhoneNumberCountry, PhoneNumberDisplayMode, PhoneNumberField, PhoneNumberInputError,
+        PhoneNumberCountry, PhoneNumberDisplayMode, PhoneNumberExtensionError, PhoneNumberField,
+        PhoneNumberFieldGroup, PhoneNumberFieldMember, PhoneNumberInputError,
     };
     use crate::FieldSemantic;
 
@@ -333,5 +454,36 @@ mod tests {
         assert_eq!(field.normalize_value("00420", 5), None);
         assert_eq!(field.normalize_value("+420 601 123 456", 16), None);
         assert_eq!(field.normalize_value("0905 123 456", 4), None);
+    }
+
+    #[test]
+    fn extension_appears_only_when_the_group_contains_input() {
+        let group = PhoneNumberFieldGroup::new(PhoneNumberField::with_default_country(
+            PhoneNumberCountry::SK,
+        ));
+
+        assert_eq!(group.visible_field_count("", "", true), 1);
+        assert_eq!(group.visible_member(1, "", "", true), None);
+        assert_eq!(group.visible_field_count("0905", "", true), 2);
+        assert_eq!(
+            group.visible_member(1, "0905", "", true),
+            Some(PhoneNumberFieldMember::Extension)
+        );
+        assert_eq!(group.visible_field_count("0905", "", false), 1);
+        assert_eq!(group.visible_field_count("", "204", false), 2);
+    }
+
+    #[test]
+    fn extension_is_validated_without_losing_leading_zeros() {
+        let group = PhoneNumberFieldGroup::new(PhoneNumberField::international());
+        assert!(group.validate_extension("+421911111111", "00204").is_ok());
+        assert_eq!(
+            group.validate_extension("", "204"),
+            Err(PhoneNumberExtensionError::MissingPhoneNumber)
+        );
+        assert_eq!(
+            group.validate_extension("+421911111111", "20A"),
+            Err(PhoneNumberExtensionError::DigitsOnly)
+        );
     }
 }

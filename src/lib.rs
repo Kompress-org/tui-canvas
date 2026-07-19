@@ -79,7 +79,9 @@ pub use field_semantic::{
 pub use jiff::{JiffFieldType, JiffInputError};
 #[cfg(feature = "phonenumber")]
 pub use phone_number::{
-    PhoneNumberCountry, PhoneNumberDisplayMode, PhoneNumberField, PhoneNumberInputError,
+    PhoneNumberCountry, PhoneNumberDisplayMode, PhoneNumberExtensionError,
+    PhoneNumberExtensionField, PhoneNumberField, PhoneNumberFieldGroup, PhoneNumberFieldMember,
+    PhoneNumberInputError,
 };
 #[cfg(feature = "suggestions")]
 pub use data_provider::{SuggestionItem, SuggestionQuery, SuggestionTrigger};
