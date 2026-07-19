@@ -107,6 +107,14 @@ impl<D: DataProvider> EditorCore<D> {
 
     /// Map a raw position in any field to its rendered position.
     pub fn display_position_for_field(&self, field_index: usize, raw_pos: usize) -> usize {
+        #[cfg(feature = "jiff")]
+        if let Some(field_type) = self.jiff_field_type(field_index) {
+            return field_type.display_position(
+                self.data_provider.field_value(field_index),
+                raw_pos,
+            );
+        }
+
         #[cfg(feature = "validation")]
         {
             let raw = if field_index < self.data_provider.field_count() {

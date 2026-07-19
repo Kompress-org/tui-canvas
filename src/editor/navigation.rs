@@ -60,9 +60,6 @@ impl<D: DataProvider> EditorCore<D> {
             return Ok(());
         }
 
-        #[cfg(feature = "jiff")]
-        self.finish_jiff_edit(prev_field)?;
-
         // Actually switching fields ends any in-progress undo-coalescing run, so
         // each field's insert run stays its own undo step. A no-op transition must
         // not break the run: paradigm insert-entry goes through here on every

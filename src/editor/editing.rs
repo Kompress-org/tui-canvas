@@ -31,11 +31,6 @@ impl<D: DataProvider> EditorCore<D> {
             return Ok(());
         }
 
-        #[cfg(feature = "jiff")]
-        if self.try_jiff_insert(ch)? {
-            return Ok(());
-        }
-
         #[cfg(feature = "validation")]
         let field_index = self.ui_state.current_field;
         #[cfg(feature = "validation")]
@@ -200,10 +195,6 @@ impl<D: DataProvider> EditorCore<D> {
         if self.ui_state.current_mode != crate::canvas::modes::AppMode::Ins {
             return Ok(());
         }
-        #[cfg(feature = "jiff")]
-        if self.try_jiff_delete_backward()? {
-            return Ok(());
-        }
         if self.ui_state.cursor_pos == 0 {
             return Ok(());
         }
@@ -257,11 +248,6 @@ impl<D: DataProvider> EditorCore<D> {
     /// Delete forward (Delete key)
     pub fn delete_forward(&mut self) -> anyhow::Result<()> {
         if self.ui_state.current_mode != crate::canvas::modes::AppMode::Ins {
-            return Ok(());
-        }
-
-        #[cfg(feature = "jiff")]
-        if self.try_jiff_delete_forward()? {
             return Ok(());
         }
 
@@ -335,9 +321,6 @@ impl<D: DataProvider> EditorCore<D> {
     pub fn set_current_field_value(&mut self, value: String) {
         let field_index = self.ui_state.current_field;
 
-        #[cfg(feature = "jiff")]
-        self.jiff_sessions.remove(&field_index);
-
         self.record_checkpoint(crate::editor::features::history::EditKind::Other);
 
         self.replace_field_value(field_index, value.clone());
@@ -355,9 +338,6 @@ impl<D: DataProvider> EditorCore<D> {
     /// Set specific field value by index (validates under feature flag)
     pub fn set_field_value(&mut self, field_index: usize, value: String) {
         if field_index < self.data_provider.field_count() {
-            #[cfg(feature = "jiff")]
-            self.jiff_sessions.remove(&field_index);
-
             self.record_checkpoint(crate::editor::features::history::EditKind::Other);
 
             self.replace_field_value(field_index, value.clone());

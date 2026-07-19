@@ -36,13 +36,23 @@ impl<D: DataProvider> EditorCore<D> {
     /// Returns validation warnings and errors for `field_index`.
     ///
     /// This includes configured validation rules, formatter warnings, and
-    /// externally supplied validation state. It returns an empty list when
-    /// validation is disabled or the field does not exist.
+    /// externally supplied validation state. Jiff diagnostics remain available
+    /// without configured validation rules.
     pub fn validation_diagnostics(&self, field_index: usize) -> Vec<ValidationDiagnostic> {
-        if !self.ui_state.validation.is_enabled()
-            || field_index >= self.data_provider.field_count()
-            || !self.ui_state.validation.is_field_blurred(field_index)
-        {
+        if field_index >= self.data_provider.field_count() {
+            return Vec::new();
+        }
+
+        #[cfg(feature = "jiff")]
+        let has_jiff_diagnostics = self.jiff_field_type(field_index).is_some();
+        #[cfg(not(feature = "jiff"))]
+        let has_jiff_diagnostics = false;
+        if !self.ui_state.validation.is_enabled() && !has_jiff_diagnostics {
+            return Vec::new();
+        }
+
+        let is_blurred = self.ui_state.validation.is_field_blurred(field_index);
+        if !is_blurred {
             return Vec::new();
         }
 
@@ -96,6 +106,14 @@ impl<D: DataProvider> EditorCore<D> {
             ExternalValidationState::NotValidated
             | ExternalValidationState::Validating
             | ExternalValidationState::Valid(_) => {}
+        }
+
+        #[cfg(feature = "jiff")]
+        if let Some(message) = self.jiff_validation_error(field_index) {
+            diagnostics.push(ValidationDiagnostic {
+                severity: ValidationSeverity::Error,
+                message,
+            });
         }
 
         diagnostics

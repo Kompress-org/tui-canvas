@@ -216,6 +216,13 @@ impl<D: DataProvider> EditorCore<D> {
             ""
         };
 
+        #[cfg(all(feature = "jiff", feature = "validation"))]
+        if let Some(field_type) = self.jiff_field_type(field_index) {
+            if field_type.display_value(raw) != raw {
+                return NavigationProjection::from_mask(raw, &field_type.display_mask());
+            }
+        }
+
         #[cfg(feature = "validation")]
         if let Some(mask) = self
             .ui_state

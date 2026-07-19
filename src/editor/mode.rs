@@ -68,8 +68,12 @@ impl<D: DataProvider> EditorCore<D> {
 
     /// Exit insert mode to normal mode
     pub fn exit_edit_mode(&mut self) -> anyhow::Result<()> {
-        #[cfg(feature = "jiff")]
-        self.cancel_jiff_edit(self.ui_state.current_field);
+        #[cfg(all(feature = "jiff", feature = "validation"))]
+        if self.jiff_field_type(self.ui_state.current_field).is_some() {
+            self.ui_state
+                .validation
+                .mark_field_blurred(self.ui_state.current_field);
+        }
         #[cfg(all(feature = "validation", not(feature = "validation-diagnostics")))]
         {
             let current_text = self.current_text();
@@ -181,12 +185,6 @@ impl<D: DataProvider> EditorCore<D> {
         // Check if suggestions should be shown based on trigger
         #[cfg(feature = "suggestions")]
         self.check_suggestion_trigger();
-
-        #[cfg(feature = "jiff")]
-        {
-            let field_index = self.ui_state.current_field;
-            let _ = self.begin_jiff_edit(field_index);
-        }
     }
 
     // Selection/visual mode

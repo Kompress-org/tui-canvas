@@ -143,7 +143,10 @@ fn render_canvas_with_highlight_and_options<T: CanvasTheme, D: DataProvider>(
 
     for i in 0..field_count {
         fields.push(data_provider.field_name(i));
-        field_max_input_widths.push(data_provider.max_input_width(i));
+        let max_input_width = data_provider.max_input_width(i);
+        #[cfg(feature = "jiff")]
+        let max_input_width = max_input_width.or_else(|| editor.jiff_input_width(i));
+        field_max_input_widths.push(max_input_width);
         #[cfg(feature = "validation")]
         {
             inputs.push(editor.display_text_for_field(i));
