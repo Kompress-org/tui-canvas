@@ -286,6 +286,41 @@ impl<P: TextInputDataProvider> TextInputState<P> {
         (inner.x.saturating_add(x_off_visible), inner.y)
     }
 
+    #[cfg(feature = "field-wrap")]
+    pub fn wrapped_cursor(&self, area: Rect, block: Option<&Block<'_>>) -> (u16, u16) {
+        let inner = if let Some(b) = block {
+            b.inner(area)
+        } else {
+            area
+        };
+        let text = self.current_display_text_for_render();
+        let (row, column) = crate::gui_utils::wrapped_cursor_position(
+            &text,
+            self.display_cursor_position(),
+            inner.width,
+        );
+        (
+            inner.x.saturating_add(column),
+            inner.y.saturating_add(row),
+        )
+    }
+
+    #[cfg(feature = "field-wrap")]
+    pub fn wrapped_row_count(&self, width: u16) -> u16 {
+        let text = self.current_display_text_for_render();
+        let mut content = text.clone();
+        if let Some(suggestion) = self.suggestion_suffix() {
+            content.push_str(suggestion);
+        }
+        let content_rows = crate::gui_utils::wrapped_row_count(&content, width);
+        let (cursor_row, _) = crate::gui_utils::wrapped_cursor_position(
+            &text,
+            self.display_cursor_position(),
+            width,
+        );
+        content_rows.max(cursor_row.saturating_add(1))
+    }
+
     #[cfg(feature = "gui")]
     pub(crate) fn ensure_visible(&mut self, area: Rect, block: Option<&Block<'_>>) {
         let inner = if let Some(b) = block {

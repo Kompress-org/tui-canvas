@@ -6,7 +6,6 @@ use ratatui::{
     text::{Line, Span},
     widgets::{Block, BorderType, Borders, Paragraph, StatefulWidget, Widget},
 };
-
 #[cfg(feature = "gui")]
 use crate::canvas::state::SelectionState;
 #[cfg(feature = "gui")]
@@ -34,6 +33,8 @@ pub struct TextInput<'a, P: TextInputDataProvider = TextInputProvider> {
     pub(crate) cursor_insert_style: Style,
     pub(crate) cursor_select_style: Style,
     pub(crate) border_type: BorderType,
+    #[cfg(feature = "field-wrap")]
+    pub(crate) wrap: bool,
     pub(crate) _provider: std::marker::PhantomData<P>,
 }
 
@@ -53,6 +54,8 @@ impl<'a, P: TextInputDataProvider> Default for TextInput<'a, P> {
             cursor_insert_style: Style::default().fg(Color::Black).bg(Color::Green),
             cursor_select_style: Style::default().fg(Color::Black).bg(Color::Blue),
             border_type: BorderType::Rounded,
+            #[cfg(feature = "field-wrap")]
+            wrap: false,
             _provider: std::marker::PhantomData,
         }
     }
@@ -94,6 +97,12 @@ impl<'a, P: TextInputDataProvider> TextInput<'a, P> {
         }
         self
     }
+
+    #[cfg(feature = "field-wrap")]
+    pub fn wrap(mut self, wrap: bool) -> Self {
+        self.wrap = wrap;
+        self
+    }
 }
 
 #[cfg(feature = "gui")]
@@ -110,7 +119,16 @@ impl<'a, P: TextInputDataProvider> StatefulWidget for TextInput<'a, P> {
     type State = TextInputState<P>;
 
     fn render(self, area: Rect, buf: &mut Buffer, state: &mut Self::State) {
-        state.ensure_visible(area, self.block.as_ref());
+        #[cfg(feature = "field-wrap")]
+        let wrap = self.wrap;
+        #[cfg(not(feature = "field-wrap"))]
+        let wrap = false;
+
+        if wrap {
+            state.h_scroll = 0;
+        } else {
+            state.ensure_visible(area, self.block.as_ref());
+        }
 
         let inner = if let Some(b) = &self.block {
             b.clone().render(area, buf);
@@ -133,7 +151,7 @@ impl<'a, P: TextInputDataProvider> StatefulWidget for TextInput<'a, P> {
         {
             // Plain text rendering (with optional suggestion) when there is no
             // active characterwise selection.
-            let fits = display_width(&text) <= inner.width;
+            let fits = wrap || display_width(&text) <= inner.width;
             let start_cols = if fits {
                 state.h_scroll
             } else {
@@ -143,7 +161,13 @@ impl<'a, P: TextInputDataProvider> StatefulWidget for TextInput<'a, P> {
                 target_h.max(state.h_scroll)
             };
 
-            if suggestion.is_some() {
+            if wrap {
+                let mut spans = vec![Span::styled(text.clone(), self.style)];
+                if let Some(suggestion) = suggestion {
+                    spans.push(Span::styled(suggestion.to_string(), self.suggestion_style));
+                }
+                Line::from(spans)
+            } else if suggestion.is_some() {
                 clip_inline_completion_with_indicator_padded(
                     &text,
                     suggestion,
@@ -175,7 +199,7 @@ impl<'a, P: TextInputDataProvider> StatefulWidget for TextInput<'a, P> {
             let start = anchor_char.min(cursor_pos).min(text_len);
             let end = anchor_char.max(cursor_pos).min(text_len);
 
-            let fits = display_width(&text) <= inner.width;
+            let fits = wrap || display_width(&text) <= inner.width;
             let start_cols = if fits {
                 state.h_scroll
             } else {
@@ -223,13 +247,33 @@ impl<'a, P: TextInputDataProvider> StatefulWidget for TextInput<'a, P> {
             }
         };
 
-        let p = Paragraph::new(vec![line])
+        #[cfg(feature = "field-wrap")]
+        let lines = if wrap {
+            crate::gui_utils::wrap_line_by_display_cols(line, inner.width, self.style)
+        } else {
+            vec![line]
+        };
+        #[cfg(not(feature = "field-wrap"))]
+        let lines = vec![line];
+
+        let p = Paragraph::new(lines)
             .alignment(Alignment::Left)
             .style(self.style);
 
         p.render(inner, buf);
 
-        let (cursor_x, cursor_y) = state.cursor(area, self.block.as_ref());
+        let (cursor_x, cursor_y) = if wrap {
+            #[cfg(feature = "field-wrap")]
+            {
+                state.wrapped_cursor(area, self.block.as_ref())
+            }
+            #[cfg(not(feature = "field-wrap"))]
+            {
+                unreachable!()
+            }
+        } else {
+            state.cursor(area, self.block.as_ref())
+        };
         if cursor_x >= inner.x
             && cursor_x < inner.right()
             && cursor_y >= inner.y
@@ -284,5 +328,42 @@ mod tests {
         assert_eq!(buf.cell((1, 0)).unwrap().bg, Color::Red);
         assert_eq!(buf.cell((2, 0)).unwrap().bg, Color::Red);
         assert_ne!(buf.cell((3, 0)).unwrap().bg, Color::Red);
+    }
+
+    #[cfg(feature = "field-wrap")]
+    #[test]
+    fn wrapped_input_uses_following_rows_and_places_cursor_at_the_end() {
+        let mut input = TextInputState::<TextInputProvider>::from_text("xxxxxxxxxx");
+        input.set_cursor_position(10);
+
+        let mut widget = TextInput::default()
+            .wrap(true)
+            .cursor_styles(Style::default(), Style::default(), Style::default());
+        widget.block = None;
+
+        let area = Rect::new(0, 0, 7, 2);
+        let mut buf = Buffer::empty(area);
+        widget.render(area, &mut buf, &mut input);
+
+        let first_row = (0..7)
+            .map(|x| buf.cell((x, 0)).unwrap().symbol())
+            .collect::<String>();
+        let second_row = (0..7)
+            .map(|x| buf.cell((x, 1)).unwrap().symbol())
+            .collect::<String>();
+        assert_eq!(first_row, "xxxxxxx");
+        assert_eq!(second_row, "↪ xxx  ");
+        assert_eq!(input.wrapped_cursor(area, None), (5, 1));
+        assert_eq!(input.wrapped_row_count(area.width), 2);
+    }
+
+    #[cfg(feature = "field-wrap")]
+    #[test]
+    fn wrapped_input_reserves_a_new_row_for_cursor_at_exact_width() {
+        let mut input = TextInputState::<TextInputProvider>::from_text("abcd");
+        input.set_cursor_position(4);
+
+        assert_eq!(input.wrapped_cursor(Rect::new(0, 0, 4, 2), None), (2, 1));
+        assert_eq!(input.wrapped_row_count(4), 2);
     }
 }
