@@ -41,16 +41,12 @@ pub(super) fn render_canvas_fields_with_options<T: CanvasTheme, F1, F2>(
     active_completion: Option<String>,
     opts: CanvasDisplayOptions,
     draw_cursor: bool,
-    #[cfg(feature = "field-wrap")] active_at_character_limit: bool,
     #[cfg(feature = "field-wrap")] wrap_width_sink: &std::cell::RefCell<Vec<Option<u16>>>,
 ) -> Option<Rect>
 where
     F1: Fn(usize) -> String,
     F2: Fn(usize) -> bool,
 {
-    #[cfg(not(feature = "field-wrap"))]
-    let active_at_character_limit = false;
-
     // Fill the canvas area with the theme's background so the surface
     // never inherits whatever the parent frame had underneath.
     let bg_block = Block::default().style(theme.background());
@@ -95,16 +91,11 @@ where
                 available_input_width
             };
             let width = wraps.then(|| {
-                let width = opts.input_width_for_row(
+                opts.input_width_for_row(
                     logical_index,
                     row_available_input_width,
                     field_max_input_widths.get(i).copied().flatten(),
-                );
-                if i == *current_field_idx && active_at_character_limit {
-                    width.saturating_add(1).min(row_available_input_width)
-                } else {
-                    width
-                }
+                )
             });
             widths[logical_index] = width;
         }
@@ -128,11 +119,7 @@ where
                 .copied()
                 .flatten(),
         );
-        Some(if active_at_character_limit {
-            width.saturating_add(1).min(row_available_input_width)
-        } else {
-            width
-        })
+        Some(width)
     } else {
         None
     };
@@ -199,17 +186,10 @@ where
             row_available_input_width,
             field_max_input_widths.get(i).copied().flatten(),
         );
-        let input_width = if is_active && active_at_character_limit {
-            configured_input_width
-                .saturating_add(1)
-                .min(row_available_input_width)
-        } else {
-            configured_input_width
-        };
         let input_row = Rect {
             x: area.x + label_width,
             y: row_y,
-            width: input_width,
+            width: configured_input_width,
             height: row_height.min(area.bottom() - row_y),
         };
         let inner_width = input_row.width;

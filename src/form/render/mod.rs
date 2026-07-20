@@ -197,28 +197,6 @@ fn render_canvas_with_highlight_and_options<T: CanvasTheme, D: DataProvider>(
     #[cfg(not(feature = "validation-diagnostics"))]
     let field_diagnostics: Vec<Vec<RenderDiagnostic>> = vec![Vec::new(); visible_field_count];
 
-    #[cfg(all(feature = "field-wrap", feature = "validation"))]
-    let active_at_character_limit = editor.cursor_position()
-        == data_provider
-            .field_value(current_logical_field_idx)
-            .chars()
-            .count()
-        && ui_state
-            .validation_state()
-            .get_field_config(current_logical_field_idx)
-            .and_then(|cfg| cfg.character_limits.as_ref())
-            .and_then(|limits| {
-                limits.max_length().map(|max| {
-                    crate::validation::limits::count_text(
-                        data_provider.field_value(current_logical_field_idx),
-                        limits.count_mode(),
-                    ) >= max
-                })
-            })
-            .unwrap_or(false);
-    #[cfg(all(feature = "field-wrap", not(feature = "validation")))]
-    let active_at_character_limit = false;
-
     render_canvas_fields_with_options(
         f,
         area,
@@ -249,8 +227,6 @@ fn render_canvas_with_highlight_and_options<T: CanvasTheme, D: DataProvider>(
         active_completion,
         opts,
         draw_cursor,
-        #[cfg(feature = "field-wrap")]
-        active_at_character_limit,
         #[cfg(feature = "field-wrap")]
         &ui_state.field_wrap_widths,
     )

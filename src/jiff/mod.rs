@@ -207,7 +207,7 @@ impl FieldSemantic for JiffFieldType {
     }
 
     fn preferred_width(&self) -> Option<u16> {
-        Some(self.display_width().saturating_add(3))
+        Some(self.display_width())
     }
 
     fn input_capacity(&self, value: &str) -> Option<FieldSemanticInputCapacity> {
@@ -354,12 +354,14 @@ mod tests {
     #[test]
     fn fixed_temporal_types_enforce_compact_and_formatted_capacities() {
         let date = JiffFieldType::Date;
+        assert_eq!(date.preferred_width(), Some(10));
         assert!(!date.input_capacity("20260228").unwrap().is_exceeded());
         assert!(date.input_capacity("202602281").unwrap().is_exceeded());
         assert!(!date.input_capacity("2026-02-28").unwrap().is_exceeded());
         assert!(date.input_capacity("2026-02-281").unwrap().is_exceeded());
 
         let time = JiffFieldType::Time { precision: 3 };
+        assert_eq!(time.preferred_width(), Some(12));
         assert!(!time.input_capacity("123456789").unwrap().is_exceeded());
         assert!(time.input_capacity("1234567890").unwrap().is_exceeded());
         assert!(!time.input_capacity("12:34:56.123").unwrap().is_exceeded());

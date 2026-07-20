@@ -117,7 +117,7 @@ impl PhoneNumberExtensionField {
 
 impl FieldSemantic for PhoneNumberExtensionField {
     fn preferred_width(&self) -> Option<u16> {
-        Some(10)
+        Some(Self::MAX_DIGITS as u16)
     }
 
     fn input_capacity(&self, value: &str) -> Option<FieldSemanticInputCapacity> {
@@ -575,6 +575,7 @@ mod tests {
 
         assert!(!field.input_capacity(&full).unwrap().is_exceeded());
         assert!(field.input_capacity(&format!("{full}1")).unwrap().is_exceeded());
+        assert_eq!(field.preferred_width(), Some(20));
     }
 
     #[test]

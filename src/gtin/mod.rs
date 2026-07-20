@@ -119,7 +119,7 @@ impl GtinField {
 
 impl FieldSemantic for GtinField {
     fn preferred_width(&self) -> Option<u16> {
-        Some(self.format.digits() as u16 + 2)
+        Some(self.format.digits() as u16)
     }
 
     fn input_capacity(&self, value: &str) -> Option<FieldSemanticInputCapacity> {
@@ -230,5 +230,6 @@ mod tests {
 
         assert!(!field.input_capacity("14567810").unwrap().is_exceeded());
         assert!(field.input_capacity("145678101").unwrap().is_exceeded());
+        assert_eq!(field.preferred_width(), Some(8));
     }
 }

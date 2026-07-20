@@ -571,7 +571,7 @@ fn draw_wrapped(
 
 #[cfg(all(feature = "field-wrap", feature = "validation-diagnostics"))]
 #[test]
-fn append_after_full_row_places_cursor_after_last_character() {
+fn full_row_keeps_configured_width_and_cursor_on_last_cell() {
     use crate::canvas::actions::CanvasAction;
 
     let inner_width: u16 = 7;
@@ -591,7 +591,8 @@ fn append_after_full_row_places_cursor_after_last_character() {
 
     assert_eq!(editor.cursor_position(), 7);
     let buffer = draw_wrapped(&editor, inner_width);
-    assert_eq!(buffer[(field_x + 7, 0)].bg, Color::Green);
+    assert_eq!(buffer[(field_x + 6, 0)].bg, Color::Green);
+    assert_ne!(buffer[(field_x + 7, 0)].bg, Color::Green);
     assert_eq!(buffer[(0, 1)].symbol(), "s");
 }
 

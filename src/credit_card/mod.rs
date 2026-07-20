@@ -23,6 +23,7 @@ pub struct CreditCardField {
 
 impl CreditCardField {
     pub const MAX_DIGITS: usize = 19;
+    pub const MAX_GROUPED_LENGTH: usize = Self::MAX_DIGITS + 4;
 
     pub const fn new() -> Self {
         Self {
@@ -85,7 +86,10 @@ impl FieldSemantic for CreditCardField {
     }
 
     fn preferred_width(&self) -> Option<u16> {
-        Some(24)
+        Some(match self.display_mode {
+            CreditCardDisplayMode::Digits => Self::MAX_DIGITS as u16,
+            CreditCardDisplayMode::Grouped => Self::MAX_GROUPED_LENGTH as u16,
+        })
     }
 
     fn input_capacity(&self, value: &str) -> Option<FieldSemanticInputCapacity> {
@@ -213,6 +217,8 @@ mod tests {
         assert_eq!(digits.display_value("4539571147647251"), "4539571147647251");
         assert_eq!(grouped.display_position("4539571147647251", 4), 5);
         assert!(grouped.normalize_value("4539571147647251", 16).is_none());
+        assert_eq!(grouped.preferred_width(), Some(23));
+        assert_eq!(digits.preferred_width(), Some(19));
     }
 
     #[test]

@@ -23,6 +23,8 @@ pub struct IbanField {
 
 impl IbanField {
     pub const MAX_ELECTRONIC_LENGTH: usize = 34;
+    pub const MAX_PAPER_LENGTH: usize =
+        Self::MAX_ELECTRONIC_LENGTH + (Self::MAX_ELECTRONIC_LENGTH - 1) / 4;
     pub const MIN_ELECTRONIC_LENGTH: usize = 15;
 
     pub const fn new() -> Self {
@@ -115,7 +117,10 @@ impl FieldSemantic for IbanField {
     }
 
     fn preferred_width(&self) -> Option<u16> {
-        Some(45)
+        Some(match self.display_mode {
+            IbanDisplayMode::Electronic => Self::MAX_ELECTRONIC_LENGTH as u16,
+            IbanDisplayMode::Paper => Self::MAX_PAPER_LENGTH as u16,
+        })
     }
 
     fn input_capacity(&self, value: &str) -> Option<FieldSemanticInputCapacity> {
@@ -270,6 +275,11 @@ mod tests {
         assert_eq!(
             paper.display_position("SK3112000000198742637541", 4),
             5
+        );
+        assert_eq!(paper.preferred_width(), Some(IbanField::MAX_PAPER_LENGTH as u16));
+        assert_eq!(
+            electronic.preferred_width(),
+            Some(IbanField::MAX_ELECTRONIC_LENGTH as u16)
         );
     }
 
