@@ -50,6 +50,11 @@ impl<D: DataProvider> TextFormState<D> {
         &self.core
     }
 
+    #[cfg(feature = "keybindings")]
+    pub fn set_key_sequence_timeout(&mut self, timeout: crate::keybindings::SequenceTimeout) {
+        self.core.set_key_sequence_timeout(timeout);
+    }
+
     pub fn fixed_field_count(&self) -> usize {
         self.fixed_field_count
     }

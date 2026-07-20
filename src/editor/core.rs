@@ -13,7 +13,7 @@ use crate::editor::behavior::{EditorBehaviorState, KeybindingParadigm};
 use crate::keybindings::BuiltinCanvasKeybindingPreset;
 use derivative::Derivative;
 #[cfg(feature = "keybindings")]
-use crate::keybindings::{CanvasKeyBindings, KeySequenceTracker};
+use crate::keybindings::{CanvasKeyBindings, KeySequenceTracker, SequenceTimeout};
 
 #[derive(Derivative)]
 #[derivative(Debug, Default)]
@@ -157,6 +157,12 @@ impl<D: DataProvider> EditorCore<D> {
     #[cfg(feature = "keybindings")]
     pub fn set_key_sequence_timeout_ms(&mut self, timeout_ms: u64) {
         self.seq_tracker = KeySequenceTracker::new(timeout_ms);
+    }
+
+    /// Set the expiration policy for unfinished multi-key sequences.
+    #[cfg(feature = "keybindings")]
+    pub fn set_key_sequence_timeout(&mut self, timeout: SequenceTimeout) {
+        self.seq_tracker = KeySequenceTracker::new(timeout);
     }
 
     pub fn current_text(&self) -> &str {
