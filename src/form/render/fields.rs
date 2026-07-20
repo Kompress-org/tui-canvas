@@ -21,7 +21,7 @@ use unicode_width::UnicodeWidthChar;
 use super::*;
 
 /// Core canvas field rendering with options
-pub(super) fn render_canvas_fields_with_options<T: CanvasTheme, F1, F2>(
+pub(super) fn render_canvas_fields_with_options<T: CanvasTheme, F1>(
     f: &mut Frame,
     area: Rect,
     fields: &[&str],
@@ -37,7 +37,6 @@ pub(super) fn render_canvas_fields_with_options<T: CanvasTheme, F1, F2>(
     current_cursor_pos: usize,
     current_mode: AppMode,
     get_display_value: F1,
-    has_display_override: F2,
     active_completion: Option<String>,
     opts: CanvasDisplayOptions,
     draw_cursor: bool,
@@ -45,7 +44,6 @@ pub(super) fn render_canvas_fields_with_options<T: CanvasTheme, F1, F2>(
 ) -> Option<Rect>
 where
     F1: Fn(usize) -> String,
-    F2: Fn(usize) -> bool,
 {
     // Fill the canvas area with the theme's background so the surface
     // never inherits whatever the parent frame had underneath.
@@ -132,8 +130,13 @@ where
             content.push_str(completion);
         }
         let content_rows = crate::gui_utils::wrapped_row_count(&content, wrap_width);
-        let (cursor_row, _) =
-            crate::gui_utils::wrapped_cursor_position(&text, current_cursor_pos, wrap_width);
+        let cursor_placement = wrapped_cursor_placement(
+            &text,
+            active_completion.as_deref(),
+            current_cursor_pos,
+            wrap_width,
+        );
+        let cursor_row = cursor_placement.row;
         let rows = content_rows.max(cursor_row + 1);
         let max_rows = (area.height.saturating_sub(active_diagnostic_rows) as usize)
             .saturating_sub(*current_field_idx)
@@ -231,13 +234,19 @@ where
         // horizontal scrolling, then skip the single-row path entirely.
         #[cfg(feature = "field-wrap")]
         if active_wrap_on && is_active {
+            let cursor_placement = wrapped_cursor_placement(
+                &typed_text,
+                active_completion.as_deref(),
+                current_cursor_pos,
+                inner_width,
+            );
             let line = match highlight_state {
                 HighlightState::Off => {
                     if draw_cursor {
                         active_line_with_cursor(
                             &typed_text,
                             active_completion.as_deref(),
-                            current_cursor_pos,
+                            cursor_placement.visual_char,
                             current_mode,
                             theme,
                         )
@@ -271,20 +280,15 @@ where
             f.render_widget(paragraph, input_row);
             active_field_input_rect = Some(input_row);
 
-            let (cursor_row, cursor_col) = crate::gui_utils::wrapped_cursor_position(
-                &typed_text,
-                current_cursor_pos,
-                inner_width,
-            );
-            let cursor_x = input_row.x.saturating_add(cursor_col);
-            let cursor_y = input_row.y.saturating_add(cursor_row);
+            let cursor_x = input_row.x.saturating_add(cursor_placement.column);
+            let cursor_y = input_row.y.saturating_add(cursor_placement.row);
             if draw_cursor {
                 if cursor_x < input_row.right() && cursor_y < input_row.bottom() {
                     if let Some(cell) = f.buffer_mut().cell_mut((cursor_x, cursor_y)) {
                         let has_completion = active_completion
                             .as_deref()
                             .is_some_and(|completion| !completion.is_empty());
-                        if current_cursor_pos >= typed_text.chars().count() && !has_completion {
+                        if cursor_placement.uses_blank_cell && !has_completion {
                             cell.set_symbol(" ");
                         }
                         cell.set_style(cursor_style_for_mode(current_mode, theme));
@@ -298,6 +302,7 @@ where
 
         let mut h_scroll_for_cursor: u16 = 0;
         let mut left_offset_for_cursor: u16 = 0;
+        let mut cursor_placement: Option<CursorPlacement> = None;
 
         let line = match highlight_state {
             HighlightState::Characterwise { .. } | HighlightState::Linewise { .. } => {
@@ -361,7 +366,7 @@ where
                 OverflowMode::Indicator(ind) => {
                     if is_active {
                         if draw_cursor {
-                            let (l, hs, left_cols) = render_active_line_with_indicator(
+                            let (l, hs, left_cols, placement) = render_active_line_with_indicator(
                                 &typed_text,
                                 active_completion.as_deref(),
                                 inner_width,
@@ -372,6 +377,7 @@ where
                             );
                             h_scroll_for_cursor = hs;
                             left_offset_for_cursor = left_cols;
+                            cursor_placement = Some(placement);
                             l
                         } else if display_width(&typed_text) <= inner_width {
                             active_line_without_cursor(
@@ -402,10 +408,19 @@ where
                 OverflowMode::Wrap => {
                     if is_active {
                         if draw_cursor {
-                            active_line_with_cursor(
+                            let placement = single_line_cursor_placement(
                                 &typed_text,
                                 active_completion.as_deref(),
                                 current_cursor_pos,
+                                inner_width,
+                                0,
+                                0,
+                            );
+                            cursor_placement = Some(placement);
+                            active_line_with_cursor(
+                                &typed_text,
+                                active_completion.as_deref(),
+                                placement.visual_char,
                                 current_mode,
                                 theme,
                             )
@@ -423,6 +438,17 @@ where
             },
         };
 
+        if is_active && cursor_placement.is_none() {
+            cursor_placement = Some(single_line_cursor_placement(
+                &typed_text,
+                active_completion.as_deref(),
+                current_cursor_pos,
+                inner_width,
+                h_scroll_for_cursor,
+                left_offset_for_cursor,
+            ));
+        }
+
         // Revert form-field background: remove this paragraph base style.
         let mut p = Paragraph::new(line)
             .style(active_text_style(theme))
@@ -439,14 +465,9 @@ where
         }
 
         if is_active && draw_cursor {
-            let (cursor_x, cursor_y) = cursor_position_scrolled(
-                input_row,
-                &typed_text,
-                current_cursor_pos,
-                has_display_override(i),
-                h_scroll_for_cursor,
-                left_offset_for_cursor,
-            );
+            let placement = cursor_placement.expect("active field cursor placement");
+            let cursor_x = input_row.x.saturating_add(placement.column);
+            let cursor_y = input_row.y.saturating_add(placement.row);
             if cursor_x >= input_row.x
                 && cursor_x < input_row.right()
                 && cursor_y >= input_row.y
@@ -460,21 +481,16 @@ where
                     // blank cell, but when an inline completion follows we keep the
                     // completion's first character so the ghost text starts at the
                     // cursor column (aligned with the suggestions dropdown).
-                    if current_cursor_pos >= typed_text.chars().count() && !has_completion {
+                    if placement.uses_blank_cell && !has_completion {
                         cell.set_symbol(" ");
                     }
                     cell.set_style(cursor_style_for_mode(current_mode, theme));
                 }
             }
         } else if is_active {
-            let (cursor_x, cursor_y) = cursor_position_scrolled(
-                input_row,
-                &typed_text,
-                current_cursor_pos,
-                has_display_override(i),
-                h_scroll_for_cursor,
-                left_offset_for_cursor,
-            );
+            let placement = cursor_placement.expect("active field cursor placement");
+            let cursor_x = input_row.x.saturating_add(placement.column);
+            let cursor_y = input_row.y.saturating_add(placement.row);
             f.set_cursor_position((cursor_x, cursor_y));
         }
     }

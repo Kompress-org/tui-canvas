@@ -492,7 +492,7 @@ fn diag_probe() {
 }
 
 #[test]
-fn insert_mode_typing_holds_cursor_before_right_edge() {
+fn insert_mode_uses_free_cells_before_scrolling_overflow() {
     use crate::canvas::actions::CanvasAction;
 
     let inner_width: u16 = 7;
@@ -500,9 +500,8 @@ fn insert_mode_typing_holds_cursor_before_right_edge() {
     let mut editor = EditorCore::new(Provider::new(&["", "beta"]));
     let _ = editor.execute(CanvasAction::EnterEditModeAfter);
 
-    // Once the cursor would come within the end-of-line scroll margin of the
-    // right edge, it must hold position there instead of reaching the edge
-    // and snapping back when the text starts overflowing.
+    // Fitting text uses every available cell. Once content itself overflows,
+    // the existing scroll margin takes over.
     let held_x = field_x + inner_width - 1 - crate::gui_utils::END_RIGHT_PAD;
 
     for n in 1..=12u16 {
@@ -535,12 +534,54 @@ fn insert_mode_typing_holds_cursor_before_right_edge() {
             })
             .unwrap_or_else(|| panic!("no insert cursor cell found after {n} chars"));
 
-        let expected = (field_x + n).min(held_x);
+        let expected = if n < inner_width {
+            field_x + n
+        } else if n == inner_width {
+            field_x + inner_width - 1
+        } else {
+            held_x
+        };
         assert_eq!(
             cursor_x, expected,
             "cursor at wrong column after typing {n} chars"
         );
     }
+}
+
+#[test]
+fn exact_single_line_width_keeps_last_glyph_under_cursor() {
+    use crate::canvas::actions::CanvasAction;
+
+    let inner_width: u16 = 7;
+    let field_x: u16 = 7;
+    let mut editor = EditorCore::new(Provider::with_max_widths(
+        &["1234567", "beta"],
+        &[Some(inner_width), None],
+    ));
+    editor.move_line_end();
+    let _ = editor.execute(CanvasAction::EnterEditModeAfter);
+
+    let backend = TestBackend::new(20, 4);
+    let mut terminal = Terminal::new(backend).unwrap();
+    terminal
+        .draw(|frame| {
+            render_canvas_with_options(
+                frame,
+                frame.area(),
+                &editor,
+                &DefaultCanvasTheme,
+                CanvasDisplayOptions {
+                    max_label_width: 8,
+                    max_input_width: Some(inner_width),
+                    ..Default::default()
+                },
+            );
+        })
+        .unwrap();
+
+    let final_cell = &terminal.backend().buffer()[(field_x + inner_width - 1, 0)];
+    assert_eq!(final_cell.symbol(), "7");
+    assert_eq!(final_cell.bg, Color::Green);
 }
 
 #[cfg(feature = "field-wrap")]
@@ -743,6 +784,27 @@ fn wrap_active_field_fitting_text_stays_single_row() {
     let buffer = draw_wrapped(&editor, 7);
     assert_eq!(buffer[(10, 0)].bg, Color::Green, "cursor right after text");
     assert_eq!(buffer[(0, 1)].symbol(), "s", "second label undisturbed");
+}
+
+#[cfg(feature = "field-wrap")]
+#[test]
+fn wrap_active_field_exact_width_keeps_cursor_on_last_glyph() {
+    use crate::canvas::actions::CanvasAction;
+
+    let inner_width: u16 = 7;
+    let field_x: u16 = 7;
+    let mut editor = EditorCore::new(Provider::with_max_widths(
+        &["1234567", "beta"],
+        &[Some(inner_width), None],
+    ));
+    editor.move_line_end();
+    let _ = editor.execute(CanvasAction::EnterEditModeAfter);
+
+    let buffer = draw_wrapped(&editor, inner_width);
+    let final_cell = &buffer[(field_x + inner_width - 1, 0)];
+    assert_eq!(final_cell.symbol(), "7");
+    assert_eq!(final_cell.bg, Color::Green);
+    assert_eq!(buffer[(0, 1)].symbol(), "s", "second field stays on row 1");
 }
 
 #[test]

@@ -213,17 +213,6 @@ fn render_canvas_with_highlight_and_options<T: CanvasTheme, D: DataProvider>(
         editor.display_cursor_position(),
         editor.mode(),
         |field_idx| editor.display_text_for_field(visible_fields[field_idx]),
-        #[cfg(feature = "validation")]
-        |field_idx| {
-            editor
-                .ui_state()
-                .validation_state()
-                .get_field_config(visible_fields[field_idx])
-                .map(|cfg| cfg.custom_formatter.is_some() || cfg.display_mask.is_some())
-                .unwrap_or(false)
-        },
-        #[cfg(not(feature = "validation"))]
-        |_field_idx| false,
         active_completion,
         opts,
         draw_cursor,

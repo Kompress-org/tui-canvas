@@ -14,6 +14,7 @@ use crate::gui_utils::{
 };
 use unicode_width::UnicodeWidthChar;
 
+use super::{CursorPlacement, single_line_cursor_placement};
 
 
 
@@ -25,9 +26,21 @@ pub(super) fn render_active_line_with_indicator<T: CanvasTheme>(
     cursor_chars: usize,
     mode: AppMode,
     theme: &T,
-) -> (Line<'static>, u16, u16) {
+) -> (Line<'static>, u16, u16, CursorPlacement) {
     if width == 0 {
-        return (Line::from(""), 0, 0);
+        return (
+            Line::from(""),
+            0,
+            0,
+            single_line_cursor_placement(
+                typed_text,
+                completion,
+                cursor_chars,
+                width,
+                0,
+                0,
+            ),
+        );
     }
 
     // Cursor display column
@@ -40,26 +53,40 @@ pub(super) fn render_active_line_with_indicator<T: CanvasTheme>(
     }
 
     let total_cols = display_width(typed_text);
-    // In insert mode the scroll-ahead margin applies even to fitting text, so the
-    // cursor starts holding its distance from the right edge before the text
-    // overflows instead of hitting the edge and snapping back on overflow. In the
-    // other modes fitting text must not scroll, or the cursor drifts off the
-    // glyph it sits on while merely moving right.
-    let (h_scroll, left_cols) = if total_cols > width || mode == AppMode::Ins {
+    // Fitting text stays unscrolled. When it exactly fills the field, the
+    // virtual end caret is painted on the final glyph instead of reserving an
+    // extra blank cell. Scrolling starts only after content itself overflows.
+    let (h_scroll, left_cols) = if total_cols > width {
         compute_h_scroll_with_padding(cursor_cols, total_cols, width)
     } else {
         (0, 0)
     };
 
+    let placement = single_line_cursor_placement(
+        typed_text,
+        completion,
+        cursor_chars,
+        width,
+        h_scroll,
+        left_cols,
+    );
+
     (
         clip_line_with_indicator_padded(
-            active_line_with_cursor(typed_text, completion, cursor_chars, mode, theme),
+            active_line_with_cursor(
+                typed_text,
+                completion,
+                placement.visual_char,
+                mode,
+                theme,
+            ),
             width,
             indicator,
             h_scroll,
         ),
         h_scroll,
         left_cols,
+        placement,
     )
 }
 
@@ -150,4 +177,3 @@ pub(super) fn active_line_without_cursor<T: CanvasTheme>(
 
     Line::from(spans)
 }
-
