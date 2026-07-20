@@ -7,7 +7,7 @@
 use iban::{Iban, IbanLike, ParseBaseIbanError, ParseIbanError};
 use thiserror::Error;
 
-use crate::{FieldSemantic, FieldSemanticDiagnostic};
+use crate::{FieldSemantic, FieldSemanticDiagnostic, FieldSemanticInputCapacity};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum IbanDisplayMode {
@@ -116,6 +116,16 @@ impl FieldSemantic for IbanField {
 
     fn preferred_width(&self) -> Option<u16> {
         Some(45)
+    }
+
+    fn input_capacity(&self, value: &str) -> Option<FieldSemanticInputCapacity> {
+        Some(FieldSemanticInputCapacity::new(
+            value
+                .chars()
+                .filter(|character| !character.is_whitespace())
+                .count(),
+            Self::MAX_ELECTRONIC_LENGTH,
+        ))
     }
 
     fn diagnostics(&self, raw: &str) -> Vec<FieldSemanticDiagnostic> {
@@ -284,5 +294,25 @@ mod tests {
             "SK31 1200 0000 1987 4263 7541"
         );
         assert_eq!(editor.cursor_position(), 24);
+    }
+
+    #[cfg(feature = "validation")]
+    #[test]
+    fn editor_rejects_more_than_34_non_whitespace_characters() {
+        let mut editor = EditorCore::new(IbanProvider {
+            value: "A".repeat(IbanField::MAX_ELECTRONIC_LENGTH),
+            semantic: IbanField::new(),
+        });
+        editor.set_mode(AppMode::Ins);
+        editor.enter_edit_mode();
+        editor.insert_text(" B").unwrap();
+
+        assert_eq!(
+            editor.current_text(),
+            format!(
+                " B{}X",
+                "A".repeat(IbanField::MAX_ELECTRONIC_LENGTH - 2)
+            )
+        );
     }
 }

@@ -86,6 +86,7 @@ pub use cursor::CursorManager;
 pub use data_provider::{DataProvider, FieldVisibility, FieldVisibilityContext};
 pub use field_semantic::{
     FieldSemantic, FieldSemanticDiagnostic, FieldSemanticDiagnosticSeverity,
+    FieldSemanticInputCapacity,
 };
 #[cfg(feature = "jiff")]
 pub use jiff::{JiffFieldType, JiffInputError};

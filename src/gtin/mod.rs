@@ -8,7 +8,7 @@ use std::fmt;
 
 use thiserror::Error;
 
-use crate::{FieldSemantic, FieldSemanticDiagnostic};
+use crate::{FieldSemantic, FieldSemanticDiagnostic, FieldSemanticInputCapacity};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum GtinFormat {
@@ -122,6 +122,13 @@ impl FieldSemantic for GtinField {
         Some(self.format.digits() as u16 + 2)
     }
 
+    fn input_capacity(&self, value: &str) -> Option<FieldSemanticInputCapacity> {
+        Some(FieldSemanticInputCapacity::new(
+            value.chars().count(),
+            self.format.digits(),
+        ))
+    }
+
     fn diagnostics(&self, raw: &str) -> Vec<FieldSemanticDiagnostic> {
         self.validate(raw)
             .err()
@@ -215,5 +222,13 @@ mod tests {
         assert!(field.diagnostics("14567815983469").is_empty());
         assert_eq!(field.diagnostics("14567815983468").len(), 1);
         assert!(field.diagnostics(" ").is_empty());
+    }
+
+    #[test]
+    fn input_capacity_matches_the_declared_format() {
+        let field = GtinField::new(GtinFormat::Gtin8);
+
+        assert!(!field.input_capacity("14567810").unwrap().is_exceeded());
+        assert!(field.input_capacity("145678101").unwrap().is_exceeded());
     }
 }

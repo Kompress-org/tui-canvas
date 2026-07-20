@@ -8,7 +8,8 @@ use phonenumber::{Mode, PhoneNumber, Type, country};
 use thiserror::Error;
 
 use crate::{
-    FieldSemantic, FieldSemanticDiagnostic, FieldVisibility, FieldVisibilityContext,
+    FieldSemantic, FieldSemanticDiagnostic, FieldSemanticInputCapacity, FieldVisibility,
+    FieldVisibilityContext,
 };
 
 pub use phonenumber::country::Id as PhoneNumberCountry;
@@ -117,6 +118,13 @@ impl PhoneNumberExtensionField {
 impl FieldSemantic for PhoneNumberExtensionField {
     fn preferred_width(&self) -> Option<u16> {
         Some(10)
+    }
+
+    fn input_capacity(&self, value: &str) -> Option<FieldSemanticInputCapacity> {
+        Some(FieldSemanticInputCapacity::new(
+            value.trim().chars().count(),
+            Self::MAX_DIGITS,
+        ))
     }
 
     fn diagnostics(&self, raw: &str) -> Vec<FieldSemanticDiagnostic> {
@@ -558,6 +566,15 @@ mod tests {
             ),
             FieldVisibility::Visible
         );
+    }
+
+    #[test]
+    fn extension_capacity_is_20_characters() {
+        let field = super::PhoneNumberExtensionField;
+        let full = "1".repeat(super::PhoneNumberExtensionField::MAX_DIGITS);
+
+        assert!(!field.input_capacity(&full).unwrap().is_exceeded());
+        assert!(field.input_capacity(&format!("{full}1")).unwrap().is_exceeded());
     }
 
     #[test]

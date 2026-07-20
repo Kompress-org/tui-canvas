@@ -12,6 +12,30 @@ pub struct FieldSemanticDiagnostic {
     pub message: String,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct FieldSemanticInputCapacity {
+    actual: usize,
+    maximum: usize,
+}
+
+impl FieldSemanticInputCapacity {
+    pub const fn new(actual: usize, maximum: usize) -> Self {
+        Self { actual, maximum }
+    }
+
+    pub const fn actual(self) -> usize {
+        self.actual
+    }
+
+    pub const fn maximum(self) -> usize {
+        self.maximum
+    }
+
+    pub const fn is_exceeded(self) -> bool {
+        self.actual > self.maximum
+    }
+}
+
 impl FieldSemanticDiagnostic {
     pub fn warning(message: impl Into<String>) -> Self {
         Self {
@@ -28,10 +52,11 @@ impl FieldSemanticDiagnostic {
     }
 }
 
-/// Presentation and validation semantics layered over unrestricted text input.
+/// Presentation and validation semantics layered over text input.
 ///
-/// Implementations never receive editing events and cannot reject mutations or
-/// navigation. The data provider remains the source of truth for every value.
+/// Implementations cannot reject navigation. They may reject insertions that
+/// exceed an intrinsic input capacity, but the data provider remains the source
+/// of truth for every existing value.
 pub trait FieldSemantic {
     /// Canonicalize the provider value after an edit.
     ///
@@ -58,6 +83,15 @@ pub trait FieldSemantic {
     /// This only sizes presentation. Input beyond this width remains stored and
     /// scrolls normally.
     fn preferred_width(&self) -> Option<u16> {
+        None
+    }
+
+    /// Measure a value against the field's intrinsic capacity.
+    ///
+    /// This is intended only for hard domain limits such as an IBAN's 34
+    /// non-whitespace characters. Other invalid or incomplete values should
+    /// remain editable and be reported through [`Self::diagnostics`].
+    fn input_capacity(&self, _value: &str) -> Option<FieldSemanticInputCapacity> {
         None
     }
 

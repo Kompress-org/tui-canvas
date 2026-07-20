@@ -2,6 +2,22 @@
 use crate::DataProvider;
 use crate::editor::EditorCore;
 
+#[cfg(feature = "validation")]
+fn text_with_limit_placeholder(
+    mut rejected_text: String,
+    mut exceeds_limit: impl FnMut(&str) -> bool,
+) -> String {
+    loop {
+        let mut with_placeholder = rejected_text.clone();
+        with_placeholder.push('X');
+        if !exceeds_limit(&with_placeholder) || rejected_text.pop().is_none() {
+            break;
+        }
+    }
+    rejected_text.push('X');
+    rejected_text
+}
+
 impl<D: DataProvider> EditorCore<D> {
     /// Open new line below (vim o)
     pub fn open_line_below(&mut self) -> anyhow::Result<()> {
@@ -25,6 +41,28 @@ impl<D: DataProvider> EditorCore<D> {
         Ok(())
     }
 
+    #[cfg(feature = "validation")]
+    fn apply_limit_rejection(
+        &mut self,
+        field_index: usize,
+        rejected_text: String,
+        message: String,
+    ) {
+        self.record_checkpoint(crate::editor::features::history::EditKind::Insert);
+        let rejected_cursor = rejected_text.chars().count();
+        self.replace_field_value(field_index, rejected_text);
+        #[cfg(feature = "validation-diagnostics")]
+        self.ui_state.diagnostics.report(
+            field_index,
+            self.data_provider.field_value(field_index),
+            crate::diagnostics::ValidationSeverity::Warning,
+            message,
+        );
+        #[cfg(not(feature = "validation-diagnostics"))]
+        let _ = message;
+        self.set_cursor_raw(rejected_cursor);
+    }
+
     /// Handle character insertion (mask/limit-aware)
     pub fn insert_char(&mut self, ch: char) -> anyhow::Result<()> {
         if self.ui_state.current_mode != crate::canvas::modes::AppMode::Ins {
@@ -45,55 +83,47 @@ impl<D: DataProvider> EditorCore<D> {
         #[cfg(not(feature = "validation"))]
         let current_raw_text = self.data_provider.field_value(field_index);
 
+        let new_raw_text = {
+            let mut temp = current_raw_text.to_string();
+            let byte_pos = Self::char_to_byte_index(current_raw_text, raw_cursor_pos);
+            temp.insert(byte_pos, ch);
+            temp
+        };
+
         #[cfg(feature = "validation")]
         {
-            if let Some(cfg) = self.ui_state.validation.get_field_config(field_index) {
-                if let Some(limits) = &cfg.character_limits {
-                    if let Some(result) =
-                        limits.validate_insertion(current_raw_text, raw_cursor_pos, ch)
-                    {
-                        if !result.is_acceptable() {
-                            #[cfg(feature = "validation-diagnostics")]
-                            let warning_message = result
-                                .message()
-                                .unwrap_or("Character limit reached")
-                                .to_string();
-                            let mut rejected_text = current_raw_text.to_string();
-                            let byte_pos = Self::char_to_byte_index(
-                                current_raw_text,
-                                raw_cursor_pos,
-                            );
-                            rejected_text.insert(byte_pos, ch);
-                            if let Some(max_length) = limits.max_length() {
-                                while crate::validation::limits::count_text(
-                                    &rejected_text,
-                                    limits.count_mode(),
-                                ) + crate::validation::limits::count_text(
-                                    "X",
-                                    limits.count_mode(),
-                                ) > max_length
-                                {
-                                    rejected_text.pop();
-                                }
-                            }
-                            rejected_text.push('X');
-                            self.record_checkpoint(
-                                crate::editor::features::history::EditKind::Insert,
-                            );
-                            let rejected_cursor = rejected_text.chars().count();
-                            self.replace_field_value(field_index, rejected_text);
-                            #[cfg(feature = "validation-diagnostics")]
-                            self.ui_state.diagnostics.report(
-                                field_index,
-                                self.data_provider.field_value(field_index),
-                                crate::diagnostics::ValidationSeverity::Warning,
-                                warning_message,
-                            );
-                            self.set_cursor_raw(rejected_cursor);
-                            return Ok(());
-                        }
+            let configured_rejection = self
+                .ui_state
+                .validation
+                .get_field_config(field_index)
+                .and_then(|config| config.character_limits.as_ref())
+                .and_then(|limits| {
+                    let result = limits.validate_insertion(current_raw_text, raw_cursor_pos, ch)?;
+                    if result.is_acceptable() {
+                        return None;
                     }
-                }
+                    let maximum = limits.max_length()?;
+                    let rejected_text = text_with_limit_placeholder(
+                        new_raw_text.clone(),
+                        |text| {
+                            crate::validation::limits::count_text(text, limits.count_mode())
+                                > maximum
+                        },
+                    );
+                    Some((
+                        rejected_text,
+                        result
+                            .message()
+                            .unwrap_or("Character limit reached")
+                            .to_string(),
+                    ))
+                });
+            if let Some((rejected_text, message)) = configured_rejection {
+                self.apply_limit_rejection(field_index, rejected_text, message);
+                return Ok(());
+            }
+
+            if let Some(cfg) = self.ui_state.validation.get_field_config(field_index) {
                 if let Some(mask) = &cfg.display_mask {
                     let display_cursor_pos = mask.raw_pos_to_display_pos(raw_cursor_pos);
 
@@ -129,12 +159,42 @@ impl<D: DataProvider> EditorCore<D> {
             }
         }
 
-        let new_raw_text = {
-            let mut temp = current_raw_text.to_string();
-            let byte_pos = Self::char_to_byte_index(current_raw_text, raw_cursor_pos);
-            temp.insert(byte_pos, ch);
-            temp
-        };
+        #[cfg(feature = "validation")]
+        let semantic_rejection = self.field_semantic(field_index).and_then(|semantic| {
+            let capacity = semantic.input_capacity(&new_raw_text)?;
+            if !capacity.is_exceeded() {
+                return None;
+            }
+            let rejected_text = text_with_limit_placeholder(new_raw_text.clone(), |text| {
+                semantic
+                    .input_capacity(text)
+                    .is_some_and(|capacity| capacity.is_exceeded())
+            });
+            Some((capacity, rejected_text))
+        });
+
+        #[cfg(feature = "validation")]
+        if let Some((capacity, rejected_text)) = semantic_rejection {
+            self.apply_limit_rejection(
+                field_index,
+                rejected_text,
+                format!(
+                    "Character limit exceeded: {}/{}",
+                    capacity.actual(),
+                    capacity.maximum()
+                ),
+            );
+            return Ok(());
+        }
+
+        #[cfg(not(feature = "validation"))]
+        if self
+            .field_semantic(field_index)
+            .and_then(|semantic| semantic.input_capacity(&new_raw_text))
+            .is_some_and(|capacity| capacity.is_exceeded())
+        {
+            return Ok(());
+        }
         let (new_raw_text, new_raw_cursor_pos) = self.normalize_semantic_value(
             field_index,
             new_raw_text,

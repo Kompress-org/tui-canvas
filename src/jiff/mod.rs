@@ -8,7 +8,7 @@ use thiserror::Error;
 
 #[cfg(feature = "validation")]
 use crate::DisplayMask;
-use crate::{FieldSemantic, FieldSemanticDiagnostic};
+use crate::{FieldSemantic, FieldSemanticDiagnostic, FieldSemanticInputCapacity};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum JiffFieldType {
@@ -210,6 +210,23 @@ impl FieldSemantic for JiffFieldType {
         Some(self.display_width().saturating_add(3))
     }
 
+    fn input_capacity(&self, value: &str) -> Option<FieldSemanticInputCapacity> {
+        let maximum = match self {
+            Self::Date | Self::Time { .. } | Self::RawDateTime { .. } => {
+                if contains_temporal_separator(value) {
+                    usize::from(self.display_width())
+                } else {
+                    self.input_width()
+                }
+            }
+            Self::UserDateTime { .. } | Self::Instant { .. } => return None,
+        };
+        Some(FieldSemanticInputCapacity::new(
+            value.chars().count(),
+            maximum,
+        ))
+    }
+
     fn diagnostics(&self, raw: &str) -> Vec<FieldSemanticDiagnostic> {
         if raw.is_empty() {
             return Vec::new();
@@ -287,6 +304,7 @@ pub enum JiffInputError {
 #[cfg(test)]
 mod tests {
     use super::{JiffFieldType, JiffInputError};
+    use crate::FieldSemantic;
 
     #[test]
     fn logical_types_are_mapped() {
@@ -331,5 +349,42 @@ mod tests {
             field_type.validate("anything"),
             Err(JiffInputError::Invalid(_))
         ));
+    }
+
+    #[test]
+    fn fixed_temporal_types_enforce_compact_and_formatted_capacities() {
+        let date = JiffFieldType::Date;
+        assert!(!date.input_capacity("20260228").unwrap().is_exceeded());
+        assert!(date.input_capacity("202602281").unwrap().is_exceeded());
+        assert!(!date.input_capacity("2026-02-28").unwrap().is_exceeded());
+        assert!(date.input_capacity("2026-02-281").unwrap().is_exceeded());
+
+        let time = JiffFieldType::Time { precision: 3 };
+        assert!(!time.input_capacity("123456789").unwrap().is_exceeded());
+        assert!(time.input_capacity("1234567890").unwrap().is_exceeded());
+        assert!(!time.input_capacity("12:34:56.123").unwrap().is_exceeded());
+        assert!(time.input_capacity("12:34:56.1234").unwrap().is_exceeded());
+
+        let raw_datetime = JiffFieldType::RawDateTime { precision: 0 };
+        assert!(!raw_datetime
+            .input_capacity("2026-07-20 12:34:56")
+            .unwrap()
+            .is_exceeded());
+        assert!(raw_datetime
+            .input_capacity("2026-07-20 12:34:560")
+            .unwrap()
+            .is_exceeded());
+    }
+
+    #[test]
+    fn zoned_temporal_types_have_no_library_level_capacity() {
+        let zoned = "2026-07-20T14:30:00+02:00[Europe/Bratislava]";
+
+        assert!(JiffFieldType::UserDateTime { precision: 0 }
+            .input_capacity(zoned)
+            .is_none());
+        assert!(JiffFieldType::Instant { precision: 0 }
+            .input_capacity(zoned)
+            .is_none());
     }
 }

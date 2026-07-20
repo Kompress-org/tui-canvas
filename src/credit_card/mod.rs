@@ -7,7 +7,7 @@
 use card_validate::{Validate, ValidateError};
 use thiserror::Error;
 
-use crate::{FieldSemantic, FieldSemanticDiagnostic};
+use crate::{FieldSemantic, FieldSemanticDiagnostic, FieldSemanticInputCapacity};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum CreditCardDisplayMode {
@@ -22,6 +22,8 @@ pub struct CreditCardField {
 }
 
 impl CreditCardField {
+    pub const MAX_DIGITS: usize = 19;
+
     pub const fn new() -> Self {
         Self {
             display_mode: CreditCardDisplayMode::Grouped,
@@ -84,6 +86,13 @@ impl FieldSemantic for CreditCardField {
 
     fn preferred_width(&self) -> Option<u16> {
         Some(24)
+    }
+
+    fn input_capacity(&self, value: &str) -> Option<FieldSemanticInputCapacity> {
+        Some(FieldSemanticInputCapacity::new(
+            value.chars().count(),
+            Self::MAX_DIGITS,
+        ))
     }
 
     fn diagnostics(&self, raw: &str) -> Vec<FieldSemanticDiagnostic> {
@@ -214,5 +223,14 @@ mod tests {
         assert_eq!(field.diagnostics("4539571147647252").len(), 1);
         assert!(field.diagnostics("4539571147647251").is_empty());
         assert!(field.diagnostics(" ").is_empty());
+    }
+
+    #[test]
+    fn input_capacity_is_19_characters() {
+        let field = CreditCardField::new();
+        let full = "1".repeat(CreditCardField::MAX_DIGITS);
+
+        assert!(!field.input_capacity(&full).unwrap().is_exceeded());
+        assert!(field.input_capacity(&format!("{full}1")).unwrap().is_exceeded());
     }
 }
