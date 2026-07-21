@@ -76,6 +76,13 @@ pub enum SelectionState {
     Linewise { anchor_field: usize },
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct CanvasStatus {
+    pub cursor_count: usize,
+    pub line: usize,
+    pub selection_length: usize,
+}
+
 impl EditorState {
     /// Create a new EditorState with default initial values.
     pub fn new() -> Self {

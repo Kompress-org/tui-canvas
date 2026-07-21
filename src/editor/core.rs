@@ -6,7 +6,7 @@ use crate::DataProvider;
 #[cfg(feature = "suggestions")]
 use crate::SuggestionItem;
 use crate::canvas::modes::AppMode;
-use crate::canvas::state::EditorState;
+use crate::canvas::state::{CanvasStatus, EditorState, SelectionState};
 #[cfg(feature = "keybindings")]
 use crate::editor::behavior::{EditorBehaviorState, KeybindingParadigm};
 #[cfg(feature = "keybindings")]
@@ -225,6 +225,34 @@ impl<D: DataProvider> EditorCore<D> {
     pub fn cursor_position(&self) -> usize {
         self.ui_state.cursor_position()
     }
+    pub fn status(&self) -> CanvasStatus {
+        let cursor = (self.current_field(), self.cursor_position());
+        let current_line_length = self
+            .data_provider
+            .field_value(cursor.0)
+            .chars()
+            .count();
+        let selection_length = match &self.ui_state.selection {
+            SelectionState::Characterwise { anchor } => {
+                if anchor.0 == cursor.0 {
+                    anchor.1.abs_diff(cursor.1).saturating_add(1)
+                } else if anchor.0 < cursor.0 {
+                    cursor.1.saturating_add(1)
+                } else {
+                    current_line_length.saturating_sub(cursor.1)
+                }
+            }
+            SelectionState::Linewise { .. } => current_line_length,
+            SelectionState::None => 1,
+        }
+        .max(1);
+        CanvasStatus {
+            // TODO: Report the actual count when multiple cursors are supported.
+            cursor_count: 1,
+            line: self.current_field().saturating_add(1),
+            selection_length,
+        }
+    }
     pub fn mode(&self) -> AppMode {
         self.ui_state.mode()
     }
@@ -264,5 +292,45 @@ impl<D: DataProvider> EditorCore<D> {
 impl<D: DataProvider> Drop for EditorCore<D> {
     fn drop(&mut self) {
         let _ = self.cleanup_cursor();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::EditorCore;
+    use crate::{DataProvider, canvas::state::SelectionState};
+
+    struct Provider {
+        fields: Vec<String>,
+    }
+
+    impl DataProvider for Provider {
+        fn field_count(&self) -> usize {
+            self.fields.len()
+        }
+
+        fn field_name(&self, _index: usize) -> &str {
+            ""
+        }
+
+        fn field_value(&self, index: usize) -> &str {
+            &self.fields[index]
+        }
+
+        fn set_field_value(&mut self, index: usize, value: String) {
+            self.fields[index] = value;
+        }
+    }
+
+    #[test]
+    fn status_counts_only_current_row_when_selection_crosses_form_rows() {
+        let mut editor = EditorCore::new(Provider {
+            fields: vec!["abcd".to_string(), "efgh".to_string()],
+        });
+        editor.ui_state.move_to_field(1, 2);
+        editor.ui_state.set_cursor(2, 4, true);
+        editor.ui_state.selection = SelectionState::Characterwise { anchor: (0, 1) };
+
+        assert_eq!(editor.status().selection_length, 3);
     }
 }

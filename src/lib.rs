@@ -108,7 +108,7 @@ pub use data_provider::{SuggestionItem, SuggestionQuery, SuggestionTrigger};
 pub use textform::{TextFormEventOutcome, TextFormState};
 
 pub use canvas::modes::{AppMode, ParseAppModeError};
-pub use canvas::state::EditorState;
+pub use canvas::state::{CanvasStatus, EditorState};
 
 pub use canvas::actions::{ActionResult, CanvasAction};
 
