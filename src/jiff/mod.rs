@@ -1,7 +1,9 @@
-//! Temporal display masks and diagnostics backed by Jiff.
+//! Temporal presentation, canonicalization, and diagnostics backed by Jiff.
 //!
-//! Jiff fields use the normal Canvas text editor. Input is stored exactly as
-//! typed; temporal parsing only contributes validation diagnostics.
+//! Jiff fields use the normal Canvas text editor. The provider may retain the
+//! user's compact presentation value while it is being edited. Callers can use
+//! [`JiffField::canonical_value`] at an external boundary and
+//! [`JiffField::presentation_value`] when loading canonical values.
 
 use jiff::{Zoned, civil};
 use thiserror::Error;
@@ -17,6 +19,19 @@ pub enum JiffFieldType {
     RawDateTime { precision: u8 },
     UserDateTime { precision: u8 },
     Instant { precision: u8 },
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum JiffDateOrder {
+    #[default]
+    YearMonthDay,
+    DayMonthYear,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct JiffField {
+    field_type: JiffFieldType,
+    date_order: JiffDateOrder,
 }
 
 impl JiffFieldType {
@@ -74,21 +89,63 @@ impl JiffFieldType {
         matches!(self, Self::Instant { .. })
     }
 
+    pub const fn with_date_order(self, date_order: JiffDateOrder) -> JiffField {
+        JiffField {
+            field_type: self,
+            date_order,
+        }
+    }
+
+    pub fn validate(self, value: &str) -> Result<(), JiffInputError> {
+        self.with_date_order(JiffDateOrder::YearMonthDay)
+            .validate(value)
+    }
+
+    fn input_width(self) -> usize {
+        match self {
+            Self::Date => 8,
+            Self::Time { precision } => 6 + usize::from(precision),
+            Self::RawDateTime { precision }
+            | Self::UserDateTime { precision }
+            | Self::Instant { precision } => 14 + usize::from(precision),
+        }
+    }
+}
+
+impl JiffField {
+    pub const fn new(field_type: JiffFieldType) -> Self {
+        Self {
+            field_type,
+            date_order: JiffDateOrder::YearMonthDay,
+        }
+    }
+
+    pub const fn field_type(self) -> JiffFieldType {
+        self.field_type
+    }
+
+    pub const fn date_order(self) -> JiffDateOrder {
+        self.date_order
+    }
+
     #[cfg(feature = "validation")]
     fn mask(self) -> DisplayMask {
         DisplayMask::new(self.pattern(), '#').with_template('_')
     }
 
-    pub(crate) fn display_width(self) -> u16 {
+    fn display_width(self) -> u16 {
         self.pattern().chars().count().min(usize::from(u16::MAX)) as u16
     }
 
-    pub(crate) fn display_value(self, value: &str) -> String {
-        if contains_temporal_separator(value) {
-            return value.to_string();
+    fn display_value(self, value: &str) -> String {
+        let presentation = self
+            .presentation_value(value)
+            .unwrap_or_else(|_| value.to_string());
+        if contains_temporal_separator(&presentation) {
+            return presentation;
         }
 
-        let mut raw = value.chars();
+        let mut raw = presentation.chars();
         let mut output = String::new();
         for pattern_char in self.pattern().chars() {
             if pattern_char == '#' {
@@ -101,7 +158,7 @@ impl JiffFieldType {
         output
     }
 
-    pub(crate) fn display_position(self, value: &str, raw_position: usize) -> usize {
+    fn display_position(self, value: &str, raw_position: usize) -> usize {
         if contains_temporal_separator(value) {
             raw_position
         } else {
@@ -118,48 +175,133 @@ impl JiffFieldType {
         }
     }
 
-    pub(crate) fn validate(self, value: &str) -> Result<(), JiffInputError> {
+    fn validate(self, value: &str) -> Result<(), JiffInputError> {
         if value.is_empty() {
             return Ok(());
         }
 
-        if self.parse(value).is_ok() {
-            return Ok(());
-        }
-
-        if !contains_temporal_separator(value) && value.chars().count() < self.input_width() {
+        if !contains_temporal_separator(value)
+            && value.chars().count() < self.field_type.input_width()
+        {
             return Err(JiffInputError::Incomplete {
                 expected: self.expected(),
             });
         }
 
+        self.canonical_value(value).map(|_| ())
+    }
+
+    pub fn canonical_value(self, value: &str) -> Result<String, JiffInputError> {
+        if value.is_empty() {
+            return Ok(String::new());
+        }
+
+        if self.date_order == JiffDateOrder::DayMonthYear
+            && looks_like_day_month_year(value)
+        {
+            return self
+                .parse_presentation(value)
+                .map_err(|error| JiffInputError::Invalid(error.to_string()));
+        }
+
+        if let Ok(canonical) = self.parse_canonical(value) {
+            return Ok(canonical);
+        }
+
+        if !contains_temporal_separator(value) {
+            let actual = value.chars().count();
+            let expected = self.field_type.input_width();
+            if actual < expected {
+                return Err(JiffInputError::Incomplete {
+                    expected: self.expected(),
+                });
+            }
+            if actual > expected || !value.chars().all(|character| character.is_ascii_digit()) {
+                return Err(JiffInputError::Invalid(format!(
+                    "expected exactly {expected} ASCII digits"
+                )));
+            }
+        }
+
         let candidate = if contains_temporal_separator(value) {
             value.to_string()
         } else {
-            self.display_value(value)
+            apply_pattern(self.pattern(), value)
         };
-        self.parse(&candidate)
+        self.parse_presentation(&candidate)
             .map_err(|error| JiffInputError::Invalid(error.to_string()))
     }
 
-    fn parse(self, value: &str) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
-        match self {
-            Self::Date => {
-                value.parse::<civil::Date>()?;
+    pub fn presentation_value(self, value: &str) -> Result<String, JiffInputError> {
+        if value.is_empty() {
+            return Ok(String::new());
+        }
+        if !contains_temporal_separator(value)
+            && value.chars().count() <= self.field_type.input_width()
+        {
+            return Ok(value.to_string());
+        }
+
+        let result = match self.field_type {
+            JiffFieldType::Date => {
+                let date = value.parse::<civil::Date>().map_err(invalid)?;
+                date.strftime(self.compact_date_format()).to_string()
             }
-            Self::Time { .. } => {
-                value.parse::<civil::Time>()?;
+            JiffFieldType::Time { precision } => {
+                let time = value.parse::<civil::Time>().map_err(invalid)?;
+                compact_time(time, precision)
             }
-            Self::RawDateTime { .. } => {
-                parse_civil_datetime(value)?;
+            JiffFieldType::RawDateTime { precision } => {
+                let datetime = parse_civil_datetime(value).map_err(invalid)?;
+                self.compact_datetime(datetime, precision)
             }
-            Self::UserDateTime { .. } | Self::Instant { .. } => {
-                if value.parse::<Zoned>().is_err() {
-                    parse_civil_datetime(value)?;
+            JiffFieldType::UserDateTime { precision }
+            | JiffFieldType::Instant { precision } => {
+                let datetime = match value.parse::<Zoned>() {
+                    Ok(zoned) => zoned.datetime(),
+                    Err(_) => parse_civil_datetime(value).map_err(invalid)?,
+                };
+                self.compact_datetime(datetime, precision)
+            }
+        };
+        Ok(result)
+    }
+
+    fn parse_canonical(
+        self,
+        value: &str,
+    ) -> Result<String, Box<dyn std::error::Error + Send + Sync>> {
+        match self.field_type {
+            JiffFieldType::Date => Ok(value.parse::<civil::Date>()?.to_string()),
+            JiffFieldType::Time { .. } => Ok(value.parse::<civil::Time>()?.to_string()),
+            JiffFieldType::RawDateTime { .. } => Ok(parse_civil_datetime(value)?.to_string()),
+            JiffFieldType::UserDateTime { .. } | JiffFieldType::Instant { .. } => {
+                if let Ok(zoned) = value.parse::<Zoned>() {
+                    Ok(zoned.to_string())
+                } else {
+                    Ok(parse_civil_datetime(value)?.to_string())
                 }
             }
         }
-        Ok(())
+    }
+
+    fn parse_presentation(
+        self,
+        value: &str,
+    ) -> Result<String, Box<dyn std::error::Error + Send + Sync>> {
+        match self.field_type {
+            JiffFieldType::Date => Ok(civil::Date::strptime(self.date_format(), value)?.to_string()),
+            JiffFieldType::Time { .. } => {
+                Ok(civil::Time::strptime("%H:%M:%S%.f", value)?.to_string())
+            }
+            JiffFieldType::RawDateTime { .. }
+            | JiffFieldType::UserDateTime { .. }
+            | JiffFieldType::Instant { .. } => Ok(civil::DateTime::strptime(
+                format!("{} %H:%M:%S%.f", self.date_format()),
+                value,
+            )?
+            .to_string()),
+        }
     }
 
     fn pattern(self) -> String {
@@ -167,37 +309,157 @@ impl JiffFieldType {
             0 => String::new(),
             precision => format!(".{}", "#".repeat(usize::from(precision))),
         };
-        match self {
-            Self::Date => "####-##-##".to_string(),
-            Self::Time { .. } => format!("##:##:##{fraction}"),
-            Self::RawDateTime { .. }
-            | Self::UserDateTime { .. }
-            | Self::Instant { .. } => format!("####-##-## ##:##:##{fraction}"),
+        let date = match self.date_order {
+            JiffDateOrder::YearMonthDay => "####-##-##",
+            JiffDateOrder::DayMonthYear => "##-##-####",
+        };
+        match self.field_type {
+            JiffFieldType::Date => date.to_string(),
+            JiffFieldType::Time { .. } => format!("##:##:##{fraction}"),
+            JiffFieldType::RawDateTime { .. }
+            | JiffFieldType::UserDateTime { .. }
+            | JiffFieldType::Instant { .. } => format!("{date} ##:##:##{fraction}"),
         }
     }
 
-    fn input_width(self) -> usize {
-        match self {
-            Self::Date => 8,
-            Self::Time { precision } => 6 + usize::from(precision),
-            Self::RawDateTime { precision }
-            | Self::UserDateTime { precision }
-            | Self::Instant { precision } => 14 + usize::from(precision),
+    fn precision(self) -> u8 {
+        self.field_type.precision()
+    }
+
+    fn date_format(self) -> &'static str {
+        match self.date_order {
+            JiffDateOrder::YearMonthDay => "%Y-%m-%d",
+            JiffDateOrder::DayMonthYear => "%d-%m-%Y",
         }
+    }
+
+    fn compact_date_format(self) -> &'static str {
+        match self.date_order {
+            JiffDateOrder::YearMonthDay => "%Y%m%d",
+            JiffDateOrder::DayMonthYear => "%d%m%Y",
+        }
+    }
+
+    fn compact_datetime(self, datetime: civil::DateTime, precision: u8) -> String {
+        format!(
+            "{}{}",
+            datetime.date().strftime(self.compact_date_format()),
+            compact_time(datetime.time(), precision)
+        )
     }
 
     fn expected(self) -> &'static str {
-        match self {
-            Self::Date => "YYYY-MM-DD",
-            Self::Time { .. } => "HH:MM:SS with the configured fractional precision",
-            Self::RawDateTime { .. } | Self::UserDateTime { .. } | Self::Instant { .. } => {
-                "YYYY-MM-DD HH:MM:SS with the configured fractional precision"
+        match (self.field_type, self.date_order) {
+            (JiffFieldType::Date, JiffDateOrder::YearMonthDay) => "YYYY-MM-DD",
+            (JiffFieldType::Date, JiffDateOrder::DayMonthYear) => "DD-MM-YYYY",
+            (JiffFieldType::Time { .. }, _) => {
+                "HH:MM:SS with the configured fractional precision"
+            }
+            (
+                JiffFieldType::RawDateTime { .. }
+                | JiffFieldType::UserDateTime { .. }
+                | JiffFieldType::Instant { .. },
+                JiffDateOrder::YearMonthDay,
+            ) => "YYYY-MM-DD HH:MM:SS with the configured fractional precision",
+            (
+                JiffFieldType::RawDateTime { .. }
+                | JiffFieldType::UserDateTime { .. }
+                | JiffFieldType::Instant { .. },
+                JiffDateOrder::DayMonthYear,
+            ) => {
+                "DD-MM-YYYY HH:MM:SS with the configured fractional precision"
             }
         }
     }
 }
 
+fn apply_pattern(pattern: String, value: &str) -> String {
+    let mut raw = value.chars();
+    let mut output = String::new();
+    for pattern_char in pattern.chars() {
+        if pattern_char == '#' {
+            if let Some(character) = raw.next() {
+                output.push(character);
+            }
+        } else {
+            output.push(pattern_char);
+        }
+    }
+    output.extend(raw);
+    output
+}
+
+fn looks_like_day_month_year(value: &str) -> bool {
+    let date = value
+        .split_once([' ', 'T'])
+        .map_or(value, |(date, _)| date);
+    let mut components = date.split('-');
+    let Some(day) = components.next() else {
+        return false;
+    };
+    let Some(month) = components.next() else {
+        return false;
+    };
+    let Some(year) = components.next() else {
+        return false;
+    };
+    components.next().is_none()
+        && (1..=2).contains(&day.len())
+        && (1..=2).contains(&month.len())
+        && year.len() == 4
+}
+
+fn compact_time(time: civil::Time, precision: u8) -> String {
+    let mut result = time.strftime("%H%M%S").to_string();
+    if precision > 0 {
+        let fraction = format!("{:09}", time.subsec_nanosecond());
+        result.push_str(&fraction[..usize::from(precision)]);
+    }
+    result
+}
+
+fn invalid(error: impl std::fmt::Display) -> JiffInputError {
+    JiffInputError::Invalid(error.to_string())
+}
+
 impl FieldSemantic for JiffFieldType {
+    fn display_value(&self, raw: &str) -> String {
+        FieldSemantic::display_value(
+            &self.with_date_order(JiffDateOrder::YearMonthDay),
+            raw,
+        )
+    }
+
+    fn display_position(&self, raw: &str, raw_position: usize) -> usize {
+        FieldSemantic::display_position(
+            &self.with_date_order(JiffDateOrder::YearMonthDay),
+            raw,
+            raw_position,
+        )
+    }
+
+    fn preferred_width(&self) -> Option<u16> {
+        FieldSemantic::preferred_width(&self.with_date_order(JiffDateOrder::YearMonthDay))
+    }
+
+    fn input_capacity(&self, value: &str) -> Option<FieldSemanticInputCapacity> {
+        FieldSemantic::input_capacity(
+            &self.with_date_order(JiffDateOrder::YearMonthDay),
+            value,
+        )
+    }
+
+    fn diagnostics(&self, raw: &str) -> Vec<FieldSemanticDiagnostic> {
+        FieldSemantic::diagnostics(&self.with_date_order(JiffDateOrder::YearMonthDay), raw)
+    }
+
+    #[cfg(feature = "validation")]
+    fn display_mask(&self) -> Option<DisplayMask> {
+        FieldSemantic::display_mask(&self.with_date_order(JiffDateOrder::YearMonthDay))
+    }
+}
+
+impl FieldSemantic for JiffField {
     fn display_value(&self, raw: &str) -> String {
         (*self).display_value(raw)
     }
@@ -211,15 +473,17 @@ impl FieldSemantic for JiffFieldType {
     }
 
     fn input_capacity(&self, value: &str) -> Option<FieldSemanticInputCapacity> {
-        let maximum = match self {
-            Self::Date | Self::Time { .. } | Self::RawDateTime { .. } => {
+        let maximum = match self.field_type {
+            JiffFieldType::Date
+            | JiffFieldType::Time { .. }
+            | JiffFieldType::RawDateTime { .. } => {
                 if contains_temporal_separator(value) {
                     usize::from(self.display_width())
                 } else {
-                    self.input_width()
+                    self.field_type.input_width()
                 }
             }
-            Self::UserDateTime { .. } | Self::Instant { .. } => return None,
+            JiffFieldType::UserDateTime { .. } | JiffFieldType::Instant { .. } => return None,
         };
         Some(FieldSemanticInputCapacity::new(
             value.chars().count(),
@@ -249,7 +513,7 @@ impl FieldSemantic for JiffFieldType {
         let maximum = if has_separators {
             usize::from(self.display_width())
         } else {
-            self.input_width()
+            self.field_type.input_width()
         };
         let actual = raw.chars().count();
         if actual > maximum {
@@ -303,7 +567,7 @@ pub enum JiffInputError {
 
 #[cfg(test)]
 mod tests {
-    use super::{JiffFieldType, JiffInputError};
+    use super::{JiffDateOrder, JiffFieldType, JiffInputError};
     use crate::FieldSemantic;
 
     #[test]
@@ -388,5 +652,57 @@ mod tests {
         assert!(JiffFieldType::Instant { precision: 0 }
             .input_capacity(zoned)
             .is_none());
+    }
+
+    #[test]
+    fn day_month_year_dates_round_trip_through_canonical_jiff() {
+        let field = JiffFieldType::Date.with_date_order(JiffDateOrder::DayMonthYear);
+
+        assert_eq!(field.display_value("11012026"), "11-01-2026");
+        assert_eq!(
+            field.canonical_value("11012026").unwrap(),
+            "2026-01-11"
+        );
+        assert_eq!(
+            field.canonical_value("11-01-2026").unwrap(),
+            "2026-01-11"
+        );
+        assert_eq!(
+            field.presentation_value("2026-01-11").unwrap(),
+            "11012026"
+        );
+        assert_eq!(field.display_value("2026-01-11"), "11-01-2026");
+    }
+
+    #[test]
+    fn compact_day_month_year_requires_all_eight_digits() {
+        let field = JiffFieldType::Date.with_date_order(JiffDateOrder::DayMonthYear);
+
+        assert!(matches!(
+            field.canonical_value("1112026"),
+            Err(JiffInputError::Incomplete { .. })
+        ));
+        assert!(field.canonical_value("31022026").is_err());
+    }
+
+    #[test]
+    fn day_month_year_datetimes_round_trip_with_precision() {
+        let field = JiffFieldType::RawDateTime { precision: 3 }
+            .with_date_order(JiffDateOrder::DayMonthYear);
+
+        assert_eq!(
+            field.canonical_value("11012026123456123").unwrap(),
+            "2026-01-11T12:34:56.123"
+        );
+        assert_eq!(
+            field
+                .presentation_value("2026-01-11T12:34:56.123")
+                .unwrap(),
+            "11012026123456123"
+        );
+        assert_eq!(
+            field.display_value("11012026123456123"),
+            "11-01-2026 12:34:56.123"
+        );
     }
 }

@@ -89,7 +89,7 @@ pub use field_semantic::{
     FieldSemanticInputCapacity,
 };
 #[cfg(feature = "jiff")]
-pub use jiff::{JiffFieldType, JiffInputError};
+pub use jiff::{JiffDateOrder, JiffField, JiffFieldType, JiffInputError};
 #[cfg(feature = "phonenumber")]
 pub use phone_number::{
     PhoneNumberCountry, PhoneNumberDisplayMode, PhoneNumberExtensionError,
