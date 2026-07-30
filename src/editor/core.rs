@@ -5,6 +5,8 @@ use crate::cursor::CursorManager;
 use crate::DataProvider;
 #[cfg(feature = "suggestions")]
 use crate::SuggestionItem;
+#[cfg(feature = "suggestions")]
+use crate::Rows;
 use crate::canvas::modes::AppMode;
 use crate::canvas::state::{CanvasStatus, EditorState, SelectionState};
 #[cfg(feature = "keybindings")]
@@ -21,7 +23,7 @@ pub struct EditorCore<D: DataProvider> {
     pub(crate) ui_state: EditorState,
     pub(crate) data_provider: D,
     #[cfg(feature = "suggestions")]
-    pub(crate) suggestions: Vec<SuggestionItem>,
+    pub(crate) suggestions: Rows<SuggestionItem>,
 
     #[cfg(feature = "validation")]
     #[derivative(Debug = "ignore")]
@@ -88,7 +90,7 @@ impl<D: DataProvider> EditorCore<D> {
             ui_state: EditorState::new(),
             data_provider,
             #[cfg(feature = "suggestions")]
-            suggestions: Vec::new(),
+            suggestions: Rows::default(),
             #[cfg(feature = "validation")]
             external_validation_callback: None,
             #[cfg(feature = "keybindings")]
@@ -271,6 +273,10 @@ impl<D: DataProvider> EditorCore<D> {
     }
     #[cfg(feature = "suggestions")]
     pub fn suggestions(&self) -> &[SuggestionItem] {
+        self.suggestions.entries()
+    }
+    #[cfg(feature = "suggestions")]
+    pub fn suggestion_rows(&self) -> &Rows<SuggestionItem> {
         &self.suggestions
     }
 

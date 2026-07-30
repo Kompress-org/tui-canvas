@@ -21,6 +21,7 @@ pub mod data_provider;
 pub mod editor;
 pub mod field_semantic;
 pub mod integration;
+pub mod rows;
 
 #[cfg(feature = "jiff")]
 pub mod jiff;
@@ -87,6 +88,10 @@ pub use data_provider::{DataProvider, FieldVisibility, FieldVisibilityContext};
 pub use field_semantic::{
     FieldSemantic, FieldSemanticDiagnostic, FieldSemanticDiagnosticSeverity,
     FieldSemanticInputCapacity,
+};
+pub use rows::{
+    BoundaryBehavior as RowsBoundaryBehavior, Movement as RowsMovement, Rows, RowsAction,
+    RowsOutcome, SelectionAfterChange as RowsSelectionAfterChange,
 };
 #[cfg(feature = "jiff")]
 pub use jiff::{JiffDateOrder, JiffField, JiffFieldType, JiffInputError};

@@ -57,7 +57,6 @@ pub struct EditorState {
 pub struct SuggestionsUIState {
     pub(crate) is_active: bool,
     pub(crate) is_loading: bool,
-    pub(crate) selected_index: Option<usize>,
     pub(crate) active_field: Option<usize>,
     pub(crate) active_query: Option<String>,
     pub(crate) replace_range: Option<(usize, usize)>,
@@ -101,7 +100,6 @@ impl EditorState {
             suggestions: SuggestionsUIState {
                 is_active: false,
                 is_loading: false,
-                selected_index: None,
                 active_field: None,
                 active_query: None,
                 replace_range: None,
@@ -210,7 +208,6 @@ impl EditorState {
         self.suggestions.active_field = Some(field_index);
         self.suggestions.active_query = None;
         self.suggestions.replace_range = None;
-        self.suggestions.selected_index = None;
         self.suggestions.completion_text = None;
     }
 
@@ -222,7 +219,6 @@ impl EditorState {
         self.suggestions.active_field = None;
         self.suggestions.active_query = None;
         self.suggestions.replace_range = None;
-        self.suggestions.selected_index = None;
         self.suggestions.completion_text = None;
     }
 }

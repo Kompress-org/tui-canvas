@@ -40,7 +40,7 @@ pub fn render_suggestions_dropdown<T: CanvasTheme, D: DataProvider>(
             input_rect,
             theme,
             editor.suggestions(),
-            ui_state.suggestions.selected_index,
+            editor.suggestion_rows().selected_visible_index(),
         );
     }
 }

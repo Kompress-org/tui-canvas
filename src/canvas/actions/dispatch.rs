@@ -2,7 +2,7 @@
 //! Provides the typed dispatcher that maps CanvasAction → TextFormState method calls.
 
 use super::types::{ActionResult, CanvasAction};
-use crate::DataProvider;
+use crate::{DataProvider, RowsAction, RowsMovement};
 use crate::editor::EditorCore;
 use std::fmt::Display;
 
@@ -187,22 +187,22 @@ impl<D: DataProvider> EditorCore<D> {
             }
             #[cfg(feature = "suggestions")]
             SuggestionUp => {
-                self.suggestions_prev();
+                self.handle_suggestion_rows_action(RowsAction::Move(RowsMovement::Previous));
                 ActionResult::Success
             }
             #[cfg(feature = "suggestions")]
             SuggestionDown => {
-                self.suggestions_next();
+                self.handle_suggestion_rows_action(RowsAction::Move(RowsMovement::Next));
                 ActionResult::Success
             }
             #[cfg(feature = "suggestions")]
             SelectSuggestion => {
-                let _ = self.apply_suggestion();
+                self.handle_suggestion_rows_action(RowsAction::Select);
                 ActionResult::Success
             }
             #[cfg(feature = "suggestions")]
             ExitSuggestions => {
-                self.dismiss_suggestions();
+                self.handle_suggestion_rows_action(RowsAction::Exit);
                 ActionResult::Success
             }
             #[cfg(not(feature = "suggestions"))]
