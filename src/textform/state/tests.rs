@@ -436,6 +436,39 @@ fn escape_closes_active_rows_before_exiting_edit_mode() {
     assert_eq!(form.mode(), crate::canvas::modes::AppMode::Nor);
 }
 
+// Escape peels exactly one layer per press. The suggestion rung is covered
+// above; this pins the highlight-mode rung, which the preset used to reach
+// through a separate `exit_highlight_mode` binding.
+#[cfg(all(feature = "keybindings", feature = "crossterm", feature = "suggestions"))]
+#[test]
+fn escape_peels_suggestions_then_highlight_mode_one_layer_per_press() {
+    use crate::canvas::modes::AppMode;
+    use crate::keybindings::CanvasKeyBindings;
+
+    let mut form = TextFormState::new(TestProvider {
+        fields: ["abc".to_string(), "def".to_string()],
+    });
+    form.set_keybindings(CanvasKeyBindings::vim_defaults());
+
+    let _ = form.handle_key_event(KeyEvent::new(KeyCode::Char('v'), KeyModifiers::NONE));
+    assert_eq!(form.mode(), AppMode::Sel);
+
+    form.open_suggestions(0);
+    form.apply_suggestions(vec![crate::SuggestionItem::new("abcx", "abcx")]);
+    assert!(form.is_suggestions_active());
+
+    let _ = form.handle_key_event(KeyEvent::new(KeyCode::Esc, KeyModifiers::NONE));
+    assert!(!form.is_suggestions_active());
+    assert_eq!(
+        form.mode(),
+        AppMode::Sel,
+        "the first Escape closes the dropdown and nothing else"
+    );
+
+    let _ = form.handle_key_event(KeyEvent::new(KeyCode::Esc, KeyModifiers::NONE));
+    assert_eq!(form.mode(), AppMode::Nor);
+}
+
 #[cfg(all(feature = "keybindings", feature = "crossterm", feature = "suggestions"))]
 #[test]
 fn enter_with_active_suggestions_falls_back_when_apply_uses_custom_key() {
@@ -1015,4 +1048,161 @@ fn transition_clamps_stale_previous_field_before_validation() {
 
     assert!(form.core.transition_to_field(0).is_ok());
     assert_eq!(form.core.current_field(), 0);
+}
+// ---------------------------------------------------------------------------
+// Suggestion-dropdown behaviour that the pre-generalization editor guaranteed..
+// A provider that actually serves suggestions, so the "closed dropdown" paths
+// are reachable.
+// ---------------------------------------------------------------------------
+
+#[cfg(feature = "suggestions")]
+#[derive(Default)]
+struct SuggestingProvider {
+    fields: [String; 2],
+}
+
+#[cfg(feature = "suggestions")]
+impl DataProvider for SuggestingProvider {
+    fn field_count(&self) -> usize {
+        2
+    }
+
+    fn field_name(&self, index: usize) -> &str {
+        match index {
+            0 => "first",
+            1 => "second",
+            _ => "",
+        }
+    }
+
+    fn field_value(&self, index: usize) -> &str {
+        self.fields.get(index).map(String::as_str).unwrap_or("")
+    }
+
+    fn set_field_value(&mut self, index: usize, value: String) {
+        if let Some(field) = self.fields.get_mut(index) {
+            *field = value;
+        }
+    }
+
+    fn supports_suggestions(&self, _field_index: usize) -> bool {
+        true
+    }
+
+    fn fetch_suggestions_sync(
+        &self,
+        _field_index: usize,
+        _query: &str,
+    ) -> Vec<crate::SuggestionItem> {
+        vec![
+            crate::SuggestionItem::new("alpha", "alpha"),
+            crate::SuggestionItem::new("beta", "beta"),
+            crate::SuggestionItem::new("gamma", "gamma"),
+        ]
+    }
+}
+
+#[cfg(feature = "suggestions")]
+fn suggesting_form() -> TextFormState<SuggestingProvider> {
+    let mut form = TextFormState::new(SuggestingProvider::default());
+    form.enter_edit_mode();
+    form
+}
+
+// ===========================================================================
+// Characterization of the pre-generalization suggestion dropdown.
+// Each of these describes a guarantee the old `handle_suggestion_rows_action`
+// made. They are written against the editor API, not the action enum, so they
+// mean the same thing before and after the intent refactor.
+// ===========================================================================
+
+#[cfg(feature = "suggestions")]
+#[test]
+fn moving_next_opens_a_closed_dropdown() {
+    let mut form = suggesting_form();
+    assert!(!form.is_suggestions_active());
+
+    form.suggestions_next();
+
+    assert!(
+        form.is_suggestions_active(),
+        "a downward move with no dropdown open must fetch and open one"
+    );
+    assert_eq!(form.suggestions().len(), 3);
+}
+
+#[cfg(feature = "suggestions")]
+#[test]
+fn moving_previous_opens_a_closed_dropdown_on_the_last_entry() {
+    let mut form = suggesting_form();
+    assert!(!form.is_suggestions_active());
+
+    form.suggestions_prev();
+
+    assert!(
+        form.is_suggestions_active(),
+        "an upward move with no dropdown open must fetch and open one"
+    );
+    assert_eq!(
+        form.suggestion_rows().selected_visible_index(),
+        Some(2),
+        "opening upwards starts at the last entry"
+    );
+}
+
+#[cfg(feature = "suggestions")]
+#[test]
+fn moving_next_walks_down_an_open_dropdown() {
+    // Opening downwards lands on the *second* entry: the fetch selects the
+    // first, then the same keystroke's move advances past it.
+    let mut form = suggesting_form();
+    form.suggestions_next();
+    assert_eq!(form.suggestion_rows().selected_visible_index(), Some(1));
+
+    form.suggestions_next();
+    assert_eq!(form.suggestion_rows().selected_visible_index(), Some(2));
+}
+
+#[cfg(feature = "suggestions")]
+#[test]
+fn moving_past_the_last_entry_wraps_to_the_first() {
+    let mut form = suggesting_form();
+    form.suggestions_next();
+    form.suggestions_next();
+    assert_eq!(form.suggestion_rows().selected_visible_index(), Some(2));
+
+    form.suggestions_next();
+    assert_eq!(
+        form.suggestion_rows().selected_visible_index(),
+        Some(0),
+        "the dropdown wraps; it does not clamp or close"
+    );
+}
+
+#[cfg(feature = "suggestions")]
+#[test]
+fn moving_before_the_first_entry_wraps_to_the_last() {
+    let mut form = suggesting_form();
+    form.suggestions_next();
+    form.suggestions_prev();
+    assert_eq!(form.suggestion_rows().selected_visible_index(), Some(0));
+
+    form.suggestions_prev();
+    assert_eq!(form.suggestion_rows().selected_visible_index(), Some(2));
+}
+
+#[cfg(feature = "suggestions")]
+#[test]
+fn an_open_dropdown_survives_a_move_that_finds_no_new_entry() {
+    let mut form = suggesting_form();
+    form.suggestions_next();
+    assert!(form.is_suggestions_active());
+
+    for _ in 0..10 {
+        form.suggestions_next();
+    }
+    assert!(
+        form.is_suggestions_active(),
+        "repeated movement must never close the dropdown"
+    );
 }
