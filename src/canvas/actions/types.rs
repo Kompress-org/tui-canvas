@@ -65,17 +65,11 @@ pub enum CanvasAction {
     /// Redo the most recently undone edit.
     Redo,
 
-    // Suggestions actions
+    // Rows actions
     /// Trigger suggestions dropdown (e.g. Tab).
     TriggerSuggestions,
-    /// Move selection up in suggestions dropdown.
-    SuggestionUp,
-    /// Move selection down in suggestions dropdown.
-    SuggestionDown,
-    /// Accept the selected suggestion.
-    SelectSuggestion,
-    /// Exit suggestions UI.
-    ExitSuggestions,
+    /// Operate on the currently active collection of rows.
+    Rows(crate::RowsAction),
 
     // Custom actions
     /// Custom named action for application-specific behavior.
@@ -172,10 +166,18 @@ impl CanvasAction {
             Self::Undo => "undo",
             Self::Redo => "redo",
             Self::TriggerSuggestions => "trigger suggestions",
-            Self::SuggestionUp => "suggestion up",
-            Self::SuggestionDown => "suggestion down",
-            Self::SelectSuggestion => "select suggestion",
-            Self::ExitSuggestions => "exit suggestions",
+            Self::Rows(crate::RowsAction::Move(crate::RowsMovement::Next)) => "next row",
+            Self::Rows(crate::RowsAction::Move(crate::RowsMovement::Previous)) => "previous row",
+            Self::Rows(crate::RowsAction::Move(crate::RowsMovement::First)) => "first row",
+            Self::Rows(crate::RowsAction::Move(crate::RowsMovement::Last)) => "last row",
+            Self::Rows(crate::RowsAction::Move(crate::RowsMovement::PageNext(_))) => {
+                "next page of rows"
+            }
+            Self::Rows(crate::RowsAction::Move(crate::RowsMovement::PagePrevious(_))) => {
+                "previous page of rows"
+            }
+            Self::Rows(crate::RowsAction::Select) => "select row",
+            Self::Rows(crate::RowsAction::Exit) => "exit rows",
             Self::Custom(_name) => "custom action",
 
             // Mode transitions
@@ -225,14 +227,13 @@ impl CanvasAction {
         ]
     }
 
-    /// Get all suggestions-related actions.
-    pub fn suggestions_actions() -> Vec<CanvasAction> {
+    /// Get all row-related actions.
+    pub fn rows_actions() -> Vec<CanvasAction> {
         vec![
-            Self::TriggerSuggestions,
-            Self::SuggestionUp,
-            Self::SuggestionDown,
-            Self::SelectSuggestion,
-            Self::ExitSuggestions,
+            Self::Rows(crate::RowsAction::Move(crate::RowsMovement::Previous)),
+            Self::Rows(crate::RowsAction::Move(crate::RowsMovement::Next)),
+            Self::Rows(crate::RowsAction::Select),
+            Self::Rows(crate::RowsAction::Exit),
         ]
     }
 

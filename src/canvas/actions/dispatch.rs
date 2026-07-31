@@ -2,7 +2,7 @@
 //! Provides the typed dispatcher that maps CanvasAction → TextFormState method calls.
 
 use super::types::{ActionResult, CanvasAction};
-use crate::{DataProvider, RowsAction, RowsMovement};
+use crate::{DataProvider, RowsAction};
 use crate::editor::EditorCore;
 use std::fmt::Display;
 
@@ -185,29 +185,26 @@ impl<D: DataProvider> EditorCore<D> {
                 let _ = self.fetch_and_open_suggestions();
                 ActionResult::Success
             }
-            #[cfg(feature = "suggestions")]
-            SuggestionUp => {
-                self.handle_suggestion_rows_action(RowsAction::Move(RowsMovement::Previous));
-                ActionResult::Success
-            }
-            #[cfg(feature = "suggestions")]
-            SuggestionDown => {
-                self.handle_suggestion_rows_action(RowsAction::Move(RowsMovement::Next));
-                ActionResult::Success
-            }
-            #[cfg(feature = "suggestions")]
-            SelectSuggestion => {
-                self.handle_suggestion_rows_action(RowsAction::Select);
-                ActionResult::Success
-            }
-            #[cfg(feature = "suggestions")]
-            ExitSuggestions => {
-                self.handle_suggestion_rows_action(RowsAction::Exit);
+            Rows(action) => {
+                #[cfg(feature = "suggestions")]
+                if self.is_suggestions_active() {
+                    self.handle_suggestion_rows_action(action);
+                    return ActionResult::Success;
+                }
+
+                if matches!(action, RowsAction::Exit) {
+                    if self.is_highlight_mode() {
+                        self.exit_highlight_mode();
+                        return ActionResult::Success;
+                    }
+                    return Self::into_action_result(self.exit_edit_mode());
+                }
                 ActionResult::Success
             }
             #[cfg(not(feature = "suggestions"))]
-            TriggerSuggestions | SuggestionUp | SuggestionDown | SelectSuggestion
-            | ExitSuggestions => ActionResult::Message("suggestions feature is disabled".into()),
+            TriggerSuggestions => {
+                ActionResult::Message("suggestions feature is disabled".into())
+            }
 
             // Any actions that require arguments / not handled directly
             InsertChar(c) => Self::into_action_result(self.insert_char(c)),

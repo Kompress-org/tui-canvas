@@ -44,10 +44,10 @@ pub(super) fn textform_action_policy(action: &CanvasKeyAction) -> TextFormAction
         | Undo
         | Redo
         | OpenSuggestions
-        | ApplySuggestion
-        | ExitSuggestions
-        | SuggestionDown
-        | SuggestionUp
+        | RowsPrevious
+        | RowsNext
+        | RowsSelect
+        | RowsExit
         | EnterEditModeBefore
         | EnterEditModeAfter
         | ExitEditMode
@@ -133,4 +133,3 @@ pub(super) fn textform_action_policy(action: &CanvasKeyAction) -> TextFormAction
         | Unknown(_) => TextFormActionPolicy::Unsupported,
     }
 }
-

@@ -58,7 +58,7 @@ pub(crate) fn handle_product_key_event<P: KeybindingProduct>(
     // key → if(condition) action1 else action2.
     //
     // This routing layer resolves it: when a suggestion dropdown
-    // is open, the preset mapping apply_suggestion = ["Enter"]
+    // is open, the preset mapping rows_select = ["Enter"]
     // takes priority.  Otherwise Enter moves to the next field.
     if mode == AppMode::Ins && matches!(evt.code, KeyCode::Enter) {
         #[cfg(feature = "suggestions")]
@@ -114,7 +114,7 @@ pub(crate) fn handle_product_key_event<P: KeybindingProduct>(
 
     if let Some(action) = matched {
         #[cfg(feature = "suggestions")]
-        if active_suggestion_enter && action != CanvasKeyAction::ApplySuggestion {
+        if active_suggestion_enter && action != CanvasKeyAction::RowsSelect {
             product.core_mut().seq_tracker.reset();
             product.core_mut().behavior_state.vim_mut().reset_count();
             product.clear_unmatched_pending();

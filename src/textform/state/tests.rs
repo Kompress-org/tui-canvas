@@ -179,10 +179,11 @@ fn all_known_key_actions() -> Vec<crate::keybindings::CanvasKeyAction> {
         PasteAfter,
         PasteBefore,
         OpenSuggestions,
-        ApplySuggestion,
+        RowsPrevious,
+        RowsNext,
+        RowsSelect,
+        RowsExit,
         EnterDecider,
-        SuggestionDown,
-        SuggestionUp,
         EnterEditModeBefore,
         EnterEditModeAfter,
         Exit,
@@ -415,13 +416,36 @@ fn enter_with_active_suggestions_applies_preset_binding() {
 
 #[cfg(all(feature = "keybindings", feature = "crossterm", feature = "suggestions"))]
 #[test]
+fn escape_closes_active_rows_before_exiting_edit_mode() {
+    use crate::keybindings::{CanvasKeyBindings, KeyEventOutcome};
+
+    let mut form = TextFormState::new(TestProvider {
+        fields: ["abc".to_string(), "def".to_string()],
+    });
+    form.set_keybindings(CanvasKeyBindings::vim_defaults());
+    form.enter_edit_mode();
+    form.open_suggestions(0);
+    form.apply_suggestions(vec![crate::SuggestionItem::new("abcx", "abcx")]);
+
+    let outcome = form.handle_key_event(KeyEvent::new(KeyCode::Esc, KeyModifiers::NONE));
+
+    assert_eq!(outcome, KeyEventOutcome::Consumed(None));
+    assert!(!form.is_suggestions_active());
+    assert_eq!(form.mode(), crate::canvas::modes::AppMode::Ins);
+
+    let _ = form.handle_key_event(KeyEvent::new(KeyCode::Esc, KeyModifiers::NONE));
+    assert_eq!(form.mode(), crate::canvas::modes::AppMode::Nor);
+}
+
+#[cfg(all(feature = "keybindings", feature = "crossterm", feature = "suggestions"))]
+#[test]
 fn enter_with_active_suggestions_falls_back_when_apply_uses_custom_key() {
     use crate::canvas::modes::AppMode;
     use crate::keybindings::{CanvasKeyAction, CanvasKeyBindings, KeyEventOutcome};
 
     let mut bindings = CanvasKeyBindings::default();
     bindings
-        .bind(AppMode::Ins, CanvasKeyAction::ApplySuggestion, "Ctrl+j")
+        .bind(AppMode::Ins, CanvasKeyAction::RowsSelect, "Ctrl+j")
         .unwrap();
 
     let mut form = TextFormState::new(TestProvider {
