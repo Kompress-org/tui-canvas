@@ -44,10 +44,9 @@ pub enum CanvasKeyAction {
     PasteAfter,
     PasteBefore,
     OpenSuggestions,
-    RowsPrevious,
-    RowsNext,
-    RowsSelect,
-    RowsExit,
+    MovePrevious,
+    MoveNext,
+    Select,
     EnterDecider,
     EnterEditModeBefore,
     EnterEditModeAfter,
@@ -160,10 +159,9 @@ impl CanvasKeyAction {
             "paste_after" => Self::PasteAfter,
             "paste_before" => Self::PasteBefore,
             "open_suggestions" => Self::OpenSuggestions,
-            "rows_previous" => Self::RowsPrevious,
-            "rows_next" => Self::RowsNext,
-            "rows_select" => Self::RowsSelect,
-            "rows_exit" => Self::RowsExit,
+            "move_previous" => Self::MovePrevious,
+            "move_next" => Self::MoveNext,
+            "select" => Self::Select,
             "enter_decider" => Self::EnterDecider,
             "enter_edit_mode_before" => Self::EnterEditModeBefore,
             "enter_edit_mode_after" => Self::EnterEditModeAfter,
@@ -274,10 +272,9 @@ impl CanvasKeyAction {
             Self::PasteAfter => "paste_after",
             Self::PasteBefore => "paste_before",
             Self::OpenSuggestions => "open_suggestions",
-            Self::RowsPrevious => "rows_previous",
-            Self::RowsNext => "rows_next",
-            Self::RowsSelect => "rows_select",
-            Self::RowsExit => "rows_exit",
+            Self::MovePrevious => "move_previous",
+            Self::MoveNext => "move_next",
+            Self::Select => "select",
             Self::EnterDecider => "enter_decider",
             Self::EnterEditModeBefore => "enter_edit_mode_before",
             Self::EnterEditModeAfter => "enter_edit_mode_after",
@@ -372,14 +369,16 @@ impl CanvasKeyAction {
             Self::Undo => CanvasAction::Undo,
             Self::Redo => CanvasAction::Redo,
             Self::OpenSuggestions => CanvasAction::TriggerSuggestions,
-            Self::RowsPrevious => CanvasAction::Rows(crate::RowsAction::Move(
-                crate::RowsMovement::Previous,
+            Self::MovePrevious => CanvasAction::Intent(crate::InteractionIntent::Move(
+                crate::InteractionMovement::Previous,
             )),
-            Self::RowsNext => {
-                CanvasAction::Rows(crate::RowsAction::Move(crate::RowsMovement::Next))
+            Self::MoveNext => {
+                CanvasAction::Intent(crate::InteractionIntent::Move(
+                    crate::InteractionMovement::Next,
+                ))
             }
-            Self::RowsSelect => CanvasAction::Rows(crate::RowsAction::Select),
-            Self::RowsExit => CanvasAction::Rows(crate::RowsAction::Exit),
+            Self::Select => CanvasAction::Intent(crate::InteractionIntent::Select),
+            Self::Exit => CanvasAction::Intent(crate::InteractionIntent::Exit),
             Self::EnterEditModeBefore => CanvasAction::EnterEditMode,
             Self::EnterEditModeAfter => CanvasAction::EnterEditModeAfter,
             Self::ExitEditMode => CanvasAction::ExitEditMode,
@@ -457,7 +456,7 @@ impl CanvasKeyAction {
             | Self::SelectLineEnd
             | Self::SelectDocStart
             | Self::SelectDocEnd => return None,
-            Self::EnterDecider | Self::Exit | Self::Unknown(_) => return None,
+            Self::EnterDecider | Self::Unknown(_) => return None,
         })
     }
 }

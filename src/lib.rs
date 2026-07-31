@@ -90,8 +90,9 @@ pub use field_semantic::{
     FieldSemanticInputCapacity,
 };
 pub use rows::{
-    BoundaryBehavior as RowsBoundaryBehavior, Movement as RowsMovement, Rows, RowsAction,
-    RowsOutcome, SelectionAfterChange as RowsSelectionAfterChange,
+    BoundaryBehavior as RowsBoundaryBehavior, InteractionIntent, InteractionMovement,
+    IntentOutcome, Rows, RowsOutcome,
+    SelectionAfterChange as RowsSelectionAfterChange,
 };
 #[cfg(feature = "jiff")]
 pub use jiff::{JiffDateOrder, JiffField, JiffFieldType, JiffInputError};

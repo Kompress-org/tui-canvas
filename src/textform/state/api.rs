@@ -13,7 +13,7 @@ use crate::canvas::actions::{ActionResult, CanvasAction};
 use crate::canvas::state::SelectionState;
 #[cfg(feature = "gui")]
 use crate::gui_utils::{display_cols_up_to, display_width};
-use crate::{DataProvider, editor::EditorCore};
+use crate::{DataProvider, InteractionIntent, IntentOutcome, editor::EditorCore};
 #[cfg(feature = "gui")]
 use ratatui::{layout::Rect, widgets::Block};
 
@@ -444,6 +444,13 @@ impl<D: DataProvider> TextFormState<D> {
             }
             other => this.core.execute(other),
         })
+    }
+
+    pub fn handle_interaction_intent(
+        &mut self,
+        intent: InteractionIntent,
+    ) -> IntentOutcome {
+        self.with_fixed_rows(|this| this.core.handle_interaction_intent(intent))
     }
 
     pub fn undo(&mut self) -> bool {

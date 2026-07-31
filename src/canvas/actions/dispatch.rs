@@ -2,7 +2,7 @@
 //! Provides the typed dispatcher that maps CanvasAction → TextFormState method calls.
 
 use super::types::{ActionResult, CanvasAction};
-use crate::{DataProvider, RowsAction};
+use crate::{DataProvider, InteractionIntent, IntentOutcome};
 use crate::editor::EditorCore;
 use std::fmt::Display;
 
@@ -12,6 +12,30 @@ impl<D: DataProvider> EditorCore<D> {
             Ok(_) => ActionResult::Success,
             Err(err) => ActionResult::Error(err.to_string()),
         }
+    }
+
+    pub fn handle_interaction_intent(
+        &mut self,
+        intent: InteractionIntent,
+    ) -> IntentOutcome {
+        #[cfg(feature = "suggestions")]
+        if self.handle_suggestion_intent(intent) == IntentOutcome::Consumed {
+            return IntentOutcome::Consumed;
+        }
+
+        if !matches!(intent, InteractionIntent::Exit) {
+            return IntentOutcome::Bubble;
+        }
+
+        if self.is_highlight_mode() {
+            self.exit_highlight_mode();
+            return IntentOutcome::Consumed;
+        }
+        if self.mode() == crate::canvas::modes::AppMode::Ins {
+            let _ = self.exit_edit_mode();
+            return IntentOutcome::Consumed;
+        }
+        IntentOutcome::Bubble
     }
 
     /// Execute a CanvasAction on this editor instance.
@@ -185,20 +209,8 @@ impl<D: DataProvider> EditorCore<D> {
                 let _ = self.fetch_and_open_suggestions();
                 ActionResult::Success
             }
-            Rows(action) => {
-                #[cfg(feature = "suggestions")]
-                if self.is_suggestions_active() {
-                    self.handle_suggestion_rows_action(action);
-                    return ActionResult::Success;
-                }
-
-                if matches!(action, RowsAction::Exit) {
-                    if self.is_highlight_mode() {
-                        self.exit_highlight_mode();
-                        return ActionResult::Success;
-                    }
-                    return Self::into_action_result(self.exit_edit_mode());
-                }
+            Intent(intent) => {
+                self.handle_interaction_intent(intent);
                 ActionResult::Success
             }
             #[cfg(not(feature = "suggestions"))]

@@ -3,7 +3,7 @@
 use std::ops::Range;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub enum Movement {
+pub enum InteractionMovement {
     Next,
     Previous,
     First,
@@ -13,10 +13,16 @@ pub enum Movement {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub enum RowsAction {
-    Move(Movement),
+pub enum InteractionIntent {
+    Move(InteractionMovement),
     Select,
     Exit,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum IntentOutcome {
+    Consumed,
+    Bubble,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
@@ -179,18 +185,18 @@ impl<T> Rows<T> {
         self.selected = None;
     }
 
-    pub fn handle(&mut self, action: RowsAction) -> RowsOutcome {
-        match action {
-            RowsAction::Move(movement) => self.move_selection(movement),
-            RowsAction::Select => self
+    pub fn handle(&mut self, intent: InteractionIntent) -> RowsOutcome {
+        match intent {
+            InteractionIntent::Move(movement) => self.move_selection(movement),
+            InteractionIntent::Select => self
                 .selected_source_index()
                 .map(RowsOutcome::Selected)
                 .unwrap_or(RowsOutcome::Unchanged),
-            RowsAction::Exit => RowsOutcome::Exit,
+            InteractionIntent::Exit => RowsOutcome::Exit,
         }
     }
 
-    pub fn move_selection(&mut self, movement: Movement) -> RowsOutcome {
+    pub fn move_selection(&mut self, movement: InteractionMovement) -> RowsOutcome {
         if self.visible.is_empty() {
             return RowsOutcome::Unchanged;
         }
@@ -198,14 +204,14 @@ impl<T> Rows<T> {
         let previous = self.selected;
         let last = self.visible.len() - 1;
         let requested = match movement {
-            Movement::Next => previous.map_or(0, |index| index.saturating_add(1)),
-            Movement::Previous => previous.map_or(last, |index| index.saturating_sub(1)),
-            Movement::First => 0,
-            Movement::Last => last,
-            Movement::PageNext(count) => previous
+            InteractionMovement::Next => previous.map_or(0, |index| index.saturating_add(1)),
+            InteractionMovement::Previous => previous.map_or(last, |index| index.saturating_sub(1)),
+            InteractionMovement::First => 0,
+            InteractionMovement::Last => last,
+            InteractionMovement::PageNext(count) => previous
                 .unwrap_or(0)
                 .saturating_add(count.max(1)),
-            Movement::PagePrevious(count) => previous
+            InteractionMovement::PagePrevious(count) => previous
                 .unwrap_or(last)
                 .saturating_sub(count.max(1)),
         };
@@ -221,7 +227,10 @@ impl<T> Rows<T> {
         };
 
         let crosses_previous_boundary =
-            matches!(movement, Movement::Previous | Movement::PagePrevious(_))
+            matches!(
+                movement,
+                InteractionMovement::Previous | InteractionMovement::PagePrevious(_)
+            )
                 && previous == Some(0);
         if crosses_previous_boundary {
             match self.boundary {
@@ -297,7 +306,8 @@ impl<T> Default for Rows<T> {
 #[cfg(test)]
 mod tests {
     use super::{
-        BoundaryBehavior, Movement, Rows, RowsAction, RowsOutcome, SelectionAfterChange,
+        BoundaryBehavior, InteractionIntent, InteractionMovement, Rows, RowsOutcome,
+        SelectionAfterChange,
     };
 
     #[test]
@@ -314,13 +324,13 @@ mod tests {
     fn movement_supports_clamp_wrap_and_exit_boundaries() {
         let mut rows = Rows::new([1, 2]);
         assert_eq!(
-            rows.handle(RowsAction::Move(Movement::Previous)),
+            rows.handle(InteractionIntent::Move(InteractionMovement::Previous)),
             RowsOutcome::Unchanged
         );
 
         rows.set_boundary(BoundaryBehavior::Wrap);
         assert!(matches!(
-            rows.handle(RowsAction::Move(Movement::Previous)),
+            rows.handle(InteractionIntent::Move(InteractionMovement::Previous)),
             RowsOutcome::Moved {
                 selected: Some(1),
                 ..
@@ -329,7 +339,7 @@ mod tests {
 
         rows.set_boundary(BoundaryBehavior::Exit);
         assert_eq!(
-            rows.handle(RowsAction::Move(Movement::Next)),
+            rows.handle(InteractionIntent::Move(InteractionMovement::Next)),
             RowsOutcome::Exit
         );
     }
@@ -349,6 +359,9 @@ mod tests {
         let mut rows = Rows::new(["zero", "one"]);
         rows.set_visible_indices([1], SelectionAfterChange::First);
 
-        assert_eq!(rows.handle(RowsAction::Select), RowsOutcome::Selected(1));
+        assert_eq!(
+            rows.handle(InteractionIntent::Select),
+            RowsOutcome::Selected(1)
+        );
     }
 }

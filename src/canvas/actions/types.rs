@@ -65,11 +65,11 @@ pub enum CanvasAction {
     /// Redo the most recently undone edit.
     Redo,
 
-    // Rows actions
+    // Contextual interaction
     /// Trigger suggestions dropdown (e.g. Tab).
     TriggerSuggestions,
-    /// Operate on the currently active collection of rows.
-    Rows(crate::RowsAction),
+    /// Route a general interaction intent through the active child hierarchy.
+    Intent(crate::InteractionIntent),
 
     // Custom actions
     /// Custom named action for application-specific behavior.
@@ -166,18 +166,30 @@ impl CanvasAction {
             Self::Undo => "undo",
             Self::Redo => "redo",
             Self::TriggerSuggestions => "trigger suggestions",
-            Self::Rows(crate::RowsAction::Move(crate::RowsMovement::Next)) => "next row",
-            Self::Rows(crate::RowsAction::Move(crate::RowsMovement::Previous)) => "previous row",
-            Self::Rows(crate::RowsAction::Move(crate::RowsMovement::First)) => "first row",
-            Self::Rows(crate::RowsAction::Move(crate::RowsMovement::Last)) => "last row",
-            Self::Rows(crate::RowsAction::Move(crate::RowsMovement::PageNext(_))) => {
-                "next page of rows"
+            Self::Intent(crate::InteractionIntent::Move(crate::InteractionMovement::Next)) => {
+                "move next"
             }
-            Self::Rows(crate::RowsAction::Move(crate::RowsMovement::PagePrevious(_))) => {
-                "previous page of rows"
+            Self::Intent(crate::InteractionIntent::Move(
+                crate::InteractionMovement::Previous,
+            )) => {
+                "move previous"
             }
-            Self::Rows(crate::RowsAction::Select) => "select row",
-            Self::Rows(crate::RowsAction::Exit) => "exit rows",
+            Self::Intent(crate::InteractionIntent::Move(crate::InteractionMovement::First)) => {
+                "move first"
+            }
+            Self::Intent(crate::InteractionIntent::Move(crate::InteractionMovement::Last)) => {
+                "move last"
+            }
+            Self::Intent(crate::InteractionIntent::Move(
+                crate::InteractionMovement::PageNext(_),
+            )) => {
+                "move next page"
+            }
+            Self::Intent(crate::InteractionIntent::Move(
+                crate::InteractionMovement::PagePrevious(_),
+            )) => "move previous page",
+            Self::Intent(crate::InteractionIntent::Select) => "select",
+            Self::Intent(crate::InteractionIntent::Exit) => "exit",
             Self::Custom(_name) => "custom action",
 
             // Mode transitions
@@ -227,13 +239,17 @@ impl CanvasAction {
         ]
     }
 
-    /// Get all row-related actions.
-    pub fn rows_actions() -> Vec<CanvasAction> {
+    /// Get all general interaction intents.
+    pub fn interaction_actions() -> Vec<CanvasAction> {
         vec![
-            Self::Rows(crate::RowsAction::Move(crate::RowsMovement::Previous)),
-            Self::Rows(crate::RowsAction::Move(crate::RowsMovement::Next)),
-            Self::Rows(crate::RowsAction::Select),
-            Self::Rows(crate::RowsAction::Exit),
+            Self::Intent(crate::InteractionIntent::Move(
+                crate::InteractionMovement::Previous,
+            )),
+            Self::Intent(crate::InteractionIntent::Move(
+                crate::InteractionMovement::Next,
+            )),
+            Self::Intent(crate::InteractionIntent::Select),
+            Self::Intent(crate::InteractionIntent::Exit),
         ]
     }
 

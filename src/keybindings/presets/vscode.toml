@@ -71,10 +71,10 @@ select_all = ["Ctrl+a"]
 
 # --- IntelliSense ---
 open_suggestions = ["Ctrl+space"]
-rows_next = ["Ctrl+n"]
-rows_previous = ["Ctrl+p"]
-rows_select = ["Enter"]
-rows_exit = ["esc"]
+move_next = ["Ctrl+n"]
+move_previous = ["Ctrl+p"]
+select = ["Enter"]
+exit = ["esc"]
 
 [nor]
 mode = "nor"
@@ -99,7 +99,7 @@ redo = ["Ctrl+y", "Ctrl+Shift+z"]
 
 [sel]
 mode = "sel"
-rows_exit = ["esc"]
+exit = ["esc"]
 move_left = ["Left"]
 move_right = ["Right"]
 move_up = ["Up"]
@@ -114,6 +114,6 @@ paste_after = ["Ctrl+v"]
 undo = ["Ctrl+z"]
 redo = ["Ctrl+y", "Ctrl+Shift+z"]
 open_suggestions = ["Ctrl+space"]
-rows_next = ["Ctrl+n"]
-rows_previous = ["Ctrl+p"]
-rows_select = ["Enter"]
+move_next = ["Ctrl+n"]
+move_previous = ["Ctrl+p"]
+select = ["Enter"]

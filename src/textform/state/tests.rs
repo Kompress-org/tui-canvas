@@ -179,10 +179,9 @@ fn all_known_key_actions() -> Vec<crate::keybindings::CanvasKeyAction> {
         PasteAfter,
         PasteBefore,
         OpenSuggestions,
-        RowsPrevious,
-        RowsNext,
-        RowsSelect,
-        RowsExit,
+        MovePrevious,
+        MoveNext,
+        Select,
         EnterDecider,
         EnterEditModeBefore,
         EnterEditModeAfter,
@@ -445,7 +444,7 @@ fn enter_with_active_suggestions_falls_back_when_apply_uses_custom_key() {
 
     let mut bindings = CanvasKeyBindings::default();
     bindings
-        .bind(AppMode::Ins, CanvasKeyAction::RowsSelect, "Ctrl+j")
+        .bind(AppMode::Ins, CanvasKeyAction::Select, "Ctrl+j")
         .unwrap();
 
     let mut form = TextFormState::new(TestProvider {

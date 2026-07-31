@@ -403,7 +403,7 @@ mod tests {
     }
 
     #[test]
-    fn builtin_presets_include_edit_mode_row_bindings() {
+    fn builtin_presets_include_contextual_interaction_bindings() {
         for bindings in [
             default_vim_action_bindings(),
             default_helix_action_bindings(),
@@ -411,16 +411,20 @@ mod tests {
         ] {
             for action in [
                 CanvasAction::TriggerSuggestions,
-                CanvasAction::Rows(crate::RowsAction::Move(crate::RowsMovement::Next)),
-                CanvasAction::Rows(crate::RowsAction::Move(crate::RowsMovement::Previous)),
-                CanvasAction::Rows(crate::RowsAction::Select),
-                CanvasAction::Rows(crate::RowsAction::Exit),
+                CanvasAction::Intent(crate::InteractionIntent::Move(
+                    crate::InteractionMovement::Next,
+                )),
+                CanvasAction::Intent(crate::InteractionIntent::Move(
+                    crate::InteractionMovement::Previous,
+                )),
+                CanvasAction::Intent(crate::InteractionIntent::Select),
+                CanvasAction::Intent(crate::InteractionIntent::Exit),
             ] {
                 assert!(
                     bindings
                         .iter()
                         .any(|binding| binding.mode == AppMode::Ins && binding.action == action),
-                    "missing edit mode row binding for {action:?}"
+                    "missing contextual interaction binding for {action:?}"
                 );
             }
         }

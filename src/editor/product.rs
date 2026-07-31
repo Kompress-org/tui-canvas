@@ -3,7 +3,7 @@ use crossterm::event::{KeyCode, KeyEvent, KeyEventKind, KeyModifiers};
 
 #[cfg(feature = "keybindings")]
 use crate::{
-    DataProvider,
+    DataProvider, InteractionIntent, InteractionMovement, IntentOutcome,
     canvas::modes::AppMode,
     editor::{EditorCore, behavior::KeybindingParadigm},
     keybindings::{CanvasKeyAction, KeyEventOutcome, KeyStroke},
@@ -58,7 +58,7 @@ pub(crate) fn handle_product_key_event<P: KeybindingProduct>(
     // key → if(condition) action1 else action2.
     //
     // This routing layer resolves it: when a suggestion dropdown
-    // is open, the preset mapping rows_select = ["Enter"]
+    // is open, the preset mapping select = ["Enter"]
     // takes priority.  Otherwise Enter moves to the next field.
     if mode == AppMode::Ins && matches!(evt.code, KeyCode::Enter) {
         #[cfg(feature = "suggestions")]
@@ -114,7 +114,7 @@ pub(crate) fn handle_product_key_event<P: KeybindingProduct>(
 
     if let Some(action) = matched {
         #[cfg(feature = "suggestions")]
-        if active_suggestion_enter && action != CanvasKeyAction::RowsSelect {
+        if active_suggestion_enter && action != CanvasKeyAction::Select {
             product.core_mut().seq_tracker.reset();
             product.core_mut().behavior_state.vim_mut().reset_count();
             product.clear_unmatched_pending();
@@ -123,6 +123,23 @@ pub(crate) fn handle_product_key_event<P: KeybindingProduct>(
 
         let count = product.take_vim_count();
         product.core_mut().seq_tracker.reset();
+        let intent = match action {
+            CanvasKeyAction::MovePrevious => {
+                Some(InteractionIntent::Move(InteractionMovement::Previous))
+            }
+            CanvasKeyAction::MoveNext => {
+                Some(InteractionIntent::Move(InteractionMovement::Next))
+            }
+            CanvasKeyAction::Select => Some(InteractionIntent::Select),
+            CanvasKeyAction::Exit => Some(InteractionIntent::Exit),
+            _ => None,
+        };
+        if let Some(intent) = intent {
+            return match product.core_mut().handle_interaction_intent(intent) {
+                IntentOutcome::Consumed => KeyEventOutcome::Consumed(None),
+                IntentOutcome::Bubble => KeyEventOutcome::NotMatched,
+            };
+        }
         return product.dispatch_product_key_action(&action, count);
     }
 

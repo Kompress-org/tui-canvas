@@ -44,10 +44,10 @@ pub(super) fn textform_action_policy(action: &CanvasKeyAction) -> TextFormAction
         | Undo
         | Redo
         | OpenSuggestions
-        | RowsPrevious
-        | RowsNext
-        | RowsSelect
-        | RowsExit
+        | MovePrevious
+        | MoveNext
+        | Select
+        | Exit
         | EnterEditModeBefore
         | EnterEditModeAfter
         | ExitEditMode
@@ -87,7 +87,6 @@ pub(super) fn textform_action_policy(action: &CanvasKeyAction) -> TextFormAction
         }
 
         EnterDecider
-        | Exit
         | SearchNext
         | SearchPrev
         | SelectAll

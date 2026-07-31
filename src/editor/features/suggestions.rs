@@ -2,8 +2,8 @@
 
 use crate::editor::EditorCore;
 use crate::{
-    DataProvider, RowsAction, RowsBoundaryBehavior, RowsMovement, RowsOutcome,
-    RowsSelectionAfterChange, SuggestionItem, SuggestionQuery,
+    DataProvider, InteractionIntent, InteractionMovement, IntentOutcome, RowsBoundaryBehavior,
+    RowsOutcome, RowsSelectionAfterChange, SuggestionItem, SuggestionQuery,
 };
 
 impl<D: DataProvider> EditorCore<D> {
@@ -253,35 +253,21 @@ impl<D: DataProvider> EditorCore<D> {
     }
 
     pub fn suggestions_next(&mut self) {
-        self.handle_suggestion_rows_action(RowsAction::Move(RowsMovement::Next));
+        self.handle_suggestion_intent(InteractionIntent::Move(InteractionMovement::Next));
     }
 
     pub fn suggestions_prev(&mut self) {
-        self.handle_suggestion_rows_action(RowsAction::Move(RowsMovement::Previous));
+        self.handle_suggestion_intent(InteractionIntent::Move(
+            InteractionMovement::Previous,
+        ));
     }
 
-    pub fn handle_suggestion_rows_action(&mut self, action: RowsAction) -> RowsOutcome {
-        if !self.ui_state.suggestions.is_active || self.suggestions.is_empty() {
-            if matches!(action, RowsAction::Exit) {
-                self.dismiss_suggestions();
-                return RowsOutcome::Exit;
-            }
-            if !matches!(action, RowsAction::Move(_)) {
-                return RowsOutcome::Unchanged;
-            }
-            if !self.fetch_and_open_suggestions() {
-                return RowsOutcome::Unchanged;
-            }
-            if matches!(action, RowsAction::Move(RowsMovement::Previous)) {
-                let outcome = self
-                    .suggestions
-                    .handle(RowsAction::Move(RowsMovement::Last));
-                self.update_inline_completion();
-                return outcome;
-            }
+    pub fn handle_suggestion_intent(&mut self, intent: InteractionIntent) -> IntentOutcome {
+        if !self.ui_state.suggestions.is_active {
+            return IntentOutcome::Bubble;
         }
 
-        let outcome = self.suggestions.handle(action);
+        let outcome = self.suggestions.handle(intent);
         match outcome {
             RowsOutcome::Moved { .. } => self.update_inline_completion(),
             RowsOutcome::Selected(_) => {
@@ -290,7 +276,7 @@ impl<D: DataProvider> EditorCore<D> {
             RowsOutcome::Exit => self.dismiss_suggestions(),
             RowsOutcome::Unchanged => {}
         }
-        outcome
+        IntentOutcome::Consumed
     }
 
     pub fn apply_suggestion(&mut self) -> Option<String> {
