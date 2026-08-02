@@ -21,7 +21,7 @@ pub mod data_provider;
 pub mod editor;
 pub mod field_semantic;
 pub mod integration;
-pub mod rows;
+pub mod choice;
 
 #[cfg(feature = "jiff")]
 pub mod jiff;
@@ -89,10 +89,12 @@ pub use field_semantic::{
     FieldSemantic, FieldSemanticDiagnostic, FieldSemanticDiagnosticSeverity,
     FieldSemanticInputCapacity,
 };
-pub use rows::{
-    BoundaryBehavior as RowsBoundaryBehavior, InteractionIntent, InteractionMovement,
-    IntentOutcome, Rows, RowsOutcome,
-    SelectionAfterChange as RowsSelectionAfterChange,
+pub use choice::{
+    ChoiceEffect, ChoiceLifecycle, ChoiceSurface, History, HistoryOutcome,
+    InteractionController, InteractionIntent, InteractionMovement, InteractionResponse,
+    Propagation, RowBoundary, RowCursor, RowSelection, Rows, RowsBoundaryBehavior, RowsChange,
+    RowsOutcome, RowsProjectionError, RowsSelectionAfterChange, RowsUnchangedReason, RowsViewport,
+    SourceIndex, StateChange, VisibleIndex, route_child_first,
 };
 #[cfg(feature = "jiff")]
 pub use jiff::{JiffDateOrder, JiffField, JiffFieldType, JiffInputError};

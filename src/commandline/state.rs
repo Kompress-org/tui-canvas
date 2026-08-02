@@ -1,4 +1,4 @@
-use crate::TextInputState;
+use crate::{History, HistoryOutcome, TextInputState};
 
 /// Active prompt mode for the command line.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -66,7 +66,7 @@ pub enum CommandLineEventOutcome {
     Submitted(CommandLineSubmit),
 }
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 struct CommandLineHistoryEntry {
     mode: CommandLineMode,
     input: String,
@@ -75,9 +75,7 @@ struct CommandLineHistoryEntry {
 pub struct CommandLineState {
     pub(crate) input: TextInputState,
     pub(crate) mode: Option<CommandLineMode>,
-    history: Vec<CommandLineHistoryEntry>,
-    history_cursor: Option<usize>,
-    history_limit: usize,
+    history: History<CommandLineHistoryEntry>,
 }
 
 impl Default for CommandLineState {
@@ -85,9 +83,11 @@ impl Default for CommandLineState {
         Self {
             input: TextInputState::default(),
             mode: None,
-            history: Vec::new(),
-            history_cursor: None,
-            history_limit: 100,
+            history: {
+                let mut history = History::new();
+                history.set_restore_draft(false);
+                history
+            },
         }
     }
 }
@@ -121,7 +121,7 @@ impl CommandLineState {
     /// Replace the current input and reset history navigation.
     pub fn set_input<S: Into<String>>(&mut self, input: S) {
         self.input.set_text(input);
-        self.history_cursor = None;
+        self.history.reset_navigation();
     }
 
     /// Access the embedded single-line text input state.
@@ -136,17 +136,12 @@ impl CommandLineState {
 
     /// Maximum number of submitted entries retained in history.
     pub fn history_limit(&self) -> usize {
-        self.history_limit
+        self.history.limit()
     }
 
     /// Set the maximum number of submitted entries retained in history.
     pub fn set_history_limit(&mut self, limit: usize) {
-        self.history_limit = limit;
-        if self.history.len() > limit {
-            let extra = self.history.len() - limit;
-            self.history.drain(0..extra);
-        }
-        self.history_cursor = None;
+        self.history.set_limit(limit);
     }
 
     /// Open the command line in the requested mode with empty input.
@@ -154,7 +149,7 @@ impl CommandLineState {
         self.mode = Some(mode);
         self.input.set_text("");
         self.input.enter_edit_mode();
-        self.history_cursor = None;
+        self.history.reset_navigation();
     }
 
     /// Open the command line in the requested mode with prefilled input.
@@ -162,7 +157,7 @@ impl CommandLineState {
         self.mode = Some(mode);
         self.input.set_text(input);
         self.input.enter_edit_mode();
-        self.history_cursor = None;
+        self.history.reset_navigation();
     }
 
     /// Open `:` command mode.
@@ -193,7 +188,7 @@ impl CommandLineState {
     pub fn close(&mut self) {
         self.mode = None;
         self.input.set_text("");
-        self.history_cursor = None;
+        self.history.reset_navigation();
     }
 
     /// Submit the active command-line input.
@@ -221,12 +216,15 @@ impl CommandLineState {
         if !self.is_active() || self.history.is_empty() {
             return CommandLineEventOutcome::Ignored;
         }
-
-        let next = self
-            .history_cursor
-            .map(|idx| idx.saturating_sub(1))
-            .unwrap_or_else(|| self.history.len().saturating_sub(1));
-        self.apply_history_entry(next)
+        let draft = CommandLineHistoryEntry {
+            mode: self.mode.expect("active command line has a mode"),
+            input: self.input().to_string(),
+        };
+        match self.history.previous(draft) {
+            HistoryOutcome::Recalled(entry) => self.apply_history_entry(entry),
+            HistoryOutcome::RestoredDraft(entry) => self.apply_history_entry(entry),
+            HistoryOutcome::Unchanged => CommandLineEventOutcome::Ignored,
+        }
     }
 
     /// Move to the next history entry.
@@ -235,44 +233,28 @@ impl CommandLineState {
             return CommandLineEventOutcome::Ignored;
         }
 
-        let Some(cursor) = self.history_cursor else {
+        if !self.history.is_navigating() {
             return CommandLineEventOutcome::Ignored;
-        };
-
-        if cursor + 1 >= self.history.len() {
-            self.history_cursor = None;
-            self.input.set_text("");
-            return CommandLineEventOutcome::Handled;
         }
-
-        self.apply_history_entry(cursor + 1)
+        match self.history.next() {
+            HistoryOutcome::Recalled(entry) | HistoryOutcome::RestoredDraft(entry) => {
+                self.apply_history_entry(entry)
+            }
+            HistoryOutcome::Unchanged => {
+                self.input.set_text("");
+                CommandLineEventOutcome::Handled
+            }
+        }
     }
 
-    fn apply_history_entry(&mut self, idx: usize) -> CommandLineEventOutcome {
-        let Some(entry) = self.history.get(idx).cloned() else {
-            return CommandLineEventOutcome::Ignored;
-        };
-
+    fn apply_history_entry(&mut self, entry: CommandLineHistoryEntry) -> CommandLineEventOutcome {
         self.mode = Some(entry.mode);
         self.input.set_text(entry.input);
-        self.history_cursor = Some(idx);
         CommandLineEventOutcome::Handled
     }
 
     fn push_history(&mut self, mode: CommandLineMode, input: String) {
-        if self
-            .history
-            .last()
-            .map(|entry| entry.mode == mode && entry.input == input)
-            .unwrap_or(false)
-        {
-            return;
-        }
-
         self.history.push(CommandLineHistoryEntry { mode, input });
-        if self.history.len() > self.history_limit {
-            self.history.remove(0);
-        }
     }
 
     #[cfg(feature = "gui")]

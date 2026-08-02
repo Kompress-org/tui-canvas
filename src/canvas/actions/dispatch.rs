@@ -2,7 +2,9 @@
 //! Provides the typed dispatcher that maps CanvasAction → TextFormState method calls.
 
 use super::types::{ActionResult, CanvasAction};
-use crate::{DataProvider, InteractionIntent, IntentOutcome};
+use crate::{
+    DataProvider, InteractionIntent, InteractionResponse, StateChange,
+};
 use crate::editor::EditorCore;
 use std::fmt::Display;
 
@@ -17,25 +19,28 @@ impl<D: DataProvider> EditorCore<D> {
     pub fn handle_interaction_intent(
         &mut self,
         intent: InteractionIntent,
-    ) -> IntentOutcome {
+    ) -> InteractionResponse<()> {
         #[cfg(feature = "suggestions")]
-        if self.handle_suggestion_intent(intent) == IntentOutcome::Consumed {
-            return IntentOutcome::Consumed;
+        {
+            let response = self.handle_suggestion_intent(intent);
+            if response.is_stopped() {
+                return response;
+            }
         }
 
         if !matches!(intent, InteractionIntent::Exit) {
-            return IntentOutcome::Bubble;
+            return InteractionResponse::continue_with(intent);
         }
 
         if self.is_highlight_mode() {
             self.exit_highlight_mode();
-            return IntentOutcome::Consumed;
+            return InteractionResponse::stop(StateChange::Changed);
         }
         if self.mode() == crate::canvas::modes::AppMode::Ins {
             let _ = self.exit_edit_mode();
-            return IntentOutcome::Consumed;
+            return InteractionResponse::stop(StateChange::Changed);
         }
-        IntentOutcome::Bubble
+        InteractionResponse::continue_with(intent)
     }
 
     /// Execute a CanvasAction on this editor instance.

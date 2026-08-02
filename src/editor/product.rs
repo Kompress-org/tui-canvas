@@ -3,7 +3,7 @@ use crossterm::event::{KeyCode, KeyEvent, KeyEventKind, KeyModifiers};
 
 #[cfg(feature = "keybindings")]
 use crate::{
-    DataProvider, InteractionIntent, InteractionMovement, IntentOutcome,
+    DataProvider, InteractionIntent, InteractionMovement, Propagation,
     canvas::modes::AppMode,
     editor::{EditorCore, behavior::KeybindingParadigm},
     keybindings::{CanvasKeyAction, KeyEventOutcome, KeyStroke},
@@ -136,8 +136,10 @@ pub(crate) fn handle_product_key_event<P: KeybindingProduct>(
         };
         if let Some(intent) = intent {
             return match product.core_mut().handle_interaction_intent(intent) {
-                IntentOutcome::Consumed => KeyEventOutcome::Consumed(None),
-                IntentOutcome::Bubble => KeyEventOutcome::NotMatched,
+                response if matches!(response.propagation, Propagation::Stop) => {
+                    KeyEventOutcome::Consumed(None)
+                }
+                _ => KeyEventOutcome::NotMatched,
             };
         }
         return product.dispatch_product_key_action(&action, count);

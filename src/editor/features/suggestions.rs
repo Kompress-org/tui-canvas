@@ -2,8 +2,9 @@
 
 use crate::editor::EditorCore;
 use crate::{
-    DataProvider, InteractionIntent, InteractionMovement, IntentOutcome, RowsBoundaryBehavior,
-    RowsOutcome, RowsSelectionAfterChange, SuggestionItem, SuggestionQuery,
+    ChoiceEffect, DataProvider, InteractionController, InteractionIntent, InteractionMovement,
+    InteractionResponse, RowsBoundaryBehavior, RowsSelectionAfterChange,
+    StateChange, SuggestionItem, SuggestionQuery,
 };
 
 impl<D: DataProvider> EditorCore<D> {
@@ -82,7 +83,8 @@ impl<D: DataProvider> EditorCore<D> {
         self.ui_state.open_suggestions(field_index);
         self.ui_state.suggestions.active_query = Some(query.query.clone());
         self.ui_state.suggestions.replace_range = query.replace_range;
-        self.suggestions.clear();
+        self.suggestions.begin_loading();
+        self.suggestions.rows_mut().clear();
         self.ui_state.suggestions.completion_text = None;
     }
 
@@ -110,7 +112,7 @@ impl<D: DataProvider> EditorCore<D> {
             .active_query
             .as_deref()
             .unwrap_or_else(|| self.current_text());
-        let sugg = self.suggestions.selected()?;
+        let sugg = self.suggestions.rows().selected()?;
         if let Some(rest) = sugg.value_to_store.strip_prefix(typed) {
             if !rest.is_empty() {
                 return Some(rest.to_string());
@@ -146,10 +148,14 @@ impl<D: DataProvider> EditorCore<D> {
     pub fn apply_suggestions(&mut self, items: Vec<SuggestionItem>) {
         self.ui_state.suggestions.is_loading = false;
         self.suggestions
+            .rows_mut()
             .replace(items, RowsSelectionAfterChange::First);
-        self.suggestions.set_boundary(RowsBoundaryBehavior::Wrap);
+        self.suggestions
+            .rows_mut()
+            .set_boundary(RowsBoundaryBehavior::Wrap);
+        self.suggestions.activate();
 
-        if !self.suggestions.is_empty() {
+        if !self.suggestions.rows().is_empty() {
             self.update_inline_completion();
         } else {
             self.ui_state.suggestions.completion_text = None;
@@ -161,10 +167,14 @@ impl<D: DataProvider> EditorCore<D> {
     pub fn update_suggestions(&mut self, items: Vec<SuggestionItem>) {
         self.ui_state.suggestions.is_loading = false;
         self.suggestions
+            .rows_mut()
             .replace(items, RowsSelectionAfterChange::KeepVisibleIndex);
-        self.suggestions.set_boundary(RowsBoundaryBehavior::Wrap);
+        self.suggestions
+            .rows_mut()
+            .set_boundary(RowsBoundaryBehavior::Wrap);
+        self.suggestions.activate();
 
-        if !self.suggestions.is_empty() {
+        if !self.suggestions.rows().is_empty() {
             self.update_inline_completion();
         } else {
             self.ui_state.suggestions.completion_text = None;
@@ -175,7 +185,8 @@ impl<D: DataProvider> EditorCore<D> {
     #[cfg(feature = "suggestions")]
     pub fn dismiss_suggestions(&mut self) {
         self.ui_state.close_suggestions();
-        self.suggestions.clear();
+        self.suggestions.deactivate();
+        self.suggestions.rows_mut().clear();
         self.ui_state.suggestions.completion_text = None;
     }
 
@@ -262,25 +273,62 @@ impl<D: DataProvider> EditorCore<D> {
         ));
     }
 
-    pub fn handle_suggestion_intent(&mut self, intent: InteractionIntent) -> IntentOutcome {
-        if !self.ui_state.suggestions.is_active {
-            return IntentOutcome::Bubble;
+    pub fn handle_suggestion_intent(
+        &mut self,
+        intent: InteractionIntent,
+    ) -> InteractionResponse<()> {
+        if !self.suggestions.is_active() {
+            let movement = match intent {
+                InteractionIntent::Move(InteractionMovement::Next) => {
+                    Some(InteractionMovement::Next)
+                }
+                InteractionIntent::Move(InteractionMovement::Previous) => {
+                    Some(InteractionMovement::Previous)
+                }
+                _ => None,
+            };
+            let Some(movement) = movement else {
+                return InteractionResponse::continue_with(intent);
+            };
+            if !self.fetch_and_open_suggestions() {
+                return InteractionResponse::continue_with(intent);
+            }
+            let response = self
+                .suggestions
+                .interact(InteractionIntent::Move(movement));
+            if response.change == StateChange::Changed {
+                self.update_inline_completion();
+            }
+            return InteractionResponse::stop(StateChange::Changed);
         }
 
-        let outcome = self.suggestions.handle(intent);
-        match outcome {
-            RowsOutcome::Moved { .. } => self.update_inline_completion(),
-            RowsOutcome::Selected(_) => {
-                let _ = self.apply_suggestion();
-            }
-            RowsOutcome::Exit => self.dismiss_suggestions(),
-            RowsOutcome::Unchanged => {}
+        let response = self.suggestions.interact(intent);
+        if response.change == StateChange::Changed {
+            self.update_inline_completion();
         }
-        IntentOutcome::Consumed
+        let mut changed = response.change;
+        for effect in response.effects {
+            match effect {
+                ChoiceEffect::Selected(_) => {
+                    if self.apply_suggestion().is_some() {
+                        changed = StateChange::Changed;
+                    }
+                }
+                ChoiceEffect::ExitRequested => {
+                    self.dismiss_suggestions();
+                    changed = StateChange::Changed;
+                }
+            }
+        }
+        InteractionResponse {
+            propagation: response.propagation,
+            change: changed,
+            effects: Vec::new(),
+        }
     }
 
     pub fn apply_suggestion(&mut self) -> Option<String> {
-        if let Some(suggestion) = self.suggestions.selected().cloned() {
+        if let Some(suggestion) = self.suggestions.rows().selected().cloned() {
             let field_index = self.ui_state.current_field;
             let query = SuggestionQuery {
                 query: self
@@ -303,7 +351,7 @@ impl<D: DataProvider> EditorCore<D> {
             self.set_cursor_raw(cursor);
 
             self.dismiss_suggestions();
-            self.suggestions.clear();
+            self.suggestions.rows_mut().clear();
 
             #[cfg(feature = "validation")]
             {
