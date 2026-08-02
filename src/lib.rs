@@ -90,11 +90,10 @@ pub use field_semantic::{
     FieldSemanticInputCapacity,
 };
 pub use choice::{
-    ChoiceEffect, ChoiceLifecycle, ChoiceSurface, History, HistoryOutcome,
-    InteractionController, InteractionIntent, InteractionMovement, InteractionResponse,
-    Propagation, RowBoundary, RowCursor, RowSelection, Rows, RowsBoundaryBehavior, RowsChange,
+    ChoiceLifecycle, ChoiceOutcome, ChoiceSurface, History, HistoryOutcome, InteractionIntent,
+    InteractionMovement, RowBoundary, RowCursor, RowSelection, Rows, RowsBoundaryBehavior, RowsChange,
     RowsOutcome, RowsProjectionError, RowsSelectionAfterChange, RowsUnchangedReason, RowsViewport,
-    SourceIndex, StateChange, VisibleIndex, route_child_first,
+    SourceIndex, VisibleIndex,
 };
 #[cfg(feature = "jiff")]
 pub use jiff::{JiffDateOrder, JiffField, JiffFieldType, JiffInputError};

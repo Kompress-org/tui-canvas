@@ -1,8 +1,8 @@
 //! Reusable lifecycle around selectable rows.
 
 use super::{
-    InteractionController, InteractionIntent, InteractionResponse, Propagation,
-    RowSelection, Rows, RowsOutcome, StateChange,
+    InteractionIntent, InteractionMovement, RowBoundary, RowSelection, Rows, RowsOutcome,
+    RowsUnchangedReason,
 };
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -14,9 +14,24 @@ pub enum ChoiceLifecycle {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum ChoiceEffect {
-    Selected(RowSelection),
+pub enum ChoiceOutcome {
+    Inactive,
+    Moved {
+        previous: Option<RowSelection>,
+        selected: RowSelection,
+    },
+    Selected {
+        selection: RowSelection,
+    },
+    BoundaryReached {
+        boundary: RowBoundary,
+        movement: InteractionMovement,
+        selection: Option<RowSelection>,
+    },
     ExitRequested,
+    Unchanged {
+        reason: RowsUnchangedReason,
+    },
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -68,6 +83,30 @@ impl<T> ChoiceSurface<T> {
     pub fn into_rows(self) -> Rows<T> {
         self.rows
     }
+
+    pub fn handle(&mut self, intent: InteractionIntent) -> ChoiceOutcome {
+        if !self.is_active() {
+            return ChoiceOutcome::Inactive;
+        }
+
+        match self.rows.handle(intent) {
+            RowsOutcome::Moved { previous, selected } => {
+                ChoiceOutcome::Moved { previous, selected }
+            }
+            RowsOutcome::Selected { selection } => ChoiceOutcome::Selected { selection },
+            RowsOutcome::BoundaryReached {
+                boundary,
+                movement,
+                selection,
+            } => ChoiceOutcome::BoundaryReached {
+                boundary,
+                movement,
+                selection,
+            },
+            RowsOutcome::ExitRequested => ChoiceOutcome::ExitRequested,
+            RowsOutcome::Unchanged { reason } => ChoiceOutcome::Unchanged { reason },
+        }
+    }
 }
 
 impl<T> Default for ChoiceSurface<T> {
@@ -76,51 +115,17 @@ impl<T> Default for ChoiceSurface<T> {
     }
 }
 
-impl<T> InteractionController for ChoiceSurface<T> {
-    type Effect = ChoiceEffect;
-
-    fn interact(
-        &mut self,
-        intent: InteractionIntent,
-    ) -> InteractionResponse<Self::Effect> {
-        if !self.is_active() {
-            return InteractionResponse::continue_with(intent);
-        }
-
-        match self.rows.handle(intent) {
-            RowsOutcome::Moved { .. } => InteractionResponse::stop(StateChange::Changed),
-            RowsOutcome::Selected { selection } => {
-                InteractionResponse::stop(StateChange::Unchanged)
-                    .with_effect(ChoiceEffect::Selected(selection))
-            }
-            RowsOutcome::ExitRequested => InteractionResponse::stop(StateChange::Unchanged)
-                .with_effect(ChoiceEffect::ExitRequested),
-            RowsOutcome::BoundaryReached { .. } | RowsOutcome::Unchanged { .. } => {
-                InteractionResponse {
-                    propagation: Propagation::Continue(intent),
-                    change: StateChange::Unchanged,
-                    effects: Vec::new(),
-                }
-            }
-        }
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::InteractionMovement;
 
     #[test]
-    fn inactive_choices_continue_and_active_choices_handle_rows() {
+    fn inactive_choices_report_inactive_and_active_choices_handle_rows() {
         let mut choices = ChoiceSurface::new(Rows::new([1, 2]));
         let intent = InteractionIntent::Move(InteractionMovement::Next);
-        assert!(matches!(
-            choices.interact(intent).propagation,
-            Propagation::Continue(_)
-        ));
+        assert_eq!(choices.handle(intent), ChoiceOutcome::Inactive);
         choices.activate();
-        assert!(choices.interact(intent).is_stopped());
+        assert!(matches!(choices.handle(intent), ChoiceOutcome::Moved { .. }));
         assert_eq!(choices.rows().selected_visible_index(), Some(1));
     }
 }

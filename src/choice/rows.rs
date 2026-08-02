@@ -1,23 +1,7 @@
 //! Deterministic state and actions for an ordered collection of choices.
 
 use std::collections::HashSet;
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub enum InteractionMovement {
-    Next,
-    Previous,
-    First,
-    Last,
-    PageNext(usize),
-    PagePrevious(usize),
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub enum InteractionIntent {
-    Move(InteractionMovement),
-    Select,
-    Exit,
-}
+use super::{InteractionIntent, InteractionMovement};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub struct SourceIndex(usize);

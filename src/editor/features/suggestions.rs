@@ -2,9 +2,8 @@
 
 use crate::editor::EditorCore;
 use crate::{
-    ChoiceEffect, DataProvider, InteractionController, InteractionIntent, InteractionMovement,
-    InteractionResponse, RowsBoundaryBehavior, RowsSelectionAfterChange,
-    StateChange, SuggestionItem, SuggestionQuery,
+    ChoiceOutcome, DataProvider, InteractionIntent, InteractionMovement, RowsBoundaryBehavior,
+    RowsSelectionAfterChange, SuggestionItem, SuggestionQuery,
 };
 
 impl<D: DataProvider> EditorCore<D> {
@@ -276,7 +275,7 @@ impl<D: DataProvider> EditorCore<D> {
     pub fn handle_suggestion_intent(
         &mut self,
         intent: InteractionIntent,
-    ) -> InteractionResponse<()> {
+    ) -> bool {
         if !self.suggestions.is_active() {
             let movement = match intent {
                 InteractionIntent::Move(InteractionMovement::Next) => {
@@ -288,42 +287,36 @@ impl<D: DataProvider> EditorCore<D> {
                 _ => None,
             };
             let Some(movement) = movement else {
-                return InteractionResponse::continue_with(intent);
+                return false;
             };
             if !self.fetch_and_open_suggestions() {
-                return InteractionResponse::continue_with(intent);
+                return false;
             }
-            let response = self
-                .suggestions
-                .interact(InteractionIntent::Move(movement));
-            if response.change == StateChange::Changed {
+            if matches!(
+                self.suggestions.handle(InteractionIntent::Move(movement)),
+                ChoiceOutcome::Moved { .. }
+            ) {
                 self.update_inline_completion();
             }
-            return InteractionResponse::stop(StateChange::Changed);
+            return true;
         }
 
-        let response = self.suggestions.interact(intent);
-        if response.change == StateChange::Changed {
-            self.update_inline_completion();
-        }
-        let mut changed = response.change;
-        for effect in response.effects {
-            match effect {
-                ChoiceEffect::Selected(_) => {
-                    if self.apply_suggestion().is_some() {
-                        changed = StateChange::Changed;
-                    }
-                }
-                ChoiceEffect::ExitRequested => {
-                    self.dismiss_suggestions();
-                    changed = StateChange::Changed;
-                }
+        match self.suggestions.handle(intent) {
+            ChoiceOutcome::Moved { .. } => {
+                self.update_inline_completion();
+                true
             }
-        }
-        InteractionResponse {
-            propagation: response.propagation,
-            change: changed,
-            effects: Vec::new(),
+            ChoiceOutcome::Selected { .. } => {
+                let _ = self.apply_suggestion();
+                true
+            }
+            ChoiceOutcome::ExitRequested => {
+                self.dismiss_suggestions();
+                true
+            }
+            ChoiceOutcome::Inactive
+            | ChoiceOutcome::BoundaryReached { .. }
+            | ChoiceOutcome::Unchanged { .. } => false,
         }
     }
 
