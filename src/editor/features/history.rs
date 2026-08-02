@@ -108,7 +108,7 @@ impl<D: DataProvider> EditorCore<D> {
             }
         }
         #[cfg(feature = "suggestions")]
-        self.ui_state.close_suggestions();
+        self.dismiss_suggestions();
     }
 
     /// Undo the most recent edit (or run). Returns `false` if there is nothing

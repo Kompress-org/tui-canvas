@@ -25,13 +25,11 @@ pub fn render_suggestions_dropdown<T: CanvasTheme, D: DataProvider>(
     theme: &T,
     editor: &EditorCore<D>,
 ) {
-    let ui_state = editor.ui_state();
-
-    if !ui_state.is_suggestions_active() {
+    if !editor.is_suggestions_open() {
         return;
     }
 
-    if ui_state.suggestions.is_loading {
+    if editor.is_suggestions_loading() {
         render_loading_indicator(f, frame_area, input_rect, theme);
     } else if !editor.suggestions().is_empty() {
         render_suggestions_dropdown_list(

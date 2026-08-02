@@ -101,7 +101,7 @@ fn render_canvas_with_options_inner<T: CanvasTheme, D: DataProvider>(
         convert_selection_to_highlight(editor, editor.ui_state().selection_state());
 
     #[cfg(feature = "suggestions")]
-    let active_completion = if editor.ui_state().is_suggestions_active()
+    let active_completion = if editor.is_suggestions_open()
         && editor.ui_state().suggestions.active_field == Some(editor.ui_state().current_field())
     {
         editor.ui_state().suggestions.completion_text.clone()

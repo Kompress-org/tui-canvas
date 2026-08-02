@@ -63,7 +63,7 @@ pub(crate) fn handle_product_key_event<P: KeybindingProduct>(
     if mode == AppMode::Ins && matches!(evt.code, KeyCode::Enter) {
         #[cfg(feature = "suggestions")]
         {
-            if !product.core().is_suggestions_active() {
+            if !product.core().is_suggestions_open() {
                 return product.handle_insert_enter();
             }
         }
@@ -86,7 +86,7 @@ pub(crate) fn handle_product_key_event<P: KeybindingProduct>(
     #[cfg(feature = "suggestions")]
     let active_suggestion_enter = mode == AppMode::Ins
         && matches!(evt.code, KeyCode::Enter)
-        && product.core().is_suggestions_active();
+        && product.core().is_suggestions_open();
 
     let stroke = KeyStroke {
         code: evt.code,

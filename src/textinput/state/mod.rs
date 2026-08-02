@@ -706,10 +706,12 @@ impl<P: TextInputDataProvider> TextInputState<P> {
         self.form.trigger_suggestions()
     }
 
+    /// Apply results only when a suggestions request is open; otherwise does nothing.
     pub fn apply_suggestions(&mut self, items: Vec<crate::SuggestionItem>) {
         self.form.apply_suggestions(items);
     }
 
+    /// Update results only when a suggestions request is open; otherwise does nothing.
     pub fn update_suggestions(&mut self, items: Vec<crate::SuggestionItem>) {
         self.form.update_suggestions(items);
     }
@@ -734,12 +736,12 @@ impl<P: TextInputDataProvider> TextInputState<P> {
         self.form.apply_suggestion()
     }
 
-    pub fn is_suggestions_active(&self) -> bool {
-        self.form.is_suggestions_active()
+    pub fn is_suggestions_open(&self) -> bool {
+        self.form.is_suggestions_open()
     }
 
     pub fn is_suggestions_loading(&self) -> bool {
-        self.form.ui_state().is_suggestions_loading()
+        self.form.core().is_suggestions_loading()
     }
 
     pub fn dropdown_suggestions(&self) -> &[crate::SuggestionItem] {

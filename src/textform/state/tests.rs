@@ -429,7 +429,7 @@ fn escape_closes_active_rows_before_exiting_edit_mode() {
     let outcome = form.handle_key_event(KeyEvent::new(KeyCode::Esc, KeyModifiers::NONE));
 
     assert_eq!(outcome, KeyEventOutcome::Consumed(None));
-    assert!(!form.is_suggestions_active());
+    assert!(!form.is_suggestions_open());
     assert_eq!(form.mode(), crate::canvas::modes::AppMode::Ins);
 
     let _ = form.handle_key_event(KeyEvent::new(KeyCode::Esc, KeyModifiers::NONE));
@@ -455,10 +455,10 @@ fn escape_peels_suggestions_then_highlight_mode_one_layer_per_press() {
 
     form.open_suggestions(0);
     form.apply_suggestions(vec![crate::SuggestionItem::new("abcx", "abcx")]);
-    assert!(form.is_suggestions_active());
+    assert!(form.is_suggestions_open());
 
     let _ = form.handle_key_event(KeyEvent::new(KeyCode::Esc, KeyModifiers::NONE));
-    assert!(!form.is_suggestions_active());
+    assert!(!form.is_suggestions_open());
     assert_eq!(
         form.mode(),
         AppMode::Sel,
@@ -1120,12 +1120,12 @@ fn suggesting_form() -> TextFormState<SuggestingProvider> {
 #[test]
 fn moving_next_opens_a_closed_dropdown() {
     let mut form = suggesting_form();
-    assert!(!form.is_suggestions_active());
+    assert!(!form.is_suggestions_open());
 
     form.suggestions_next();
 
     assert!(
-        form.is_suggestions_active(),
+        form.is_suggestions_open(),
         "a downward move with no dropdown open must fetch and open one"
     );
     assert_eq!(form.suggestions().len(), 3);
@@ -1135,12 +1135,12 @@ fn moving_next_opens_a_closed_dropdown() {
 #[test]
 fn moving_previous_opens_a_closed_dropdown_on_the_last_entry() {
     let mut form = suggesting_form();
-    assert!(!form.is_suggestions_active());
+    assert!(!form.is_suggestions_open());
 
     form.suggestions_prev();
 
     assert!(
-        form.is_suggestions_active(),
+        form.is_suggestions_open(),
         "an upward move with no dropdown open must fetch and open one"
     );
     assert_eq!(
@@ -1196,13 +1196,13 @@ fn moving_before_the_first_entry_wraps_to_the_last() {
 fn an_open_dropdown_survives_a_move_that_finds_no_new_entry() {
     let mut form = suggesting_form();
     form.suggestions_next();
-    assert!(form.is_suggestions_active());
+    assert!(form.is_suggestions_open());
 
     for _ in 0..10 {
         form.suggestions_next();
     }
     assert!(
-        form.is_suggestions_active(),
+        form.is_suggestions_open(),
         "repeated movement must never close the dropdown"
     );
 }

@@ -286,8 +286,8 @@ impl<D: DataProvider> AutoCursorTextForm<D> {
         self.editor.apply_suggestion()
     }
 
-    fn is_suggestions_active(&self) -> bool {
-        self.editor.is_suggestions_active()
+    fn is_suggestions_open(&self) -> bool {
+        self.editor.is_suggestions_open()
     }
 
     fn suggestions(&self) -> &[SuggestionItem] {
@@ -555,7 +555,7 @@ fn handle_key_press(
     match (mode, key, modifiers) {
         // Tab triggered suggestions handling
         (_, KeyCode::Tab, _) => {
-            if editor.is_suggestions_active() {
+            if editor.is_suggestions_open() {
                 // Cycle through suggestions
                 editor.suggestions_next();
                 editor.set_debug_message("📍 Next suggestion".to_string());
@@ -573,7 +573,7 @@ fn handle_key_press(
 
         // Enter: Apply suggestion or move to next field
         (_, KeyCode::Enter, _) => {
-            if editor.is_suggestions_active() {
+            if editor.is_suggestions_open() {
                 if let Some(applied) = editor.apply_suggestion() {
                     editor.set_debug_message(format!("✅ Selected: {applied}"));
                 } else {
@@ -589,7 +589,7 @@ fn handle_key_press(
 
         // Escape: Dismiss suggestions or exit mode
         (_, KeyCode::Esc, _) => {
-            if editor.is_suggestions_active() {
+            if editor.is_suggestions_open() {
                 editor.dismiss_suggestions();
                 editor.set_debug_message("❌ Suggestions closed".to_string());
             } else {
@@ -759,13 +759,13 @@ fn handle_key_press(
         // Delete operations autofetch when suggestions active
         (AppMode::Ins, KeyCode::Backspace, _) => {
             editor.delete_backward()?;
-            if editor.is_suggestions_active() {
+            if editor.is_suggestions_open() {
                 editor.trigger_and_fetch_suggestions(suggestions_provider);
             }
         }
         (AppMode::Ins, KeyCode::Delete, _) => {
             editor.delete_forward()?;
-            if editor.is_suggestions_active() {
+            if editor.is_suggestions_open() {
                 editor.trigger_and_fetch_suggestions(suggestions_provider);
             }
         }
@@ -783,7 +783,7 @@ fn handle_key_press(
         // Character input autofetch when suggestions active
         (AppMode::Ins, KeyCode::Char(c), m) if !m.contains(KeyModifiers::CONTROL) => {
             editor.insert_char(c)?;
-            if editor.is_suggestions_active() {
+            if editor.is_suggestions_open() {
                 editor.trigger_and_fetch_suggestions(suggestions_provider);
             }
         }
@@ -905,8 +905,8 @@ fn render_status_and_help(
         _ => "NORMAL █ (block cursor)",
     };
 
-    let suggestions_info = if editor.is_suggestions_active() {
-        if editor.editor.ui_state().is_suggestions_loading() {
+    let suggestions_info = if editor.is_suggestions_open() {
+        if editor.editor.is_suggestions_loading() {
             " | ⏳ Loading suggestions...".to_string()
         } else if !editor.suggestions().is_empty() {
             format!(" | ✨ {} suggestions", editor.suggestions().len())

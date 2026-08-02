@@ -53,10 +53,8 @@ pub struct EditorState {
 
 #[cfg(feature = "suggestions")]
 #[derive(Debug, Clone)]
-/// Internal suggestions UI state used to manage the suggestions dropdown.
+/// Query and completion context for suggestions; `ChoiceSurface` owns lifecycle.
 pub struct SuggestionsUIState {
-    pub(crate) is_active: bool,
-    pub(crate) is_loading: bool,
     pub(crate) active_field: Option<usize>,
     pub(crate) active_query: Option<String>,
     pub(crate) replace_range: Option<(usize, usize)>,
@@ -98,8 +96,6 @@ impl EditorState {
 
             #[cfg(feature = "suggestions")]
             suggestions: SuggestionsUIState {
-                is_active: false,
-                is_loading: false,
                 active_field: None,
                 active_query: None,
                 replace_range: None,
@@ -146,18 +142,6 @@ impl EditorState {
         self.current_mode
     }
 
-    /// Check if suggestions dropdown is active (for user's business logic)
-    #[cfg(feature = "suggestions")]
-    pub fn is_suggestions_active(&self) -> bool {
-        self.suggestions.is_active
-    }
-
-    /// Check if suggestions dropdown is loading (for user's business logic)
-    #[cfg(feature = "suggestions")]
-    pub fn is_suggestions_loading(&self) -> bool {
-        self.suggestions.is_loading
-    }
-
     /// Get selection state (for user's business logic)
     pub fn selection_state(&self) -> &SelectionState {
         &self.selection
@@ -200,22 +184,18 @@ impl EditorState {
         self.ideal_cursor_column = self.cursor_pos;
     }
 
-    /// Explicitly open suggestions — should only be called on Tab
+    /// Set the field and query context for a suggestions request.
     #[cfg(feature = "suggestions")]
-    pub(crate) fn open_suggestions(&mut self, field_index: usize) {
-        self.suggestions.is_active = true;
-        self.suggestions.is_loading = true;
+    pub(crate) fn set_suggestion_context(&mut self, field_index: usize) {
         self.suggestions.active_field = Some(field_index);
         self.suggestions.active_query = None;
         self.suggestions.replace_range = None;
         self.suggestions.completion_text = None;
     }
 
-    /// Explicitly close suggestions — should be called on Esc or field change
+    /// Clear the context associated with the suggestions lifecycle.
     #[cfg(feature = "suggestions")]
-    pub(crate) fn close_suggestions(&mut self) {
-        self.suggestions.is_active = false;
-        self.suggestions.is_loading = false;
+    pub(crate) fn clear_suggestion_context(&mut self) {
         self.suggestions.active_field = None;
         self.suggestions.active_query = None;
         self.suggestions.replace_range = None;

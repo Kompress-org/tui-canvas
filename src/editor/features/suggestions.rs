@@ -79,7 +79,7 @@ impl<D: DataProvider> EditorCore<D> {
 
     #[cfg(feature = "suggestions")]
     fn set_active_suggestion_query(&mut self, field_index: usize, query: &SuggestionQuery) {
-        self.ui_state.open_suggestions(field_index);
+        self.ui_state.set_suggestion_context(field_index);
         self.ui_state.suggestions.active_query = Some(query.query.clone());
         self.ui_state.suggestions.replace_range = query.replace_range;
         self.suggestions.begin_loading();
@@ -127,7 +127,9 @@ impl<D: DataProvider> EditorCore<D> {
 
     /// Open the suggestions UI for `field_index`
     pub fn open_suggestions(&mut self, field_index: usize) {
-        self.ui_state.open_suggestions(field_index);
+        self.ui_state.set_suggestion_context(field_index);
+        self.suggestions.begin_loading();
+        self.suggestions.rows_mut().clear();
     }
 
     /// Trigger suggestions - opens UI and returns request info for client to fetch data.
@@ -142,10 +144,13 @@ impl<D: DataProvider> EditorCore<D> {
         Some((idx, query_text))
     }
 
-    /// Apply fetched suggestions from client - opens UI with the provided items.
+    /// Apply fetched suggestions to the current open request.
+    /// Does nothing when the request was dismissed or was never opened.
     #[cfg(feature = "suggestions")]
     pub fn apply_suggestions(&mut self, items: Vec<SuggestionItem>) {
-        self.ui_state.suggestions.is_loading = false;
+        if !self.is_suggestions_open() {
+            return;
+        }
         self.suggestions
             .rows_mut()
             .replace(items, RowsSelectionAfterChange::First);
@@ -161,10 +166,13 @@ impl<D: DataProvider> EditorCore<D> {
         }
     }
 
-    /// Update suggestions with new query results - adjusts selection if needed.
+    /// Update the current open request with new query results.
+    /// Does nothing when the request was dismissed or was never opened.
     #[cfg(feature = "suggestions")]
     pub fn update_suggestions(&mut self, items: Vec<SuggestionItem>) {
-        self.ui_state.suggestions.is_loading = false;
+        if !self.is_suggestions_open() {
+            return;
+        }
         self.suggestions
             .rows_mut()
             .replace(items, RowsSelectionAfterChange::KeepVisibleIndex);
@@ -183,7 +191,7 @@ impl<D: DataProvider> EditorCore<D> {
     /// Dismiss suggestions - closes UI and clears data.
     #[cfg(feature = "suggestions")]
     pub fn dismiss_suggestions(&mut self) {
-        self.ui_state.close_suggestions();
+        self.ui_state.clear_suggestion_context();
         self.suggestions.deactivate();
         self.suggestions.rows_mut().clear();
         self.ui_state.suggestions.completion_text = None;
@@ -195,7 +203,7 @@ impl<D: DataProvider> EditorCore<D> {
     pub fn check_suggestion_trigger(&mut self) {
         let idx = self.current_field();
         if !self.field_supports_suggestions(idx) {
-            if self.ui_state.suggestions.is_active {
+            if self.is_suggestions_open() {
                 self.dismiss_suggestions();
             }
             return;
@@ -216,7 +224,7 @@ impl<D: DataProvider> EditorCore<D> {
             self.data_provider.suggestion_trigger(idx)
         };
         let Some(query) = self.current_suggestion_query() else {
-            if self.ui_state.suggestions.is_active {
+            if self.is_suggestions_open() {
                 self.dismiss_suggestions();
             }
             return;
@@ -232,11 +240,11 @@ impl<D: DataProvider> EditorCore<D> {
         if should_show {
             let items = self.suggestion_items(idx, query_text);
             if items.is_empty() {
-                if self.ui_state.suggestions.is_active {
+                if self.is_suggestions_open() {
                     self.dismiss_suggestions();
                 }
             } else {
-                if !self.ui_state.suggestions.is_active {
+                if !self.is_suggestions_open() {
                     self.set_active_suggestion_query(idx, &query);
                 } else {
                     self.ui_state.suggestions.active_query = Some(query.query.clone());
@@ -245,7 +253,7 @@ impl<D: DataProvider> EditorCore<D> {
                 self.apply_suggestions(items);
             }
         } else {
-            if self.ui_state.suggestions.is_active {
+            if self.is_suggestions_open() {
                 self.dismiss_suggestions();
             }
         }
@@ -253,7 +261,7 @@ impl<D: DataProvider> EditorCore<D> {
 
     /// Handle Escape key in normal mode (closes suggestions if active)
     pub fn handle_escape_readonly(&mut self) {
-        if self.ui_state.suggestions.is_active {
+        if self.is_suggestions_open() {
             self.dismiss_suggestions();
         }
     }
@@ -276,6 +284,14 @@ impl<D: DataProvider> EditorCore<D> {
         &mut self,
         intent: InteractionIntent,
     ) -> bool {
+        if self.suggestions.is_loading() {
+            if matches!(intent, InteractionIntent::Exit) {
+                self.dismiss_suggestions();
+                return true;
+            }
+            return false;
+        }
+
         if !self.suggestions.is_active() {
             let movement = match intent {
                 InteractionIntent::Move(InteractionMovement::Next) => {
@@ -404,7 +420,7 @@ mod tests {
 
         editor.check_suggestion_trigger();
 
-        assert!(editor.is_suggestions_active());
+        assert!(editor.is_suggestions_open());
         assert_eq!(editor.suggestions().len(), 3);
         assert_eq!(editor.suggestions()[0].value_to_store, "alpha");
 

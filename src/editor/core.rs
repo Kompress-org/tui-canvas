@@ -6,7 +6,7 @@ use crate::DataProvider;
 #[cfg(feature = "suggestions")]
 use crate::SuggestionItem;
 #[cfg(feature = "suggestions")]
-use crate::{ChoiceSurface, Rows};
+use crate::{ChoiceLifecycle, ChoiceSurface, Rows};
 use crate::canvas::modes::AppMode;
 use crate::canvas::state::{CanvasStatus, EditorState, SelectionState};
 #[cfg(feature = "keybindings")]
@@ -259,8 +259,12 @@ impl<D: DataProvider> EditorCore<D> {
         self.ui_state.mode()
     }
     #[cfg(feature = "suggestions")]
-    pub fn is_suggestions_active(&self) -> bool {
-        self.ui_state.is_suggestions_active()
+    pub fn is_suggestions_open(&self) -> bool {
+        self.suggestions.lifecycle() != ChoiceLifecycle::Inactive
+    }
+    #[cfg(feature = "suggestions")]
+    pub fn is_suggestions_loading(&self) -> bool {
+        self.suggestions.is_loading()
     }
     pub fn ui_state(&self) -> &EditorState {
         &self.ui_state

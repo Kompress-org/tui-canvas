@@ -191,10 +191,12 @@ impl<P: TextAreaDataProvider> TextAreaState<P> {
         self.core.trigger_suggestions()
     }
 
+    /// Apply results only when a suggestions request is open; otherwise does nothing.
     pub fn apply_suggestions(&mut self, items: Vec<crate::SuggestionItem>) {
         self.core.apply_suggestions(items);
     }
 
+    /// Update results only when a suggestions request is open; otherwise does nothing.
     pub fn update_suggestions(&mut self, items: Vec<crate::SuggestionItem>) {
         self.core.update_suggestions(items);
     }
@@ -219,16 +221,15 @@ impl<P: TextAreaDataProvider> TextAreaState<P> {
         self.core.apply_suggestion()
     }
 
-    pub fn is_suggestions_active(&self) -> bool {
-        self.core.is_suggestions_active()
+    pub fn is_suggestions_open(&self) -> bool {
+        self.core.is_suggestions_open()
     }
 
     pub fn is_suggestions_loading(&self) -> bool {
-        self.core.ui_state().is_suggestions_loading()
+        self.core.is_suggestions_loading()
     }
 
     pub fn dropdown_suggestions(&self) -> &[crate::SuggestionItem] {
         self.core.suggestions()
     }
 }
-
