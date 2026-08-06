@@ -125,7 +125,6 @@ pub(super) fn textform_action_policy(action: &CanvasKeyAction) -> TextFormAction
         | SelectLineStart
         | SelectLineEnd
         | SelectDocStart
-        | SelectDocEnd
-        | Unknown(_) => TextFormActionPolicy::Unsupported,
+        | SelectDocEnd => TextFormActionPolicy::Unsupported,
     }
 }

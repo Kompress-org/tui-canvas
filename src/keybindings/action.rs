@@ -1,5 +1,5 @@
 // src/keybindings/action.rs
-use std::{convert::Infallible, fmt, str::FromStr};
+use std::{fmt, str::FromStr};
 
 use crate::canvas::actions::CanvasAction;
 
@@ -114,12 +114,14 @@ pub enum CanvasKeyAction {
     SelectLineEnd,
     SelectDocStart,
     SelectDocEnd,
-    Unknown(String),
 }
 
 impl CanvasKeyAction {
-    pub fn from_name(name: &str) -> Self {
-        match name {
+    /// Parse an action's config name. `None` for anything unrecognised — a
+    /// typo in a config file is a parse failure, reported by the caller as a
+    /// [`CanvasKeybindingPresetIssue::UnknownAction`], not a value of this type.
+    pub fn from_name(name: &str) -> Option<Self> {
+        Some(match name {
             "move_left" => Self::MoveLeft,
             "move_right" => Self::MoveRight,
             "move_up" => Self::MoveUp,
@@ -227,11 +229,11 @@ impl CanvasKeyAction {
             "select_line_end" => Self::SelectLineEnd,
             "select_doc_start" => Self::SelectDocStart,
             "select_doc_end" => Self::SelectDocEnd,
-            other => Self::Unknown(other.to_string()),
-        }
+            _ => return None,
+        })
     }
 
-    pub fn as_str(&self) -> &str {
+    pub fn as_str(&self) -> &'static str {
         match self {
             Self::MoveLeft => "move_left",
             Self::MoveRight => "move_right",
@@ -340,7 +342,6 @@ impl CanvasKeyAction {
             Self::SelectDocEnd => "select_doc_end",
             Self::ExtendLineBelow => "extend_line_below",
             Self::ExtendToLineBounds => "extend_to_line_bounds",
-            Self::Unknown(other) => other.as_str(),
         }
     }
 
@@ -455,16 +456,28 @@ impl CanvasKeyAction {
             | Self::SelectLineEnd
             | Self::SelectDocStart
             | Self::SelectDocEnd => return None,
-            Self::EnterDecider | Self::Unknown(_) => return None,
+            Self::EnterDecider => return None,
         })
     }
 }
 
+/// An action name that matches no known canvas action.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct UnknownCanvasKeyAction(pub String);
+
+impl fmt::Display for UnknownCanvasKeyAction {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "unknown canvas key action {:?}", self.0)
+    }
+}
+
+impl std::error::Error for UnknownCanvasKeyAction {}
+
 impl FromStr for CanvasKeyAction {
-    type Err = Infallible;
+    type Err = UnknownCanvasKeyAction;
 
     fn from_str(name: &str) -> Result<Self, Self::Err> {
-        Ok(Self::from_name(name))
+        Self::from_name(name).ok_or_else(|| UnknownCanvasKeyAction(name.to_string()))
     }
 }
 
@@ -489,7 +502,7 @@ impl<'de> serde::Deserialize<'de> for CanvasKeyAction {
         D: serde::Deserializer<'de>,
     {
         let name = <String as serde::Deserialize>::deserialize(deserializer)?;
-        Ok(Self::from_name(&name))
+        Self::from_name(&name).ok_or_else(|| serde::de::Error::custom(UnknownCanvasKeyAction(name)))
     }
 }
 
@@ -501,11 +514,13 @@ mod tests {
     fn action_names_round_trip_through_traits_and_serde() {
         assert_eq!("undo".parse::<CanvasKeyAction>(), Ok(CanvasKeyAction::Undo));
         assert_eq!(CanvasKeyAction::Redo.to_string(), "redo");
+        assert!(
+            toml::from_str::<ActionConfig>("action = \"custom_action\"").is_err(),
+            "an unrecognised action name is a parse error, not a value"
+        );
         assert_eq!(
-            toml::from_str::<ActionConfig>("action = \"custom_action\"")
-                .unwrap()
-                .action,
-            CanvasKeyAction::Unknown("custom_action".to_string())
+            "custom_action".parse::<CanvasKeyAction>(),
+            Err(UnknownCanvasKeyAction("custom_action".to_string()))
         );
         assert_eq!(
             toml::to_string(&ActionConfig {

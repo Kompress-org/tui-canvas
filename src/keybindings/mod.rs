@@ -4,7 +4,7 @@ pub mod builtin;
 pub mod key_sequence;
 pub mod preset;
 pub mod profile;
-pub mod sequence;
+mod hints;
 
 use std::collections::{HashMap, HashSet};
 
@@ -15,7 +15,7 @@ use crate::editor::behavior::KeybindingParadigm;
 use crate::keybindings::key_sequence::normalize_binding;
 use crate::keybindings::preset::conflict_kind;
 
-pub use action::CanvasKeyAction;
+pub use action::{CanvasKeyAction, UnknownCanvasKeyAction};
 pub use builtin::{
     BuiltinCanvasKeybindingPreset, ParseBuiltinCanvasKeybindingPresetError, builtin_emacs_preset,
     builtin_helix_preset, builtin_vim_preset, builtin_vscode_preset,
@@ -31,7 +31,6 @@ pub use preset::{
     CanvasKeybindingPresetError, CanvasKeybindingPresetIssue, CanvasKeybindingPresetSection,
 };
 pub use profile::CanvasKeybindingProfile;
-pub use sequence::KeySequenceTracker;
 
 #[derive(Clone, Debug)]
 struct Binding {
@@ -244,7 +243,7 @@ impl CanvasKeyBindings {
         let sequence = try_parse_binding(binding).map_err(|source| {
             CanvasKeybindingPresetError::Issues(vec![CanvasKeybindingPresetIssue::InvalidBinding {
                 section: mode_section_name(mode).to_string(),
-                action: CanvasKeyAction::Unknown("<unbind>".to_string()),
+                action: None,
                 binding: binding.to_string(),
                 source,
             }])
@@ -387,11 +386,13 @@ fn collect_bindings(mode_map: &HashMap<String, Vec<String>>) -> Vec<Binding> {
     let mut out = Vec::new();
     for (action, list) in mode_map {
         for binding_str in list {
-            if let Some(sequence) = parse_binding(binding_str) {
-                out.push(Binding {
-                    action: CanvasKeyAction::from_name(action),
-                    sequence,
-                });
+            // These tables are compiled in, so an unrecognised name is a bug
+            // in the preset rather than bad user input; skip it rather than
+            // fabricating an action.
+            if let (Some(sequence), Some(action)) =
+                (parse_binding(binding_str), CanvasKeyAction::from_name(action))
+            {
+                out.push(Binding { action, sequence });
             }
         }
     }
@@ -408,7 +409,7 @@ fn parse_runtime_binding(
         .map_err(|source| {
             CanvasKeybindingPresetError::Issues(vec![CanvasKeybindingPresetIssue::InvalidBinding {
                 section: mode_section_name(mode).to_string(),
-                action: action.clone(),
+                action: Some(action.clone()),
                 binding: binding.to_string(),
                 source,
             }])

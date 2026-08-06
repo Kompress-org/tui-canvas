@@ -14,7 +14,7 @@ use crate::keybindings::BuiltinCanvasKeybindingPreset;
 #[cfg(feature = "keybindings")]
 use crate::keybindings::CanvasKeyBindings;
 #[cfg(feature = "keybindings")]
-use crate::keybindings::sequence::EditorSequence;
+use crate::editor::sequence::EditorSequence;
 #[cfg(feature = "suggestions")]
 use crate::{ChoiceLifecycle, ChoiceSurface, Rows};
 use derivative::Derivative;

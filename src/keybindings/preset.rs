@@ -60,7 +60,9 @@ pub enum CanvasKeybindingPresetIssue {
     },
     InvalidBinding {
         section: String,
-        action: CanvasKeyAction,
+        /// The action the binding was being attached to, or `None` when the
+        /// binding stands alone — unbinding names a key, not an action.
+        action: Option<CanvasKeyAction>,
         binding: String,
         source: ParseKeyError,
     },
@@ -150,11 +152,17 @@ impl fmt::Display for CanvasKeybindingPresetIssue {
                 binding,
                 source,
             } => {
-                write!(
-                    f,
-                    "invalid binding {binding:?} for {} in section {section:?}: {source}",
-                    action.as_str()
-                )
+                match action {
+                    Some(action) => write!(
+                        f,
+                        "invalid binding {binding:?} for {} in section {section:?}: {source}",
+                        action.as_str()
+                    ),
+                    None => write!(
+                        f,
+                        "invalid binding {binding:?} in section {section:?}: {source}"
+                    ),
+                }
             }
             Self::DuplicateBinding {
                 section,
@@ -252,14 +260,13 @@ impl CanvasKeybindingPreset {
                     continue;
                 }
 
-                let action = CanvasKeyAction::from_name(action_name);
-                if matches!(action, CanvasKeyAction::Unknown(_)) {
+                let Some(action) = CanvasKeyAction::from_name(action_name) else {
                     issues.push(CanvasKeybindingPresetIssue::UnknownAction {
                         section: section_name.clone(),
                         action: action_name.clone(),
                     });
                     continue;
-                }
+                };
 
                 let Some(keys) =
                     parse_string_list(section_name, action_name, bindings_value, &mut issues)
@@ -342,7 +349,7 @@ impl CanvasKeybindingPreset {
                         Err(source) => {
                             issues.push(CanvasKeybindingPresetIssue::InvalidBinding {
                                 section: section.name.clone(),
-                                action: binding.action.clone(),
+                                action: Some(binding.action.clone()),
                                 binding: key.clone(),
                                 source,
                             });
@@ -460,14 +467,13 @@ fn section_from_mode_map(
     let mut issues = Vec::new();
     let mut bindings = Vec::new();
     for (action_name, keys) in map {
-        let action = CanvasKeyAction::from_name(action_name);
-        if matches!(action, CanvasKeyAction::Unknown(_)) {
+        let Some(action) = CanvasKeyAction::from_name(action_name) else {
             issues.push(CanvasKeybindingPresetIssue::UnknownAction {
                 section: name.to_string(),
                 action: action_name.clone(),
             });
             continue;
-        }
+        };
         if keys.is_empty() {
             issues.push(CanvasKeybindingPresetIssue::EmptyBindings {
                 section: name.to_string(),

@@ -7,8 +7,28 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- **A typo in a config file is now a parse error, not an action.**
+  `CanvasKeyAction::Unknown(String)` is gone. `from_name` returns
+  `Option<CanvasKeyAction>`, `FromStr::Err` is `UnknownCanvasKeyAction` instead
+  of `Infallible`, and `Deserialize` rejects an unrecognised name rather than
+  accepting it. Previously every unknown name parsed "successfully" into
+  `Unknown`, and each caller had to remember to check for it — three of them
+  did, converting it into the `UnknownAction` issue that already existed, so the
+  variant was a second, weaker copy of a diagnostic the crate already had. A
+  missed check silently installed an action that could never match anything.
+  `as_str()` is `&'static str` again as a result.
+- **`CanvasKeybindingPresetIssue::InvalidBinding::action` is now
+  `Option<CanvasKeyAction>`.** Unbinding names a key, not an action, and used to
+  pass `Unknown("<unbind>")` as a placeholder; absence is now expressed directly.
+
 ### Removed
 
+- **`KeySequenceTracker` is no longer public.** With the timeout gone it held
+  nothing but a `Vec<KeyStroke>`, so it folded into the editor's own sequence
+  state, which now lives beside the editor rather than under `keybindings`.
+  Nothing outside the crate constructed one.
 - **Key sequences no longer expire.** `SequenceTimeout`, `EditorCore::set_key_sequence_timeout`,
   `set_key_sequence_timeout_ms`, and `TextFormState::set_key_sequence_timeout` are
   gone, and `KeySequenceTracker::new()` takes no argument. Once a prefix starts it
@@ -22,6 +42,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **`UnknownCanvasKeyAction`** — the error returned when an action name matches
+  nothing, now that parsing one can fail.
 - **Editors can describe an in-flight key sequence** — `TextAreaState` and
   `TextFormState` gained `pending_sequence()` (the partially-matched strokes),
   `sequence_hints()` (the keys that may follow, each with the action it leads

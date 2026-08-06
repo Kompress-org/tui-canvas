@@ -188,14 +188,13 @@ fn parse_override_toml(source: &str) -> Result<Vec<OverrideSection>, CanvasKeybi
             if action_name == "mode" {
                 continue;
             }
-            let action = CanvasKeyAction::from_name(action_name);
-            if matches!(action, CanvasKeyAction::Unknown(_)) {
+            let Some(action) = CanvasKeyAction::from_name(action_name) else {
                 issues.push(CanvasKeybindingPresetIssue::UnknownAction {
                     section: section_name.clone(),
                     action: action_name.clone(),
                 });
                 continue;
-            }
+            };
             let Some(keys) =
                 parse_override_string_list(section_name, action_name, bindings_value, &mut issues)
             else {
