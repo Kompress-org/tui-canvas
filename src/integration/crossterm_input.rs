@@ -1,3 +1,4 @@
+// src/integration/crossterm_input.rs
 //! Crossterm-specific input setup helpers.
 //!
 //! These adapters are intentionally isolated in `integration` because they

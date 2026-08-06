@@ -1,3 +1,4 @@
+// src/form/mod.rs
 //! Multi-field form rendering.
 
 #[cfg(feature = "gui")]

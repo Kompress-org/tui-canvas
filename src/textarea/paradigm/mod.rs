@@ -1,3 +1,4 @@
+// src/textarea/paradigm/mod.rs
 #[cfg(feature = "keybindings")]
 mod common;
 #[cfg(feature = "keybindings")]

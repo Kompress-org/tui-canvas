@@ -1,3 +1,4 @@
+// src/textarea/actions/line.rs
 use crate::{
     canvas::modes::AppMode,
     textarea::{TextAreaDataProvider, TextAreaState},

@@ -1,3 +1,4 @@
+// src/editor/visibility.rs
 use crate::{DataProvider, FieldVisibilityContext, editor::EditorCore};
 
 impl<D: DataProvider> EditorCore<D> {

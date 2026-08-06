@@ -1,3 +1,4 @@
+// src/diagnostics/mod.rs
 //! User-facing diagnostic APIs.
 //!
 //! Enable the `validation-diagnostics` feature to collect validation warnings

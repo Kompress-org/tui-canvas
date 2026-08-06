@@ -1,3 +1,4 @@
+// src/textarea/actions/selection/vim_operator.rs
 #[cfg(feature = "keybindings")]
 use crate::{
     canvas::modes::AppMode,

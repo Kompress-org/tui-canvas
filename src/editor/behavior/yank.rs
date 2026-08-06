@@ -1,3 +1,4 @@
+// src/editor/behavior/yank.rs
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub(crate) struct YankBehaviorState {
     register: Option<YankRegister>,

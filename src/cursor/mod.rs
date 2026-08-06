@@ -1,3 +1,4 @@
+// src/cursor/mod.rs
 //! Cursor policy and terminal cursor integration.
 
 pub mod terminal;

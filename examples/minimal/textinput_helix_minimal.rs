@@ -1,3 +1,4 @@
+// examples/minimal/textinput_helix_minimal.rs
 //! Minimal single-line text input example using the default Helix keybindings.
 //!
 //! Run with:

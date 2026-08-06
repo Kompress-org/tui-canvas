@@ -1,3 +1,4 @@
+// src/credit_card/mod.rs
 //! Credit-card presentation and diagnostics backed by `card_validate`.
 //!
 //! Credit-card fields use the normal Canvas text editor. Values are stored as

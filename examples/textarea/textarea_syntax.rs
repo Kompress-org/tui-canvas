@@ -1,4 +1,4 @@
-// examples/textarea_syntax.rs
+// examples/textarea/textarea_syntax.rs
 //! Demonstrates syntax highlighting with the textarea widget
 //!
 //! This example REQUIRES the `syntect` feature to compile.

@@ -1,4 +1,4 @@
-// examples/suggestions.rs
+// examples/suggestions/suggestions.rs
 //! Non-blocking suggestions demonstration
 //!
 //! This example demonstrates:

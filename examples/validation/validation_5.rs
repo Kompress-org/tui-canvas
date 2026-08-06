@@ -1,4 +1,4 @@
-// examples/validation_5.rs
+// examples/validation/validation_5.rs
 //! Feature 5 external validation demo with automatic validation.
 //!
 //! Demonstrates:

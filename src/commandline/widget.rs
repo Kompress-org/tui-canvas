@@ -1,3 +1,4 @@
+// src/commandline/widget.rs
 use ratatui::{
     buffer::Buffer,
     layout::{Alignment, Rect},

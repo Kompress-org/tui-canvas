@@ -1,3 +1,4 @@
+// src/textform/mod.rs
 //! Fixed-row text form product.
 
 pub mod state;

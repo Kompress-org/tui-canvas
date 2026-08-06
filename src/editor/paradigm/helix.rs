@@ -1,3 +1,4 @@
+// src/editor/paradigm/helix.rs
 #[cfg(feature = "cursor-style")]
 use crate::cursor::CursorManager;
 

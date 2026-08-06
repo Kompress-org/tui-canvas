@@ -1,3 +1,4 @@
+// src/gtin/mod.rs
 //! GTIN diagnostics backed by `gtin_validate`.
 //!
 //! GTIN fields use the normal Canvas text editor. Values are preserved exactly

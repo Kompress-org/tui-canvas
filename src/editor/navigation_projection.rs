@@ -1,3 +1,4 @@
+// src/editor/navigation_projection.rs
 use crate::{DataProvider, editor::EditorCore};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

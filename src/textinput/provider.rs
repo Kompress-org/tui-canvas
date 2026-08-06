@@ -1,3 +1,4 @@
+// src/textinput/provider.rs
 use crate::DataProvider;
 
 fn sanitize_single_line(text: String) -> String {

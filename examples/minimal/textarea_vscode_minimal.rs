@@ -1,3 +1,4 @@
+// examples/minimal/textarea_vscode_minimal.rs
 //! Minimal modeless textarea using the default VSCode keybindings.
 //!
 //! VSCode is modeless, so this example must be built with `textmode-normal`

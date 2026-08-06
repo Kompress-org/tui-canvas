@@ -1,4 +1,4 @@
-// examples/validation_2.rs
+// examples/validation/validation_2.rs
 //! Advanced TUI Example demonstrating complex pattern filtering edge cases
 //!
 //! This example showcases the full potential of the pattern validation system

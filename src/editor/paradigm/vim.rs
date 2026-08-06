@@ -1,3 +1,4 @@
+// src/editor/paradigm/vim.rs
 #[cfg(feature = "cursor-style")]
 use crate::cursor::CursorManager;
 

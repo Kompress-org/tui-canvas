@@ -1,3 +1,4 @@
+// src/editor/features/mod.rs
 //! Optional and support features for the editor engine.
 
 pub mod history;

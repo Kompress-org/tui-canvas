@@ -1,4 +1,4 @@
-// examples/suggestions2.rs
+// examples/suggestions/suggestions2.rs
 //! Production-ready Tab-triggered suggestions demonstration
 //!
 //! This example demonstrates:

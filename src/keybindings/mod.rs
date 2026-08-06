@@ -1,3 +1,4 @@
+// src/keybindings/mod.rs
 pub mod action;
 pub mod builtin;
 pub mod key_sequence;

@@ -1,3 +1,4 @@
+// src/textinput/widget.rs
 #[cfg(feature = "gui")]
 use ratatui::{
     buffer::Buffer,

@@ -1,3 +1,4 @@
+// src/textarea/actions/selection/vscode.rs
 //! Modeless, VSCode-style selection.
 //!
 //! Unlike the modal paradigms, VSCode selection lives *inside* edit mode: the

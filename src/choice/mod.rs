@@ -1,3 +1,4 @@
+// src/choice/mod.rs
 //! Deterministic behavior for navigating and choosing from ordered options.
 //!
 //! This module owns only the reusable interaction protocol and choice state.

@@ -1,3 +1,4 @@
+// src/commandline/registry.rs
 use std::collections::HashMap;
 
 /// Parsed command-line input split into a command name and raw arguments.

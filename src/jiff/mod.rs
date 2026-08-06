@@ -1,3 +1,4 @@
+// src/jiff/mod.rs
 //! Temporal presentation, canonicalization, and diagnostics backed by Jiff.
 //!
 //! Jiff fields use the normal Canvas text editor. The provider may retain the

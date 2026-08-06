@@ -1,3 +1,4 @@
+// src/editor/semantic.rs
 use crate::{DataProvider, FieldSemantic, editor::EditorCore};
 #[cfg(any(test, feature = "validation-diagnostics"))]
 use crate::FieldSemanticDiagnostic;

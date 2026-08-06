@@ -1,3 +1,4 @@
+// src/textarea/actions/selection/vim.rs
 use crate::canvas::modes::AppMode;
 use crate::canvas::state::SelectionState;
 use crate::textarea::actions::selection::helix::HelixCase;

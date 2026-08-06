@@ -1,4 +1,4 @@
-// examples/textarea_normal.rs
+// examples/textarea/textarea_normal.rs
 //! Demonstrates automatic cursor management with the textarea widget
 //!
 //! This example REQUIRES the `cursor-style` and `textarea` features to compile,

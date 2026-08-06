@@ -1,3 +1,4 @@
+// src/commandline/mod.rs
 //! Vim/Helix-style command line convenience exports.
 
 pub mod input;

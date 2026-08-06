@@ -1,3 +1,4 @@
+// src/diagnostics/state.rs
 use std::collections::HashMap;
 
 use super::{ValidationDiagnostic, ValidationSeverity};

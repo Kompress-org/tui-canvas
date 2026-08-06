@@ -1,4 +1,4 @@
-// examples/canvas-cursor-auto.rs
+// examples/canvas_cursor_auto.rs
 //! Demonstrates automatic cursor management with the canvas library
 //!
 //! This example REQUIRES the `cursor-style` feature to compile.

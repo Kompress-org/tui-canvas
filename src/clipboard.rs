@@ -1,3 +1,4 @@
+// src/clipboard.rs
 //! System-clipboard integration for yank.
 //!
 //! Every yank funnels through [`crate::editor::behavior::YankBehaviorState`],

@@ -1,3 +1,4 @@
+// examples/minimal/textarea_helix_minimal.rs
 //! Minimal multi-line textarea example using the default Helix keybindings.
 //!
 //! Run with:

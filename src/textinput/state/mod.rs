@@ -1,3 +1,4 @@
+// src/textinput/state/mod.rs
 #[cfg(feature = "crossterm")]
 use crossterm::event::{Event, KeyCode, KeyEvent, KeyEventKind, KeyModifiers};
 #[cfg(feature = "cursor-style")]

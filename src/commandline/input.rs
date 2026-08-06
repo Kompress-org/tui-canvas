@@ -1,3 +1,4 @@
+// src/commandline/input.rs
 use super::state::{CommandLineEventOutcome, CommandLineMode, CommandLineState};
 use crate::TextInputEventOutcome;
 

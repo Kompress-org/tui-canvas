@@ -1,3 +1,4 @@
+// src/editor/product.rs
 #[cfg(feature = "keybindings")]
 use crossterm::event::{KeyCode, KeyEvent, KeyEventKind, KeyModifiers};
 

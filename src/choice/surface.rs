@@ -1,3 +1,4 @@
+// src/choice/surface.rs
 //! Reusable lifecycle around selectable rows.
 
 use super::{

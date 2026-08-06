@@ -1,3 +1,4 @@
+// src/textarea/actions/selection/common.rs
 use crate::textarea::{TextAreaDataProvider, TextAreaState};
 
 impl<P: TextAreaDataProvider> TextAreaState<P> {

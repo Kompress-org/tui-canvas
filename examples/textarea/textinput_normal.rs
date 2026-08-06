@@ -1,3 +1,4 @@
+// examples/textarea/textinput_normal.rs
 //! Demonstrates the single-line text input widget in normal mode.
 //!
 //! Run with:

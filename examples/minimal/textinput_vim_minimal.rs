@@ -1,3 +1,4 @@
+// examples/minimal/textinput_vim_minimal.rs
 //! Minimal single-line text input example using the default Vim keybindings.
 //!
 //! Run with:

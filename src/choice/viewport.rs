@@ -1,3 +1,4 @@
+// src/choice/viewport.rs
 //! Viewport state kept separate from choice selection.
 
 use std::ops::Range;

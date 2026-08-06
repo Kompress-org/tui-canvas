@@ -1,3 +1,4 @@
+// examples/minimal/form_vim.rs
 //! Minimal form example using the default vim keybindings.
 //!
 //! Demonstrates the smallest viable setup: a `TextFormState` backed by a

@@ -1,3 +1,4 @@
+// src/textinput/mod.rs
 //! Single-line text input convenience exports.
 
 pub mod provider;

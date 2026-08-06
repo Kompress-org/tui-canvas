@@ -1,3 +1,4 @@
+// src/gui_utils.rs
 #[cfg(feature = "gui")]
 use ratatui::style::Style;
 

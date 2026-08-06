@@ -1,3 +1,4 @@
+// examples/minimal/form_helix.rs
 //! Minimal fixed-row form example using the default Helix keybindings.
 //!
 //! This uses `TextFormState`, so each row is a fixed slot. Deleting a row clears

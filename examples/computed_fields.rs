@@ -1,4 +1,4 @@
-// examples/computed_fields.rs - COMPLETE WORKING VERSION
+// examples/computed_fields.rs
 //! Demonstrates computed fields with the canvas library - Invoice Calculator Example
 //!
 //! This example REQUIRES the `computed` feature to compile.

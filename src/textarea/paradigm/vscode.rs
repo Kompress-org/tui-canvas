@@ -1,3 +1,4 @@
+// src/textarea/paradigm/vscode.rs
 #[cfg(feature = "keybindings")]
 use crate::{
     keybindings::{CanvasKeyAction, KeyEventOutcome},

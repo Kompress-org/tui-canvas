@@ -1,3 +1,4 @@
+// src/textarea/paradigm/emacs.rs
 #[cfg(feature = "keybindings")]
 use crate::{
     keybindings::{CanvasKeyAction, KeyEventOutcome},

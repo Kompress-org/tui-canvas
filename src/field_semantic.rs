@@ -1,3 +1,4 @@
+// src/field_semantic.rs
 //! Optional field-level presentation and diagnostic behavior.
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

@@ -1,3 +1,4 @@
+// src/phone_number/mod.rs
 //! Phone-number presentation and diagnostics backed by `phonenumber`.
 //!
 //! Phone fields use the normal Canvas text editor. Valid values are projected

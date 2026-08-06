@@ -1,3 +1,4 @@
+// src/editor/paradigm/shared.rs
 use crate::DataProvider;
 use crate::canvas::state::SelectionState;
 use crate::editor::EditorCore;

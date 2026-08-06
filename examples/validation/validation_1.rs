@@ -1,4 +1,4 @@
-// examples/validation_1.rs
+// examples/validation/validation_1.rs
 //! Demonstrates field validation with the canvas library
 //!
 //! This example REQUIRES the `validation` and `cursor-style` features to compile.

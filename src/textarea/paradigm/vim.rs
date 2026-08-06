@@ -1,3 +1,4 @@
+// src/textarea/paradigm/vim.rs
 #[cfg(feature = "keybindings")]
 use crate::{
     canvas::modes::AppMode,

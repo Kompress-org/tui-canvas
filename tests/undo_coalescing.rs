@@ -1,3 +1,4 @@
+// tests/undo_coalescing.rs
 use tui_canvas::DataProvider;
 use tui_canvas::canvas::actions::CanvasAction;
 use tui_canvas::editor::EditorCore;

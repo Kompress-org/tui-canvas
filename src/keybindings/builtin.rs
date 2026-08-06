@@ -1,3 +1,4 @@
+// src/keybindings/builtin.rs
 use std::{fmt, str::FromStr};
 
 use super::preset::CanvasKeybindingPreset;

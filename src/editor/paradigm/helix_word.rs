@@ -1,3 +1,4 @@
+// src/editor/paradigm/helix_word.rs
 use crate::{
     DataProvider,
     canvas::{modes::AppMode, state::SelectionState},

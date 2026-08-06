@@ -1,3 +1,4 @@
+// src/editor/paradigm/emacs.rs
 #[cfg(feature = "cursor-style")]
 use crate::cursor::CursorManager;
 

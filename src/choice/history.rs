@@ -1,3 +1,4 @@
+// src/choice/history.rs
 //! Reusable history navigation with optional draft restoration.
 
 use super::{InteractionMovement, Rows, RowsSelectionAfterChange};

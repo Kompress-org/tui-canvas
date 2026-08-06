@@ -1,3 +1,4 @@
+// src/keybindings/action.rs
 use std::{convert::Infallible, fmt, str::FromStr};
 
 use crate::canvas::actions::CanvasAction;

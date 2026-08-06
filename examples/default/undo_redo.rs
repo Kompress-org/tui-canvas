@@ -1,3 +1,4 @@
+// examples/default/undo_redo.rs
 //! Minimal modal undo/redo demo (Helix-style) for the single-line text input.
 //!
 //! The `TextInput` widget is not modal on its own, so this example adds a tiny

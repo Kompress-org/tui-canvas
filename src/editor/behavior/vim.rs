@@ -1,3 +1,4 @@
+// src/editor/behavior/vim.rs
 /// The Vim operator awaiting a motion or text object (`d`, `c`, `y`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum VimOperator {

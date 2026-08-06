@@ -1,3 +1,4 @@
+// src/commandline/state.rs
 use crate::{History, HistoryOutcome, TextInputState};
 
 /// Active prompt mode for the command line.

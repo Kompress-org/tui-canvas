@@ -1,3 +1,4 @@
+// src/diagnostics/validation.rs
 use crate::DataProvider;
 use crate::editor::EditorCore;
 use crate::validation::{ExternalValidationState, ValidationResult};

@@ -1,3 +1,4 @@
+// src/editor/paradigm/mod.rs
 #[cfg(feature = "keybindings")]
 mod emacs;
 #[cfg(feature = "keybindings")]

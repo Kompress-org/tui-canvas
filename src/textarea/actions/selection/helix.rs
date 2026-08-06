@@ -1,3 +1,4 @@
+// src/textarea/actions/selection/helix.rs
 use crate::{
     canvas::{modes::AppMode, state::SelectionState},
     editor::{features::history::EditKind, paradigm::helix_word::HelixWordTarget},

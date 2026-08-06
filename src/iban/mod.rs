@@ -1,3 +1,4 @@
+// src/iban/mod.rs
 //! IBAN presentation and diagnostics backed by `iban_validate`.
 //!
 //! IBAN fields use the normal Canvas text editor. Valid input is normalized to

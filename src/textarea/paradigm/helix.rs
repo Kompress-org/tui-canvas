@@ -1,3 +1,4 @@
+// src/textarea/paradigm/helix.rs
 #[cfg(feature = "keybindings")]
 use crate::{
     canvas::modes::AppMode,

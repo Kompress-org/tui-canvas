@@ -1,3 +1,4 @@
+// src/textarea/actions/selection/emacs.rs
 use crate::{
     canvas::state::SelectionState,
     textarea::{TextAreaDataProvider, TextAreaState},

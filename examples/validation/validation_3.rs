@@ -1,4 +1,4 @@
-// examples/validation_3.rs
+// examples/validation/validation_3.rs
 //! Display mask demo.
 //!
 //! Shows dynamic and template display modes, custom patterns, custom input

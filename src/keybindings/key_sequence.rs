@@ -1,3 +1,4 @@
+// src/keybindings/key_sequence.rs
 use std::fmt;
 
 use crossterm::event::{KeyCode, KeyModifiers};

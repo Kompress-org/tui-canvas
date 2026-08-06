@@ -1,3 +1,4 @@
+// tests/suggestions_lifecycle.rs
 #![cfg(feature = "suggestions")]
 
 use tui_canvas::editor::EditorCore;

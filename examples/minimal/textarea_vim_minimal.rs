@@ -1,3 +1,4 @@
+// examples/minimal/textarea_vim_minimal.rs
 //! Minimal multi-line textarea example.
 //!
 //! Run with:

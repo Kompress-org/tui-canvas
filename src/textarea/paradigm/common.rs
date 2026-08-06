@@ -1,3 +1,4 @@
+// src/textarea/paradigm/common.rs
 #[cfg(feature = "keybindings")]
 use crate::{
     canvas::modes::AppMode,

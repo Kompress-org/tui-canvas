@@ -1,3 +1,4 @@
+// src/choice/rows.rs
 //! Deterministic state and actions for an ordered collection of choices.
 
 use std::collections::HashSet;

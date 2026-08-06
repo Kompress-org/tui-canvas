@@ -1,3 +1,4 @@
+// src/email_address/mod.rs
 //! Email-address diagnostics backed by `email_address`.
 //!
 //! Email-address fields use the normal Canvas text editor. Values are kept

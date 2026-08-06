@@ -1,3 +1,4 @@
+// src/editor/behavior/mod.rs
 mod paradigm;
 mod vim;
 mod yank;
