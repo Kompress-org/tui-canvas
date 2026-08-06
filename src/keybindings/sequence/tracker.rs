@@ -1,51 +1,26 @@
-use std::time::{Duration, Instant};
-
 use crate::keybindings::{KeyStroke, key_sequence};
 
-/// Expiration policy for an unfinished multi-key sequence.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum SequenceTimeout {
-    /// Keep waiting until the sequence resolves or is explicitly reset.
-    Disabled,
-    /// Reset the sequence after this much inactivity.
-    After(Duration),
-}
-
-impl From<u64> for SequenceTimeout {
-    fn from(timeout_ms: u64) -> Self {
-        Self::After(Duration::from_millis(timeout_ms))
-    }
-}
-
-#[derive(Debug, Clone)]
+/// The key prefix typed so far toward a multi-key binding.
+///
+/// A prefix has no clock. Once a sequence starts it waits indefinitely for the
+/// key that resolves it; it ends by matching a binding, by matching nothing, or
+/// by being reset — never by elapsed time.
+#[derive(Debug, Clone, Default)]
 pub struct KeySequenceTracker {
     sequence: Vec<KeyStroke>,
-    last_key_time: Instant,
-    timeout: SequenceTimeout,
 }
 
 impl KeySequenceTracker {
-    pub fn new(timeout: impl Into<SequenceTimeout>) -> Self {
-        Self {
-            sequence: Vec::new(),
-            last_key_time: Instant::now(),
-            timeout: timeout.into(),
-        }
+    pub fn new() -> Self {
+        Self::default()
     }
 
     pub fn reset(&mut self) {
         self.sequence.clear();
-        self.last_key_time = Instant::now();
     }
 
     pub fn add_key(&mut self, stroke: KeyStroke) {
-        let now = Instant::now();
-        if matches!(self.timeout, SequenceTimeout::After(timeout) if now.duration_since(self.last_key_time) > timeout)
-        {
-            self.reset();
-        }
         self.sequence.push(key_sequence::normalize_stroke(stroke));
-        self.last_key_time = now;
     }
 
     pub fn sequence(&self) -> &[KeyStroke] {
@@ -66,24 +41,20 @@ mod tests {
     }
 
     #[test]
-    fn disabled_timeout_keeps_old_keys() {
-        let mut tracker = KeySequenceTracker::new(SequenceTimeout::Disabled);
+    fn a_prefix_accumulates_without_any_expiry() {
+        let mut tracker = KeySequenceTracker::new();
         tracker.add_key(stroke('g'));
-        tracker.last_key_time = Instant::now() - Duration::from_secs(60);
-
         tracker.add_key(stroke('e'));
 
         assert_eq!(tracker.sequence().len(), 2);
     }
 
     #[test]
-    fn duration_timeout_resets_old_keys() {
-        let mut tracker = KeySequenceTracker::new(SequenceTimeout::After(Duration::from_secs(1)));
+    fn reset_drops_the_prefix() {
+        let mut tracker = KeySequenceTracker::new();
         tracker.add_key(stroke('g'));
-        tracker.last_key_time = Instant::now() - Duration::from_secs(2);
+        tracker.reset();
 
-        tracker.add_key(stroke('e'));
-
-        assert_eq!(tracker.sequence().len(), 1);
+        assert!(tracker.sequence().is_empty());
     }
 }

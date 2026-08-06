@@ -1,26 +1,16 @@
 use crate::{
     canvas::modes::AppMode,
     editor::behavior::EditorBehaviorState,
-    keybindings::{CanvasKeyAction, CanvasKeyBindings, KeySequenceTracker, KeyStroke, SequenceTimeout},
+    keybindings::{CanvasKeyAction, CanvasKeyBindings, KeySequenceTracker, KeyStroke},
 };
 
 /// Sequence state and lifecycle shared by every editor surface.
-#[derive(Debug)]
+#[derive(Debug, Default)]
 pub(crate) struct EditorSequence {
     tracker: KeySequenceTracker,
 }
 
 impl EditorSequence {
-    pub(crate) fn new(timeout: impl Into<SequenceTimeout>) -> Self {
-        Self {
-            tracker: KeySequenceTracker::new(timeout),
-        }
-    }
-
-    pub(crate) fn replace(&mut self, timeout: impl Into<SequenceTimeout>) {
-        self.tracker = KeySequenceTracker::new(timeout);
-    }
-
     pub(crate) fn add_key(&mut self, stroke: KeyStroke) {
         self.tracker.add_key(stroke);
     }

@@ -1,7 +1,7 @@
 use crate::{
     DataProvider,
     editor::EditorCore,
-    keybindings::{CanvasKeyAction, KeyStroke, SequenceTimeout},
+    keybindings::{CanvasKeyAction, KeyStroke},
 };
 
 impl<D: DataProvider> EditorCore<D> {
@@ -24,15 +24,5 @@ impl<D: DataProvider> EditorCore<D> {
     /// Drop the sequence, count, and pending operator without executing them.
     pub(crate) fn abandon_sequence(&mut self) {
         self.sequence.abandon(&mut self.behavior_state);
-    }
-
-    /// Set the key-sequence timeout in milliseconds.
-    pub fn set_key_sequence_timeout_ms(&mut self, timeout_ms: u64) {
-        self.sequence.replace(timeout_ms);
-    }
-
-    /// Set the expiration policy for unfinished key sequences.
-    pub fn set_key_sequence_timeout(&mut self, timeout: SequenceTimeout) {
-        self.sequence.replace(timeout);
     }
 }

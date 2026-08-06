@@ -38,7 +38,6 @@ pub struct EditorCore<D: DataProvider> {
     pub(crate) keybindings: Option<CanvasKeyBindings>,
 
     #[cfg(feature = "keybindings")]
-    #[derivative(Default(value = "EditorSequence::new(400)"))]
     pub(crate) sequence: EditorSequence,
 
     #[cfg(feature = "keybindings")]
@@ -85,7 +84,7 @@ impl<D: DataProvider> EditorCore<D> {
             #[cfg(feature = "keybindings")]
             keybindings: None,
             #[cfg(feature = "keybindings")]
-            sequence: EditorSequence::new(400),
+            sequence: EditorSequence::default(),
             #[cfg(feature = "keybindings")]
             behavior_state: EditorBehaviorState::default(),
             undo_stack: Vec::new(),

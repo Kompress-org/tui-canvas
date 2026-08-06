@@ -31,7 +31,7 @@ pub use preset::{
     CanvasKeybindingPresetError, CanvasKeybindingPresetIssue, CanvasKeybindingPresetSection,
 };
 pub use profile::CanvasKeybindingProfile;
-pub use sequence::{KeySequenceTracker, SequenceTimeout};
+pub use sequence::KeySequenceTracker;
 
 #[derive(Clone, Debug)]
 struct Binding {

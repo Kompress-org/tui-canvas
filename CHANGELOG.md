@@ -7,6 +7,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Removed
+
+- **Key sequences no longer expire.** `SequenceTimeout`, `EditorCore::set_key_sequence_timeout`,
+  `set_key_sequence_timeout_ms`, and `TextFormState::set_key_sequence_timeout` are
+  gone, and `KeySequenceTracker::new()` takes no argument. Once a prefix starts it
+  waits indefinitely for the key that resolves it; a sequence ends by matching a
+  binding, by matching nothing, or by being reset — never by elapsed time.
+  A timeout meant a chord could silently die between keystrokes, so the same two
+  keys did different things depending on typing speed, and it forced every
+  surface holding the same prefix to agree on a clock. Deliberate abandonment is
+  now the only way out: any key that completes no binding (Esc, Ctrl+G, anything
+  unbound) cancels the sequence and is itself swallowed.
+
 ### Added
 
 - **Editors can describe an in-flight key sequence** — `TextAreaState` and
