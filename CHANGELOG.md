@@ -7,6 +7,49 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [v0.8.37] — 2026-08-02
+
+### Added
+
+- **New `choice` module** — a reusable interaction protocol and state model for
+  navigating and choosing from ordered options. Suggestions, pickers, completion
+  menus, and application selectors now adapt against it instead of owning their
+  own behavior.
+  - **`Rows`** — deterministic ordered-collection state with source/visible index
+    tracking, boundary behavior (wrap/clamp), and change outcomes after insertion
+    or replacement.
+  - **`ChoiceSurface` / `ChoiceLifecycle` / `ChoiceOutcome`** — the interaction
+    lifecycle and outcome vocabulary used across choice surfaces.
+  - **`History`** — reusable navigation history with configurable draft
+    restoration, used by the command line.
+  - **`RowsViewport`** — viewport projection for scrolling through a large
+    ordered set.
+- **Command-line history navigation** — the command line now navigates previously
+  entered entries (with draft restoration), backed by the new reusable `History`.
+
+### Changed
+
+- **Jiff local display** — `JiffField` now distinguishes presentation from
+  canonical values and supports authenticated-user-timezone temporal types;
+  user-facing display no longer changes how a value is stored.
+- **Editor suggestions reworked** — the suggestions feature now consumes
+  `InteractionIntent` / `InteractionMovement` and `Rows`, with a clear
+  replace/clear lifecycle for fetched results.
+- **Generalized movement in elements** — movement actions across canvas elements
+  were unified behind the shared interaction vocabulary.
+- **Keybinding preset actions renamed** — the editor presets (vim, emacs, helix,
+  vscode) replace suggestion-specific bindings (`suggestion_down`,
+  `suggestion_up`, `apply_suggestion`, `exit_suggestions`) with the generic
+  `move_next`, `move_previous`, `select`, and `exit` actions, and now also expose
+  suggestions in selection mode. `open_suggestions` moved to `Ctrl+space`.
+
+### Fixed
+
+- **Textform state tests** — added comprehensive coverage for textform input
+  state and policy behavior.
+
+---
+
 ## [v0.8.31] — 2026-07-21
 
 ### Added
