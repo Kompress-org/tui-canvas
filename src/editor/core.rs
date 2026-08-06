@@ -12,7 +12,9 @@ use crate::editor::behavior::{EditorBehaviorState, KeybindingParadigm};
 #[cfg(feature = "keybindings")]
 use crate::keybindings::BuiltinCanvasKeybindingPreset;
 #[cfg(feature = "keybindings")]
-use crate::keybindings::{CanvasKeyBindings, KeySequenceTracker, SequenceTimeout};
+use crate::keybindings::{
+    CanvasKeyAction, CanvasKeyBindings, KeySequenceTracker, KeyStroke, SequenceTimeout,
+};
 #[cfg(feature = "suggestions")]
 use crate::{ChoiceLifecycle, ChoiceSurface, Rows};
 use derivative::Derivative;
@@ -83,6 +85,47 @@ impl<D: DataProvider> EditorCore<D> {
         !self.seq_tracker.sequence().is_empty()
             || self.behavior_state.vim().has_count()
             || self.behavior_state.vim().has_pending_operator()
+    }
+
+    /// The partially-matched key sequence, empty when none is in flight.
+    ///
+    /// This is the prefix half of [`is_sequence_pending`](Self::is_sequence_pending):
+    /// a host pairs it with [`CanvasKeyBindings::sequence_hints`] to describe what
+    /// the editor is waiting for. A pending count or operator is *not* a key
+    /// sequence and leaves this empty — those have no menu of continuations.
+    #[cfg(feature = "keybindings")]
+    pub(crate) fn pending_sequence(&self) -> &[KeyStroke] {
+        self.seq_tracker.sequence()
+    }
+
+    /// The keys that may follow the in-flight sequence, each with the action it
+    /// leads to — the editor's answer to "what am I waiting for?".
+    ///
+    /// Empty when no key sequence is in flight, so a host can call this
+    /// unconditionally. A pending count or operator is deliberately not
+    /// enumerable: it accepts digits or any motion, not a fixed menu.
+    #[cfg(feature = "keybindings")]
+    pub(crate) fn sequence_hints(&self) -> Vec<(KeyStroke, CanvasKeyAction)> {
+        let prefix = self.seq_tracker.sequence();
+        if prefix.is_empty() {
+            return Vec::new();
+        }
+        let Some(keybindings) = self.keybindings.as_ref() else {
+            return Vec::new();
+        };
+        keybindings.sequence_hints(self.ui_state.mode(), prefix)
+    }
+
+    /// Drop the in-flight sequence, count, and pending operator without running
+    /// anything. A host calls this when another input layer resolved the keys
+    /// this editor was still accumulating, so the abandoned prefix cannot leak
+    /// into the next keystroke. Literal-char captures live on the concrete widget
+    /// state and are cleared there.
+    #[cfg(feature = "keybindings")]
+    pub(crate) fn abandon_sequence(&mut self) {
+        self.seq_tracker.reset();
+        self.behavior_state.vim_mut().reset_count();
+        self.behavior_state.vim_mut().clear_pending_operator();
     }
 
     pub fn new(data_provider: D) -> Self {

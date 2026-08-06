@@ -199,6 +199,33 @@ impl<D: DataProvider> TextFormState<D> {
         self.core.is_sequence_pending()
     }
 
+    /// The partially-matched key sequence, empty when none is in flight. Pair
+    /// with [`CanvasKeyBindings::sequence_hints`] to list what may follow it.
+    #[cfg(feature = "keybindings")]
+    pub fn pending_sequence(&self) -> &[crate::keybindings::KeyStroke] {
+        self.core.pending_sequence()
+    }
+
+    /// The keys that may follow the in-flight sequence, each with the action it
+    /// leads to. Empty when nothing is pending.
+    #[cfg(feature = "keybindings")]
+    pub fn sequence_hints(
+        &self,
+    ) -> Vec<(
+        crate::keybindings::KeyStroke,
+        crate::keybindings::CanvasKeyAction,
+    )> {
+        self.core.sequence_hints()
+    }
+
+    /// Drop the in-flight sequence without running anything. A host calls this
+    /// when a different input layer resolved the keys this widget was still
+    /// accumulating.
+    #[cfg(feature = "keybindings")]
+    pub fn abandon_sequence(&mut self) {
+        self.core.abandon_sequence();
+    }
+
     #[cfg(feature = "cursor-style")]
     pub fn update_cursor_style(&self) -> io::Result<()> {
         CursorManager::update_for_mode(self.core.mode())

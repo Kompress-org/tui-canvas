@@ -12,7 +12,7 @@ use crate::{
         behavior::KeybindingParadigm,
         product::{KeybindingProduct, handle_product_key_event},
     },
-    keybindings::{CanvasKeyAction, KeyEventOutcome},
+    keybindings::{CanvasKeyAction, KeyEventOutcome, KeyStroke},
     textarea::{TextAreaDataProvider, TextAreaState},
 };
 
@@ -118,6 +118,38 @@ impl<P: TextAreaDataProvider> TextAreaState<P> {
         self.core.is_sequence_pending()
             || self.vim_pending.is_some()
             || self.helix_pending.is_some()
+    }
+
+    /// The partially-matched key sequence, empty when none is in flight. Pair
+    /// with [`CanvasKeyBindings::sequence_hints`] to list what may follow it.
+    ///
+    /// A literal-char capture (`f`/`t`/`r`/surround waiting for a character)
+    /// reports empty: the editor is pending, but any character is valid, so
+    /// there is nothing to enumerate.
+    pub fn pending_sequence(&self) -> &[KeyStroke] {
+        if self.vim_pending.is_some() || self.helix_pending.is_some() {
+            return &[];
+        }
+        self.core.pending_sequence()
+    }
+
+    /// The keys that may follow the in-flight sequence, each with the action it
+    /// leads to. Empty when nothing is pending, or when a literal-char capture
+    /// is waiting and every character is valid.
+    pub fn sequence_hints(&self) -> Vec<(KeyStroke, CanvasKeyAction)> {
+        if self.vim_pending.is_some() || self.helix_pending.is_some() {
+            return Vec::new();
+        }
+        self.core.sequence_hints()
+    }
+
+    /// Drop the in-flight sequence and any literal-char capture without running
+    /// anything. A host calls this when a different input layer resolved the
+    /// keys this widget was still accumulating.
+    pub fn abandon_sequence(&mut self) {
+        self.core.abandon_sequence();
+        self.vim_pending = None;
+        self.helix_pending = None;
     }
 
     fn dispatch_textarea_key_action(

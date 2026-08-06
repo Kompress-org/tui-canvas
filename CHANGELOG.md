@@ -7,6 +7,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- **Editors can describe an in-flight key sequence** — `TextAreaState` and
+  `TextFormState` gained `pending_sequence()` (the partially-matched strokes),
+  `sequence_hints()` (the keys that may follow, each with the action it leads
+  to), and `abandon_sequence()` (drop the prefix without running it).
+  `CanvasKeyBindings::sequence_hints(mode, prefix)` backs them. Previously an
+  editor could only report *that* it was waiting (`is_sequence_pending`), never
+  what for, so a host could not show a which-key menu for editor motions or
+  release a prefix another input layer had resolved.
+
 ## [v0.8.37] — 2026-08-02
 
 ### Added

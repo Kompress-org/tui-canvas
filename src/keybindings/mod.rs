@@ -244,6 +244,40 @@ impl CanvasKeyBindings {
         (action.map(|action| action.as_str()), is_prefix)
     }
 
+    /// The keys that can legally follow `prefix` in `mode`, each paired with the
+    /// action it leads to.
+    ///
+    /// A host uses this to describe an in-flight sequence — after `g` in the
+    /// Helix preset this reports `h`, `l`, `g`, `e`, `s` and their actions, so a
+    /// which-key menu can list them alongside the host's own bindings. An empty
+    /// `prefix` reports every sequence's first key.
+    ///
+    /// Only the immediate next key is reported, deduplicated: two bindings that
+    /// share a continuation (`g` of `gg` and `gh`) appear once, resolved to the
+    /// shorter sequence's action when one ends there.
+    pub fn sequence_hints(
+        &self,
+        mode: AppMode,
+        prefix: &[KeyStroke],
+    ) -> Vec<(KeyStroke, CanvasKeyAction)> {
+        let Some(bindings) = self.bindings_for_mode(mode) else {
+            return Vec::new();
+        };
+
+        let mut hints: Vec<(KeyStroke, CanvasKeyAction)> = Vec::new();
+        for binding in bindings {
+            if binding.sequence.len() <= prefix.len() || !binding.sequence.starts_with(prefix) {
+                continue;
+            }
+            let next = binding.sequence[prefix.len()].clone();
+            if hints.iter().any(|(stroke, _)| *stroke == next) {
+                continue;
+            }
+            hints.push((next, binding.action.clone()));
+        }
+        hints
+    }
+
     pub fn entries(&self) -> Vec<CanvasKeyBindingEntry> {
         let mut entries = Vec::new();
         for (mode, bindings) in [
