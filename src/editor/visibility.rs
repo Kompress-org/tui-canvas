@@ -19,8 +19,7 @@ impl<D: DataProvider> EditorCore<D> {
     }
 
     pub fn visible_field_indices(&self) -> Vec<usize> {
-        self.visible_fields()
-            .collect()
+        self.visible_fields().collect()
     }
 
     pub fn visible_field_count(&self) -> usize {
@@ -49,8 +48,7 @@ impl<D: DataProvider> EditorCore<D> {
     }
 
     pub fn navigable_field_indices(&self) -> Vec<usize> {
-        self.navigable_fields()
-            .collect()
+        self.navigable_fields().collect()
     }
 
     pub fn visible_position(&self, field_index: usize) -> Option<usize> {
@@ -85,7 +83,11 @@ impl<D: DataProvider> EditorCore<D> {
             .find(|candidate| self.field_is_navigable(*candidate))
     }
 
-    pub(crate) fn nearest_navigable_field(&self, requested: usize, previous: usize) -> Option<usize> {
+    pub(crate) fn nearest_navigable_field(
+        &self,
+        requested: usize,
+        previous: usize,
+    ) -> Option<usize> {
         if self.field_is_navigable(requested) {
             return Some(requested);
         }
@@ -124,7 +126,13 @@ mod tests {
         }
 
         fn field_name(&self, index: usize) -> &str {
-            ["hidden start", "first", "optional", "controller", "dependent"][index]
+            [
+                "hidden start",
+                "first",
+                "optional",
+                "controller",
+                "dependent",
+            ][index]
         }
 
         fn field_value(&self, index: usize) -> &str {

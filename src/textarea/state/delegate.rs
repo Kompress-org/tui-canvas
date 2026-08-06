@@ -15,9 +15,6 @@ use crate::{
 #[cfg(feature = "cursor-style")]
 use std::io;
 
-
-
-
 use super::*;
 
 impl<P: TextAreaDataProvider> TextAreaState<P> {
@@ -293,4 +290,3 @@ impl<P: TextAreaDataProvider> TextAreaState<P> {
         Ok(())
     }
 }
-

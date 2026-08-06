@@ -2,8 +2,8 @@
 //! Provides the typed dispatcher that maps CanvasAction → TextFormState method calls.
 
 use super::types::{ActionResult, CanvasAction};
-use crate::{DataProvider, InteractionIntent};
 use crate::editor::EditorCore;
+use crate::{DataProvider, InteractionIntent};
 use std::fmt::Display;
 
 impl<D: DataProvider> EditorCore<D> {
@@ -14,10 +14,7 @@ impl<D: DataProvider> EditorCore<D> {
         }
     }
 
-    pub fn handle_interaction_intent(
-        &mut self,
-        intent: InteractionIntent,
-    ) -> bool {
+    pub fn handle_interaction_intent(&mut self, intent: InteractionIntent) -> bool {
         #[cfg(feature = "suggestions")]
         {
             if self.handle_suggestion_intent(intent) {
@@ -216,9 +213,7 @@ impl<D: DataProvider> EditorCore<D> {
                 ActionResult::Success
             }
             #[cfg(not(feature = "suggestions"))]
-            TriggerSuggestions => {
-                ActionResult::Message("suggestions feature is disabled".into())
-            }
+            TriggerSuggestions => ActionResult::Message("suggestions feature is disabled".into()),
 
             // Any actions that require arguments / not handled directly
             InsertChar(c) => Self::into_action_result(self.insert_char(c)),

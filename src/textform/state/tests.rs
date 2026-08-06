@@ -374,7 +374,11 @@ fn keybinding_enter_moves_to_next_field_without_splitting_rows() {
     assert_eq!(form.current_text(), "def");
 }
 
-#[cfg(all(feature = "keybindings", feature = "crossterm", feature = "suggestions"))]
+#[cfg(all(
+    feature = "keybindings",
+    feature = "crossterm",
+    feature = "suggestions"
+))]
 #[test]
 fn enter_with_active_suggestions_falls_back_without_keybindings() {
     use crate::keybindings::KeyEventOutcome;
@@ -393,7 +397,11 @@ fn enter_with_active_suggestions_falls_back_without_keybindings() {
     assert_eq!(form.data_provider().field_value(0), "abc");
 }
 
-#[cfg(all(feature = "keybindings", feature = "crossterm", feature = "suggestions"))]
+#[cfg(all(
+    feature = "keybindings",
+    feature = "crossterm",
+    feature = "suggestions"
+))]
 #[test]
 fn enter_with_active_suggestions_applies_preset_binding() {
     use crate::keybindings::{CanvasKeyBindings, KeyEventOutcome};
@@ -413,7 +421,11 @@ fn enter_with_active_suggestions_applies_preset_binding() {
     assert_eq!(form.data_provider().field_value(0), "abcx");
 }
 
-#[cfg(all(feature = "keybindings", feature = "crossterm", feature = "suggestions"))]
+#[cfg(all(
+    feature = "keybindings",
+    feature = "crossterm",
+    feature = "suggestions"
+))]
 #[test]
 fn escape_closes_active_rows_before_exiting_edit_mode() {
     use crate::keybindings::{CanvasKeyBindings, KeyEventOutcome};
@@ -439,7 +451,11 @@ fn escape_closes_active_rows_before_exiting_edit_mode() {
 // Escape peels exactly one layer per press. The suggestion rung is covered
 // above; this pins the highlight-mode rung, which the preset used to reach
 // through a separate `exit_highlight_mode` binding.
-#[cfg(all(feature = "keybindings", feature = "crossterm", feature = "suggestions"))]
+#[cfg(all(
+    feature = "keybindings",
+    feature = "crossterm",
+    feature = "suggestions"
+))]
 #[test]
 fn escape_peels_suggestions_then_highlight_mode_one_layer_per_press() {
     use crate::canvas::modes::AppMode;
@@ -469,7 +485,11 @@ fn escape_peels_suggestions_then_highlight_mode_one_layer_per_press() {
     assert_eq!(form.mode(), AppMode::Nor);
 }
 
-#[cfg(all(feature = "keybindings", feature = "crossterm", feature = "suggestions"))]
+#[cfg(all(
+    feature = "keybindings",
+    feature = "crossterm",
+    feature = "suggestions"
+))]
 #[test]
 fn enter_with_active_suggestions_falls_back_when_apply_uses_custom_key() {
     use crate::canvas::modes::AppMode;
@@ -627,8 +647,8 @@ fn vim_counted_dd_clears_fixed_slots_without_shifting_later_fields() {
 #[cfg(all(feature = "keybindings", feature = "crossterm"))]
 #[test]
 fn vim_visual_yank_copies_selection_and_exits_to_normal() {
-    use crate::editor::behavior::YankRegister;
     use crate::canvas::modes::AppMode;
+    use crate::editor::behavior::YankRegister;
 
     let mut form = TextFormState::new(VecProvider {
         fields: vec!["hello world".to_string(), "second".to_string()],
@@ -744,11 +764,7 @@ fn helix_word_motion_sets_characterwise_selection_for_highlight() {
     assert_eq!(form.data_provider().field_value(1), "row2");
 }
 
-#[cfg(all(
-    feature = "keybindings",
-    feature = "crossterm",
-    feature = "validation"
-))]
+#[cfg(all(feature = "keybindings", feature = "crossterm", feature = "validation"))]
 #[test]
 fn helix_word_motion_stops_before_mask_literal() {
     use crate::canvas::state::SelectionState;
@@ -790,11 +806,7 @@ fn helix_word_motion_stops_before_mask_literal() {
     ));
 }
 
-#[cfg(all(
-    feature = "keybindings",
-    feature = "crossterm",
-    feature = "validation"
-))]
+#[cfg(all(feature = "keybindings", feature = "crossterm", feature = "validation"))]
 #[test]
 fn helix_select_mode_word_next_extends_to_next_masked_span() {
     use crate::canvas::{modes::AppMode, state::SelectionState};

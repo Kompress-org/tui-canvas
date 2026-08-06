@@ -9,8 +9,6 @@ use crate::canvas::theme::CanvasTheme;
 
 use std::cmp::{max, min};
 
-
-
 /// Apply highlighting based on highlight state
 pub(super) fn apply_highlighting<'a, T: CanvasTheme>(
     text: &'a str,
@@ -187,8 +185,7 @@ fn styled_selection_line<'a>(
         .chars()
         .enumerate()
         .map(|(index, ch)| {
-            let in_selection = selected
-                .is_some_and(|(start, end)| index >= start && index <= end);
+            let in_selection = selected.is_some_and(|(start, end)| index >= start && index <= end);
             let selectable = selectable_positions
                 .and_then(|positions| positions.get(index))
                 .copied()

@@ -4,9 +4,6 @@
 // src/textarea/state.rs
 use crate::textarea::provider::TextAreaDataProvider;
 
-
-
-
 use super::*;
 
 /// Validation helpers, re-exposed from the underlying [`EditorCore`] so they are

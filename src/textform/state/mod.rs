@@ -14,8 +14,6 @@ mod tests;
 #[cfg(feature = "keybindings")]
 use policy::*;
 
-
-
 use crate::{DataProvider, editor::EditorCore};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -36,4 +34,3 @@ impl<D: DataProvider + Default> Default for TextFormState<D> {
         Self::new(D::default())
     }
 }
-

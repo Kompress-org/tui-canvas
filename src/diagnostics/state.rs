@@ -42,10 +42,7 @@ impl DiagnosticState {
             .push(ReportedDiagnostic {
                 revision,
                 field_value: field_value.to_string(),
-                diagnostic: ValidationDiagnostic {
-                    severity,
-                    message,
-                },
+                diagnostic: ValidationDiagnostic { severity, message },
             });
     }
 

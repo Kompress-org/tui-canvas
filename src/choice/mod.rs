@@ -15,9 +15,8 @@ pub use history::{History, HistoryOutcome};
 pub use intent::{InteractionIntent, InteractionMovement};
 pub use rows::{
     BoundaryBehavior as RowsBoundaryBehavior, ProjectionError as RowsProjectionError, RowBoundary,
-    RowCursor, RowSelection, Rows,
-    RowsChange, RowsOutcome, RowsUnchangedReason, SelectionAfterChange as RowsSelectionAfterChange,
-    SourceIndex, VisibleIndex,
+    RowCursor, RowSelection, Rows, RowsChange, RowsOutcome, RowsUnchangedReason,
+    SelectionAfterChange as RowsSelectionAfterChange, SourceIndex, VisibleIndex,
 };
 pub use surface::{ChoiceLifecycle, ChoiceOutcome, ChoiceSurface};
 pub use viewport::RowsViewport;

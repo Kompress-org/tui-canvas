@@ -109,7 +109,10 @@ impl PhoneNumberExtensionField {
                 maximum: Self::MAX_DIGITS,
             });
         }
-        if !extension.chars().all(|character| character.is_ascii_digit()) {
+        if !extension
+            .chars()
+            .all(|character| character.is_ascii_digit())
+        {
             return Err(PhoneNumberExtensionError::DigitsOnly);
         }
         Ok(())
@@ -161,10 +164,7 @@ impl PhoneNumberField {
         }
     }
 
-    pub fn from_logical_type(
-        value: &str,
-        default_country: Option<country::Id>,
-    ) -> Option<Self> {
+    pub fn from_logical_type(value: &str, default_country: Option<country::Id>) -> Option<Self> {
         value.trim().eq_ignore_ascii_case("phone").then_some(Self {
             default_country,
             display_mode: PhoneNumberDisplayMode::International,
@@ -279,7 +279,10 @@ fn invalid_number_error(number: &PhoneNumber) -> PhoneNumberInputError {
             .get(Type::Unknown)
             .map(|descriptor| descriptor.possible_length())
             .unwrap_or_default();
-        if let Some(minimum) = lengths.first().filter(|minimum| national_length < **minimum) {
+        if let Some(minimum) = lengths
+            .first()
+            .filter(|minimum| national_length < **minimum)
+        {
             return PhoneNumberInputError::TooShort {
                 country,
                 minimum: *minimum,
@@ -303,12 +306,16 @@ fn map_dialable_position(raw: &str, display: &str, raw_position: usize) -> usize
     let raw_dialable = raw
         .chars()
         .enumerate()
-        .filter_map(|(position, character)| dialable_value(character).map(|value| (position, value)))
+        .filter_map(|(position, character)| {
+            dialable_value(character).map(|value| (position, value))
+        })
         .collect::<Vec<_>>();
     let display_dialable = display
         .chars()
         .enumerate()
-        .filter_map(|(position, character)| dialable_value(character).map(|value| (position, value)))
+        .filter_map(|(position, character)| {
+            dialable_value(character).map(|value| (position, value))
+        })
         .collect::<Vec<_>>();
     let mut mappings = vec![None; raw_dialable.len()];
     let mut display_end = display_dialable.len();
@@ -324,15 +331,13 @@ fn map_dialable_position(raw: &str, display: &str, raw_position: usize) -> usize
         }
     }
 
-    if let Some(display_position) = raw_dialable
-        .iter()
-        .zip(&mappings)
-        .find_map(|(&(raw_character_position, _), &display_position)| {
+    if let Some(display_position) = raw_dialable.iter().zip(&mappings).find_map(
+        |(&(raw_character_position, _), &display_position)| {
             (raw_character_position >= raw_position)
                 .then_some(display_position)
                 .flatten()
-        })
-    {
+        },
+    ) {
         return display_position;
     }
 
@@ -425,7 +430,11 @@ mod tests {
 
     #[test]
     fn international_and_national_input_are_validated() {
-        assert!(PhoneNumberField::international().validate("+421 905 123 456").is_ok());
+        assert!(
+            PhoneNumberField::international()
+                .validate("+421 905 123 456")
+                .is_ok()
+        );
         assert!(
             PhoneNumberField::with_default_country(PhoneNumberCountry::SK)
                 .validate("0905 123 456")
@@ -435,13 +444,20 @@ mod tests {
             PhoneNumberField::international().validate("+42"),
             Err(PhoneNumberInputError::Incomplete)
         ));
-        assert!(PhoneNumberField::international().validate("0905 123 456").is_err());
+        assert!(
+            PhoneNumberField::international()
+                .validate("0905 123 456")
+                .is_err()
+        );
     }
 
     #[test]
     fn valid_values_use_the_configured_display_mode() {
         let international = PhoneNumberField::with_default_country(PhoneNumberCountry::SK);
-        assert_eq!(international.display_value("0905123456"), "+421 905 123 456");
+        assert_eq!(
+            international.display_value("0905123456"),
+            "+421 905 123 456"
+        );
 
         let national = international.display_mode(PhoneNumberDisplayMode::National);
         assert_eq!(national.display_value("+421905123456"), "0905 123 456");
@@ -514,10 +530,7 @@ mod tests {
     #[test]
     fn country_code_without_plus_does_not_render_a_synthetic_plus() {
         let field = PhoneNumberField::with_default_country(PhoneNumberCountry::SK);
-        assert_eq!(
-            field.display_value("421 905 123 456"),
-            "421 905 123 456"
-        );
+        assert_eq!(field.display_value("421 905 123 456"), "421 905 123 456");
         assert_eq!(field.display_position("421 905 123 456", 0), 0);
     }
 
@@ -528,43 +541,19 @@ mod tests {
         ));
 
         assert_eq!(
-            group.extension_visibility(
-                "",
-                "",
-                FieldVisibilityContext::new(Some(3)),
-                3,
-                4,
-            ),
+            group.extension_visibility("", "", FieldVisibilityContext::new(Some(3)), 3, 4,),
             FieldVisibility::Hidden
         );
         assert_eq!(
-            group.extension_visibility(
-                "0905",
-                "",
-                FieldVisibilityContext::new(Some(3)),
-                3,
-                4,
-            ),
+            group.extension_visibility("0905", "", FieldVisibilityContext::new(Some(3)), 3, 4,),
             FieldVisibility::Visible
         );
         assert_eq!(
-            group.extension_visibility(
-                "0905",
-                "",
-                FieldVisibilityContext::new(Some(5)),
-                3,
-                4,
-            ),
+            group.extension_visibility("0905", "", FieldVisibilityContext::new(Some(5)), 3, 4,),
             FieldVisibility::Hidden
         );
         assert_eq!(
-            group.extension_visibility(
-                "",
-                "204",
-                FieldVisibilityContext::new(Some(5)),
-                3,
-                4,
-            ),
+            group.extension_visibility("", "204", FieldVisibilityContext::new(Some(5)), 3, 4,),
             FieldVisibility::Visible
         );
     }
@@ -575,7 +564,12 @@ mod tests {
         let full = "1".repeat(super::PhoneNumberExtensionField::MAX_DIGITS);
 
         assert!(!field.input_capacity(&full).unwrap().is_exceeded());
-        assert!(field.input_capacity(&format!("{full}1")).unwrap().is_exceeded());
+        assert!(
+            field
+                .input_capacity(&format!("{full}1"))
+                .unwrap()
+                .is_exceeded()
+        );
         assert_eq!(field.preferred_width(), Some(20));
     }
 

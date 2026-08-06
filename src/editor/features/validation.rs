@@ -138,12 +138,10 @@ impl<D: DataProvider> EditorCore<D> {
             return crate::validation::ExternalValidationState::NotValidated;
         }
 
-        self.ui_state
-            .validation
-            .get_external_validation_for_value(
-                field_index,
-                self.data_provider.field_value(field_index),
-            )
+        self.ui_state.validation.get_external_validation_for_value(
+            field_index,
+            self.data_provider.field_value(field_index),
+        )
     }
 
     #[cfg(feature = "validation")]

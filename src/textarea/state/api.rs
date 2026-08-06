@@ -4,19 +4,18 @@
 // src/textarea/state.rs
 #[cfg(all(feature = "commandline", feature = "keybindings"))]
 use crate::commandline::CommandLineSubmit;
+use crate::editor::EditorCore;
 #[cfg(feature = "gui")]
 use crate::gui_utils::{compute_h_scroll_with_padding, effective_right_pad};
 #[cfg(all(feature = "commandline", feature = "keybindings"))]
 use crate::keybindings::KeyEventOutcome;
 use crate::textarea::provider::TextAreaDataProvider;
-use crate::editor::EditorCore;
 
 #[cfg(feature = "gui")]
 use ratatui::{layout::Rect, widgets::Block};
 
 #[cfg(feature = "gui")]
 use unicode_width::UnicodeWidthChar;
-
 
 use super::*;
 
@@ -646,4 +645,3 @@ impl<P: TextAreaDataProvider> TextAreaState<P> {
         v
     }
 }
-

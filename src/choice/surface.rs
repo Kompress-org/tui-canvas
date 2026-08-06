@@ -126,7 +126,10 @@ mod tests {
         let intent = InteractionIntent::Move(InteractionMovement::Next);
         assert_eq!(choices.handle(intent), ChoiceOutcome::Inactive);
         choices.activate();
-        assert!(matches!(choices.handle(intent), ChoiceOutcome::Moved { .. }));
+        assert!(matches!(
+            choices.handle(intent),
+            ChoiceOutcome::Moved { .. }
+        ));
         assert_eq!(choices.rows().selected_visible_index(), Some(1));
     }
 }

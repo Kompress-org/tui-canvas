@@ -2,10 +2,8 @@
 //! Visual-wrap geometry helpers shared by cursor placement and scrolling.
 // src/textarea/state.rs
 
-
 #[cfg(feature = "gui")]
 use unicode_width::UnicodeWidthChar;
-
 
 #[cfg(feature = "gui")]
 pub(crate) fn normalize_indent(width: u16, indent: u16) -> u16 {
@@ -103,4 +101,3 @@ pub(crate) fn char_index_for_visual_col(
 
     end
 }
-

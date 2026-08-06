@@ -206,8 +206,7 @@ fn helix_esc_exits_insert_mode_to_normal() {
     assert_eq!(input.mode(), AppMode::Ins);
 
     // Press Esc — should exit to normal mode
-    let outcome =
-        input.handle_key_event(KeyEvent::new(KeyCode::Esc, KeyModifiers::NONE));
+    let outcome = input.handle_key_event(KeyEvent::new(KeyCode::Esc, KeyModifiers::NONE));
     assert!(
         matches!(outcome, KeyEventOutcome::Consumed(None)),
         "expected Consumed, got {:?}",
@@ -234,8 +233,7 @@ fn helix_normal_movement_works() {
     assert!(input.text().contains("X"));
 
     // h should move left in normal mode
-    let outcome =
-        input.handle_key_event(KeyEvent::new(KeyCode::Char('h'), KeyModifiers::NONE));
+    let outcome = input.handle_key_event(KeyEvent::new(KeyCode::Char('h'), KeyModifiers::NONE));
     assert!(
         matches!(outcome, KeyEventOutcome::Consumed(None)),
         "expected Consumed, got {:?}",
@@ -273,7 +271,11 @@ fn ensure_visible_scrolls_before_text_overflows_to_keep_end_margin() {
     assert_eq!(input.h_scroll, 3);
 }
 
-#[cfg(all(feature = "keybindings", feature = "crossterm", feature = "cursor-style"))]
+#[cfg(all(
+    feature = "keybindings",
+    feature = "crossterm",
+    feature = "cursor-style"
+))]
 #[test]
 fn helix_full_event_loop_mirrors_example_usage() {
     use crate::canvas::modes::AppMode;

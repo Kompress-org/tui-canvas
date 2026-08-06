@@ -1,8 +1,8 @@
 // src/choice/rows.rs
 //! Deterministic state and actions for an ordered collection of choices.
 
-use std::collections::HashSet;
 use super::{InteractionIntent, InteractionMovement};
+use std::collections::HashSet;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub struct SourceIndex(usize);
@@ -173,9 +173,7 @@ impl RowCursor {
             },
             InteractionMovement::PagePrevious(count) => match previous {
                 None => Some(last),
-                Some(index) if index.get() > 0 => {
-                    Some(index.get().saturating_sub(count.max(1)))
-                }
+                Some(index) if index.get() > 0 => Some(index.get().saturating_sub(count.max(1))),
                 Some(_) => None,
             },
         };
@@ -190,9 +188,9 @@ impl RowCursor {
                     _ => RowBoundary::First,
                 };
                 return match boundary {
-                    BoundaryBehavior::Clamp => CursorMovementOutcome::Unchanged(
-                        RowsUnchangedReason::ClampedAtBoundary,
-                    ),
+                    BoundaryBehavior::Clamp => {
+                        CursorMovementOutcome::Unchanged(RowsUnchangedReason::ClampedAtBoundary)
+                    }
                     BoundaryBehavior::Report => CursorMovementOutcome::Boundary(edge),
                     BoundaryBehavior::Wrap => CursorMovementOutcome::Moved {
                         previous,
@@ -334,11 +332,7 @@ impl<T> Rows<T> {
         self.entries = entries.into_iter().collect();
         self.visible = (0..self.entries.len()).map(SourceIndex::new).collect();
         self.cursor.selected = selection
-            .resolve(
-                previous_visible,
-                previous_source,
-                &self.visible,
-            )
+            .resolve(previous_visible, previous_source, &self.visible)
             .map(VisibleIndex::new);
         self.change_from(before)
     }
@@ -348,7 +342,10 @@ impl<T> Rows<T> {
         visible: impl IntoIterator<Item = usize>,
         selection: SelectionAfterChange,
     ) -> Result<RowsChange, ProjectionError> {
-        let candidate = visible.into_iter().map(SourceIndex::new).collect::<Vec<_>>();
+        let candidate = visible
+            .into_iter()
+            .map(SourceIndex::new)
+            .collect::<Vec<_>>();
         self.validate_projection(&candidate)?;
 
         let before = self.snapshot();
@@ -356,11 +353,7 @@ impl<T> Rows<T> {
         let previous_source = self.selected_source_index();
         self.visible = candidate;
         self.cursor.selected = selection
-            .resolve(
-                previous_visible,
-                previous_source,
-                &self.visible,
-            )
+            .resolve(previous_visible, previous_source, &self.visible)
             .map(VisibleIndex::new);
         Ok(self.change_from(before))
     }
@@ -405,11 +398,10 @@ impl<T> Rows<T> {
     }
 
     pub fn move_selection(&mut self, movement: InteractionMovement) -> RowsOutcome {
-        match self.cursor.resolve_movement(
-            self.visible.len(),
-            movement,
-            self.boundary,
-        ) {
+        match self
+            .cursor
+            .resolve_movement(self.visible.len(), movement, self.boundary)
+        {
             CursorMovementOutcome::Moved { previous, selected } => {
                 self.cursor.selected = Some(selected);
                 RowsOutcome::Moved {
@@ -524,7 +516,8 @@ mod tests {
     #[test]
     fn projection_maps_selection_and_rejects_invalid_state_atomically() {
         let mut rows = Rows::new(["zero", "one", "two"]);
-        rows.set_visible_indices([2, 0], SelectionAfterChange::First).unwrap();
+        rows.set_visible_indices([2, 0], SelectionAfterChange::First)
+            .unwrap();
         assert_eq!(rows.selected_source_index(), Some(2));
         assert_eq!(rows.selected(), Some(&"two"));
 
@@ -585,7 +578,8 @@ mod tests {
     #[test]
     fn select_and_exit_are_distinct_requests() {
         let mut rows = Rows::new(["zero", "one"]);
-        rows.set_visible_indices([1], SelectionAfterChange::First).unwrap();
+        rows.set_visible_indices([1], SelectionAfterChange::First)
+            .unwrap();
         assert!(matches!(
             rows.handle(InteractionIntent::Select),
             RowsOutcome::Selected {

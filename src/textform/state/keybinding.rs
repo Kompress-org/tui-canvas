@@ -15,7 +15,6 @@ use crate::{
     keybindings::{CanvasKeyAction, KeyEventOutcome},
 };
 
-
 use super::*;
 
 impl<D: DataProvider> Deref for TextFormState<D> {
@@ -258,4 +257,3 @@ impl<D: DataProvider> KeybindingProduct for TextFormState<D> {
         }
     }
 }
-

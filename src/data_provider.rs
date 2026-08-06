@@ -11,7 +11,11 @@ pub enum FieldVisibility {
 impl FieldVisibility {
     /// Return `Visible` when `condition` is true, otherwise `Hidden`.
     pub const fn when(condition: bool) -> Self {
-        if condition { Self::Visible } else { Self::Hidden }
+        if condition {
+            Self::Visible
+        } else {
+            Self::Hidden
+        }
     }
 
     pub const fn is_visible(self) -> bool {

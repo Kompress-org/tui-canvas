@@ -154,10 +154,7 @@ mod tests {
             history.previous(String::new()),
             HistoryOutcome::Recalled("one".to_string())
         );
-        assert_eq!(
-            history.next(),
-            HistoryOutcome::Recalled("two".to_string())
-        );
+        assert_eq!(history.next(), HistoryOutcome::Recalled("two".to_string()));
         assert_eq!(
             history.next(),
             HistoryOutcome::RestoredDraft("draft".to_string())

@@ -1,7 +1,7 @@
 // src/editor/semantic.rs
-use crate::{DataProvider, FieldSemantic, editor::EditorCore};
 #[cfg(any(test, feature = "validation-diagnostics"))]
 use crate::FieldSemanticDiagnostic;
+use crate::{DataProvider, FieldSemantic, editor::EditorCore};
 
 impl<D: DataProvider> EditorCore<D> {
     pub(crate) fn field_semantic(&self, field_index: usize) -> Option<&dyn FieldSemantic> {

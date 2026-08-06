@@ -3,9 +3,6 @@
 #[cfg(feature = "commandline")]
 use crate::commandline::{CommandLineCommand, CommandLineRegistry, CommandLineState};
 
-
-
-
 #[cfg(feature = "commandline")]
 pub struct TextAreaCommandLineState {
     pub(super) state: CommandLineState,
@@ -77,4 +74,3 @@ fn default_textarea_commandline_commands() -> CommandLineRegistry {
         .unwrap();
     registry
 }
-

@@ -32,10 +32,7 @@ fn typing_stops_at_the_maximum_character_limit() {
     let mut editor = EditorCore::new(Provider {
         value: String::new(),
     });
-    editor.set_field_validation(
-        0,
-        ValidationConfigBuilder::new().with_max_length(3).build(),
-    );
+    editor.set_field_validation(0, ValidationConfigBuilder::new().with_max_length(3).build());
     editor.enter_edit_mode();
 
     editor.insert_text("abcdef").unwrap();
@@ -49,10 +46,7 @@ fn character_limit_counts_characters_across_the_wrapped_length() {
     let mut editor = EditorCore::new(Provider {
         value: String::new(),
     });
-    editor.set_field_validation(
-        0,
-        ValidationConfigBuilder::new().with_max_length(8).build(),
-    );
+    editor.set_field_validation(0, ValidationConfigBuilder::new().with_max_length(8).build());
     editor.enter_edit_mode();
 
     editor.insert_text("abcdefghijk").unwrap();
@@ -66,10 +60,7 @@ fn overflow_insertion_preserves_text_inserted_at_the_cursor() {
     let mut editor = EditorCore::new(Provider {
         value: "12345".to_string(),
     });
-    editor.set_field_validation(
-        0,
-        ValidationConfigBuilder::new().with_max_length(5).build(),
-    );
+    editor.set_field_validation(0, ValidationConfigBuilder::new().with_max_length(5).build());
     editor.enter_edit_mode();
     editor.set_cursor_position(2);
 
@@ -84,10 +75,7 @@ fn replacement_x_can_be_deleted_normally() {
     let mut editor = EditorCore::new(Provider {
         value: String::new(),
     });
-    editor.set_field_validation(
-        0,
-        ValidationConfigBuilder::new().with_max_length(3).build(),
-    );
+    editor.set_field_validation(0, ValidationConfigBuilder::new().with_max_length(3).build());
     editor.enter_edit_mode();
     editor.insert_text("abcd").unwrap();
 

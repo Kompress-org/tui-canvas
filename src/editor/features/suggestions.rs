@@ -25,7 +25,9 @@ impl<D: DataProvider> EditorCore<D> {
             .iter()
             .filter(|value| {
                 if allowed.is_case_insensitive() {
-                    value.to_ascii_lowercase().starts_with(&query.to_ascii_lowercase())
+                    value
+                        .to_ascii_lowercase()
+                        .starts_with(&query.to_ascii_lowercase())
                 } else {
                     value.starts_with(query)
                 }
@@ -275,15 +277,10 @@ impl<D: DataProvider> EditorCore<D> {
     }
 
     pub fn suggestions_prev(&mut self) {
-        self.handle_suggestion_intent(InteractionIntent::Move(
-            InteractionMovement::Previous,
-        ));
+        self.handle_suggestion_intent(InteractionIntent::Move(InteractionMovement::Previous));
     }
 
-    pub fn handle_suggestion_intent(
-        &mut self,
-        intent: InteractionIntent,
-    ) -> bool {
+    pub fn handle_suggestion_intent(&mut self, intent: InteractionIntent) -> bool {
         if self.suggestions.is_loading() {
             if matches!(intent, InteractionIntent::Exit) {
                 self.dismiss_suggestions();

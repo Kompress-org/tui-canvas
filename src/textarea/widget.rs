@@ -9,9 +9,9 @@ use ratatui::{
 };
 
 #[cfg(feature = "gui")]
-use crate::canvas::state::SelectionState;
-#[cfg(feature = "gui")]
 use crate::canvas::AppMode;
+#[cfg(feature = "gui")]
+use crate::canvas::state::SelectionState;
 #[cfg(all(feature = "gui", feature = "commandline"))]
 use crate::commandline::CommandLine;
 #[cfg(feature = "gui")]

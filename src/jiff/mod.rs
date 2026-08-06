@@ -197,9 +197,7 @@ impl JiffField {
             return Ok(String::new());
         }
 
-        if self.date_order == JiffDateOrder::DayMonthYear
-            && looks_like_day_month_year(value)
-        {
+        if self.date_order == JiffDateOrder::DayMonthYear && looks_like_day_month_year(value) {
             return self
                 .parse_presentation(value)
                 .map_err(|error| JiffInputError::Invalid(error.to_string()));
@@ -256,8 +254,7 @@ impl JiffField {
                 let datetime = parse_civil_datetime(value).map_err(invalid)?;
                 self.compact_datetime(datetime, precision)
             }
-            JiffFieldType::UserDateTime { precision }
-            | JiffFieldType::Instant { precision } => {
+            JiffFieldType::UserDateTime { precision } | JiffFieldType::Instant { precision } => {
                 let datetime = match value.parse::<Zoned>() {
                     Ok(zoned) => zoned.datetime(),
                     Err(_) => parse_civil_datetime(value).map_err(invalid)?,
@@ -291,7 +288,9 @@ impl JiffField {
         value: &str,
     ) -> Result<String, Box<dyn std::error::Error + Send + Sync>> {
         match self.field_type {
-            JiffFieldType::Date => Ok(civil::Date::strptime(self.date_format(), value)?.to_string()),
+            JiffFieldType::Date => {
+                Ok(civil::Date::strptime(self.date_format(), value)?.to_string())
+            }
             JiffFieldType::Time { .. } => {
                 Ok(civil::Time::strptime("%H:%M:%S%.f", value)?.to_string())
             }
@@ -353,9 +352,7 @@ impl JiffField {
         match (self.field_type, self.date_order) {
             (JiffFieldType::Date, JiffDateOrder::YearMonthDay) => "YYYY-MM-DD",
             (JiffFieldType::Date, JiffDateOrder::DayMonthYear) => "DD-MM-YYYY",
-            (JiffFieldType::Time { .. }, _) => {
-                "HH:MM:SS with the configured fractional precision"
-            }
+            (JiffFieldType::Time { .. }, _) => "HH:MM:SS with the configured fractional precision",
             (
                 JiffFieldType::RawDateTime { .. }
                 | JiffFieldType::UserDateTime { .. }
@@ -367,9 +364,7 @@ impl JiffField {
                 | JiffFieldType::UserDateTime { .. }
                 | JiffFieldType::Instant { .. },
                 JiffDateOrder::DayMonthYear,
-            ) => {
-                "DD-MM-YYYY HH:MM:SS with the configured fractional precision"
-            }
+            ) => "DD-MM-YYYY HH:MM:SS with the configured fractional precision",
         }
     }
 }
@@ -391,9 +386,7 @@ fn apply_pattern(pattern: String, value: &str) -> String {
 }
 
 fn looks_like_day_month_year(value: &str) -> bool {
-    let date = value
-        .split_once([' ', 'T'])
-        .map_or(value, |(date, _)| date);
+    let date = value.split_once([' ', 'T']).map_or(value, |(date, _)| date);
     let mut components = date.split('-');
     let Some(day) = components.next() else {
         return false;
@@ -425,10 +418,7 @@ fn invalid(error: impl std::fmt::Display) -> JiffInputError {
 
 impl FieldSemantic for JiffFieldType {
     fn display_value(&self, raw: &str) -> String {
-        FieldSemantic::display_value(
-            &self.with_date_order(JiffDateOrder::YearMonthDay),
-            raw,
-        )
+        FieldSemantic::display_value(&self.with_date_order(JiffDateOrder::YearMonthDay), raw)
     }
 
     fn display_position(&self, raw: &str, raw_position: usize) -> usize {
@@ -444,10 +434,7 @@ impl FieldSemantic for JiffFieldType {
     }
 
     fn input_capacity(&self, value: &str) -> Option<FieldSemanticInputCapacity> {
-        FieldSemantic::input_capacity(
-            &self.with_date_order(JiffDateOrder::YearMonthDay),
-            value,
-        )
+        FieldSemantic::input_capacity(&self.with_date_order(JiffDateOrder::YearMonthDay), value)
     }
 
     fn diagnostics(&self, raw: &str) -> Vec<FieldSemanticDiagnostic> {
@@ -500,8 +487,7 @@ impl FieldSemantic for JiffField {
         let mut diagnostics = Vec::new();
         let has_separators = contains_temporal_separator(raw);
         if raw.chars().any(|character| {
-            !character.is_ascii_digit()
-                && !matches!(character, '-' | ':' | '.' | ' ' | 'T')
+            !character.is_ascii_digit() && !matches!(character, '-' | ':' | '.' | ' ' | 'T')
         }) {
             let message = if has_separators {
                 "Only numbers and temporal separators are allowed"
@@ -633,26 +619,34 @@ mod tests {
         assert!(time.input_capacity("12:34:56.1234").unwrap().is_exceeded());
 
         let raw_datetime = JiffFieldType::RawDateTime { precision: 0 };
-        assert!(!raw_datetime
-            .input_capacity("2026-07-20 12:34:56")
-            .unwrap()
-            .is_exceeded());
-        assert!(raw_datetime
-            .input_capacity("2026-07-20 12:34:560")
-            .unwrap()
-            .is_exceeded());
+        assert!(
+            !raw_datetime
+                .input_capacity("2026-07-20 12:34:56")
+                .unwrap()
+                .is_exceeded()
+        );
+        assert!(
+            raw_datetime
+                .input_capacity("2026-07-20 12:34:560")
+                .unwrap()
+                .is_exceeded()
+        );
     }
 
     #[test]
     fn zoned_temporal_types_have_no_library_level_capacity() {
         let zoned = "2026-07-20T14:30:00+02:00[Europe/Bratislava]";
 
-        assert!(JiffFieldType::UserDateTime { precision: 0 }
-            .input_capacity(zoned)
-            .is_none());
-        assert!(JiffFieldType::Instant { precision: 0 }
-            .input_capacity(zoned)
-            .is_none());
+        assert!(
+            JiffFieldType::UserDateTime { precision: 0 }
+                .input_capacity(zoned)
+                .is_none()
+        );
+        assert!(
+            JiffFieldType::Instant { precision: 0 }
+                .input_capacity(zoned)
+                .is_none()
+        );
     }
 
     #[test]
@@ -660,18 +654,9 @@ mod tests {
         let field = JiffFieldType::Date.with_date_order(JiffDateOrder::DayMonthYear);
 
         assert_eq!(field.display_value("11012026"), "11-01-2026");
-        assert_eq!(
-            field.canonical_value("11012026").unwrap(),
-            "2026-01-11"
-        );
-        assert_eq!(
-            field.canonical_value("11-01-2026").unwrap(),
-            "2026-01-11"
-        );
-        assert_eq!(
-            field.presentation_value("2026-01-11").unwrap(),
-            "11012026"
-        );
+        assert_eq!(field.canonical_value("11012026").unwrap(), "2026-01-11");
+        assert_eq!(field.canonical_value("11-01-2026").unwrap(), "2026-01-11");
+        assert_eq!(field.presentation_value("2026-01-11").unwrap(), "11012026");
         assert_eq!(field.display_value("2026-01-11"), "11-01-2026");
     }
 
@@ -696,9 +681,7 @@ mod tests {
             "2026-01-11T12:34:56.123"
         );
         assert_eq!(
-            field
-                .presentation_value("2026-01-11T12:34:56.123")
-                .unwrap(),
+            field.presentation_value("2026-01-11T12:34:56.123").unwrap(),
             "11012026123456123"
         );
         assert_eq!(

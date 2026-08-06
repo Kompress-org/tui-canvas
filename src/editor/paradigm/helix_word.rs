@@ -177,8 +177,7 @@ impl<D: DataProvider> EditorCore<D> {
                 Some(index) if !exactly_selected && current.1 > words[index].start => Some(index),
                 Some(index) => index.checked_sub(1),
                 None => words.iter().rposition(|word| {
-                    word.field < current.0
-                        || (word.field == current.0 && word.end < current.1)
+                    word.field < current.0 || (word.field == current.0 && word.end < current.1)
                 }),
             }
         } else {
@@ -193,8 +192,7 @@ impl<D: DataProvider> EditorCore<D> {
                 (_, Some(index)) if !exactly_selected => Some(index),
                 (_, Some(index)) => (index + 1 < words.len()).then_some(index + 1),
                 (_, None) => words.iter().position(|word| {
-                    word.field > current.0
-                        || (word.field == current.0 && word.start > current.1)
+                    word.field > current.0 || (word.field == current.0 && word.start > current.1)
                 }),
             }
         };

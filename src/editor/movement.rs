@@ -21,8 +21,9 @@ impl<D: DataProvider> EditorCore<D> {
             if let Some(cfg) = self.ui_state.validation.get_field_config(field_index) {
                 if let Some(mask) = &cfg.display_mask {
                     let display_pos = mask.raw_pos_to_display_pos(self.ui_state.cursor_pos);
-                    if let Some(prev_input) =
-                        display_pos.checked_sub(1).and_then(|pos| mask.prev_input_position(pos))
+                    if let Some(prev_input) = display_pos
+                        .checked_sub(1)
+                        .and_then(|pos| mask.prev_input_position(pos))
                     {
                         let raw_pos = mask.display_pos_to_raw_pos(prev_input);
                         let max_pos = self.current_text().chars().count();

@@ -69,10 +69,7 @@ impl DataProvider for Provider {
     }
 
     #[cfg(feature = "validation")]
-    fn validation_config(
-        &self,
-        index: usize,
-    ) -> Option<crate::validation::ValidationConfig> {
+    fn validation_config(&self, index: usize) -> Option<crate::validation::ValidationConfig> {
         #[cfg(feature = "validation-diagnostics")]
         {
             return self.validations.get(index).cloned().flatten();
@@ -440,11 +437,16 @@ fn reported_diagnostics_follow_undo_and_redo_content() {
 fn diag_probe() {
     use crate::canvas::actions::CanvasAction;
     let text = std::env::var("DIAG_TEXT").unwrap_or_else(|_| "LUBOVNA".to_string());
-    let iw: u16 = std::env::var("DIAG_IW").ok().and_then(|s| s.parse().ok()).unwrap_or(7);
+    let iw: u16 = std::env::var("DIAG_IW")
+        .ok()
+        .and_then(|s| s.parse().ok())
+        .unwrap_or(7);
     let sel = std::env::var("DIAG_SEL").is_ok();
     let n = text.chars().count();
-    println!("text='{text}' len={n} iw={iw} sel={sel} ({})",
-        if iw >= n as u16 { "FITS" } else { "OVERFLOW" });
+    println!(
+        "text='{text}' len={n} iw={iw} sel={sel} ({})",
+        if iw >= n as u16 { "FITS" } else { "OVERFLOW" }
+    );
     let mut editor = EditorCore::new(Provider::new(&[text.as_str(), "beta"]));
     editor.set_keybinding_preset(crate::keybindings::BuiltinCanvasKeybindingPreset::Helix);
     if sel {
@@ -482,11 +484,18 @@ fn diag_probe() {
             };
             marks.push(m);
         }
-        let sc: Vec<usize> = marks.char_indices().filter(|(_, m)| *m == 'S' || *m == 'C').map(|(i, _)| i).collect();
+        let sc: Vec<usize> = marks
+            .char_indices()
+            .filter(|(_, m)| *m == 'S' || *m == 'C')
+            .map(|(i, _)| i)
+            .collect();
         let gap = sc.windows(2).any(|w| w[1] != w[0] + 1);
-        println!("  step={step:2} raw={} disp={} [{syms}] {marks}{}",
-            editor.cursor_position(), editor.display_cursor_position(),
-            if gap { "  <<GAP" } else { "" });
+        println!(
+            "  step={step:2} raw={} disp={} [{syms}] {marks}{}",
+            editor.cursor_position(),
+            editor.display_cursor_position(),
+            if gap { "  <<GAP" } else { "" }
+        );
         let _ = editor.execute(CanvasAction::MoveRight);
     }
 }
@@ -585,10 +594,7 @@ fn exact_single_line_width_keeps_last_glyph_under_cursor() {
 }
 
 #[cfg(feature = "field-wrap")]
-fn draw_wrapped(
-    editor: &EditorCore<Provider>,
-    inner_width: u16,
-) -> ratatui::buffer::Buffer {
+fn draw_wrapped(editor: &EditorCore<Provider>, inner_width: u16) -> ratatui::buffer::Buffer {
     let backend = TestBackend::new(20, 6);
     let mut terminal = Terminal::new(backend).unwrap();
     terminal
@@ -663,14 +669,22 @@ fn wrap_active_field_expands_while_typing_and_holds_in_normal_mode() {
         assert_eq!(buffer[(x, 1)].symbol(), "x", "second wrapped row");
     }
     let cursor_cell = &buffer[(field_x + 5, 1)];
-    assert_eq!(cursor_cell.bg, Color::Green, "insert cursor after last char");
+    assert_eq!(
+        cursor_cell.bg,
+        Color::Green,
+        "insert cursor after last char"
+    );
     assert_eq!(buffer[(0, 2)].symbol(), "s", "second label shifted down");
 
     // Leaving insert mode keeps the field expanded: it is still active.
     let _ = editor.execute(CanvasAction::ExitEditMode);
     let buffer = draw_wrapped(&editor, inner_width);
     assert_eq!(buffer[(field_x + 2, 1)].symbol(), "x");
-    assert_eq!(buffer[(0, 2)].symbol(), "s", "still expanded in normal mode");
+    assert_eq!(
+        buffer[(0, 2)].symbol(),
+        "s",
+        "still expanded in normal mode"
+    );
 }
 
 #[cfg(feature = "field-wrap")]
@@ -693,7 +707,11 @@ fn normal_mode_vertical_moves_walk_wrapped_rows_before_leaving_field() {
     assert_eq!(editor.cursor_position(), 12);
 
     assert!(editor.move_down(), "third j leaves the field");
-    assert_eq!(editor.current_field(), 1, "collapsed and moved to next field");
+    assert_eq!(
+        editor.current_field(),
+        1,
+        "collapsed and moved to next field"
+    );
 
     assert!(editor.move_up(), "k re-enters the wrapped field");
     assert_eq!(editor.current_field(), 0);
@@ -765,7 +783,11 @@ fn wrap_collapses_when_cursor_moves_to_another_field() {
     // The overflowing field is no longer active, so it collapses back to a
     // single clipped row and the second field returns to row 1.
     let buffer = draw_wrapped(&editor, inner_width);
-    assert_eq!(buffer[(field_x + 6, 0)].symbol(), "$", "clipped with indicator");
+    assert_eq!(
+        buffer[(field_x + 6, 0)].symbol(),
+        "$",
+        "clipped with indicator"
+    );
     assert_eq!(buffer[(0, 1)].symbol(), "s", "second label back on row 1");
     assert_eq!(buffer[(field_x, 1)].symbol(), "b", "second value on row 1");
 }
@@ -892,9 +914,8 @@ fn provider_max_input_width_applies_to_only_matching_row() {
 fn form_selection_background_overrides_active_input_background() {
     let mut editor = EditorCore::new(Provider::new(&["alpha", "beta"]));
     editor.ui_state.current_mode = AppMode::Sel;
-    editor.ui_state.selection = crate::canvas::state::SelectionState::Characterwise {
-        anchor: (0, 0),
-    };
+    editor.ui_state.selection =
+        crate::canvas::state::SelectionState::Characterwise { anchor: (0, 0) };
     editor.set_cursor_position(1);
 
     let backend = TestBackend::new(20, 4);
@@ -937,9 +958,8 @@ fn masked_form_selection_maps_anchor_to_display_position() {
             .build(),
     );
     editor.ui_state.current_mode = AppMode::Sel;
-    editor.ui_state.selection = crate::canvas::state::SelectionState::Characterwise {
-        anchor: (0, 0),
-    };
+    editor.ui_state.selection =
+        crate::canvas::state::SelectionState::Characterwise { anchor: (0, 0) };
     editor.set_cursor_position(1);
 
     let backend = TestBackend::new(20, 4);
@@ -969,9 +989,8 @@ fn masked_form_selection_maps_anchor_to_display_position() {
     assert_eq!(buffer[(9, 0)].symbol(), "2");
     assert_eq!(buffer[(9, 0)].bg, Color::Blue);
 
-    editor.ui_state.selection = crate::canvas::state::SelectionState::Characterwise {
-        anchor: (0, 0),
-    };
+    editor.ui_state.selection =
+        crate::canvas::state::SelectionState::Characterwise { anchor: (0, 0) };
     editor.set_cursor_position(3);
     terminal
         .draw(|frame| {

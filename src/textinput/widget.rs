@@ -1,16 +1,8 @@
 // src/textinput/widget.rs
 #[cfg(feature = "gui")]
-use ratatui::{
-    buffer::Buffer,
-    layout::{Alignment, Rect},
-    style::{Color, Modifier, Style},
-    text::{Line, Span},
-    widgets::{Block, BorderType, Borders, Paragraph, StatefulWidget, Widget},
-};
+use crate::canvas::AppMode;
 #[cfg(feature = "gui")]
 use crate::canvas::state::SelectionState;
-#[cfg(feature = "gui")]
-use crate::canvas::AppMode;
 #[cfg(feature = "gui")]
 use crate::gui_utils::{
     clip_inline_completion_with_indicator_padded, clip_line_with_indicator_padded,
@@ -19,6 +11,14 @@ use crate::gui_utils::{
 };
 #[cfg(feature = "gui")]
 use crate::textinput::provider::{TextInputDataProvider, TextInputProvider};
+#[cfg(feature = "gui")]
+use ratatui::{
+    buffer::Buffer,
+    layout::{Alignment, Rect},
+    style::{Color, Modifier, Style},
+    text::{Line, Span},
+    widgets::{Block, BorderType, Borders, Paragraph, StatefulWidget, Widget},
+};
 
 #[cfg(feature = "gui")]
 use crate::textinput::state::TextInputState;
@@ -50,7 +50,9 @@ impl<'a, P: TextInputDataProvider> Default for TextInput<'a, P> {
             ),
             style: Style::default(),
             suggestion_style: Style::default().fg(Color::DarkGray),
-            highlight_style: Style::default().bg(Color::DarkGray).add_modifier(Modifier::BOLD),
+            highlight_style: Style::default()
+                .bg(Color::DarkGray)
+                .add_modifier(Modifier::BOLD),
             cursor_normal_style: Style::default().fg(Color::Black).bg(Color::White),
             cursor_insert_style: Style::default().fg(Color::Black).bg(Color::Green),
             cursor_select_style: Style::default().fg(Color::Black).bg(Color::Blue),
@@ -337,9 +339,11 @@ mod tests {
         let mut input = TextInputState::<TextInputProvider>::from_text("xxxxxxxxxx");
         input.set_cursor_position(10);
 
-        let mut widget = TextInput::default()
-            .wrap(true)
-            .cursor_styles(Style::default(), Style::default(), Style::default());
+        let mut widget = TextInput::default().wrap(true).cursor_styles(
+            Style::default(),
+            Style::default(),
+            Style::default(),
+        );
         widget.block = None;
 
         let area = Rect::new(0, 0, 7, 2);

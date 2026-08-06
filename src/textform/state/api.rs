@@ -5,7 +5,6 @@ use crossterm::event::{Event, KeyCode, KeyEvent, KeyEventKind, KeyModifiers};
 #[cfg(feature = "cursor-style")]
 use std::io;
 
-
 #[cfg(feature = "cursor-style")]
 use crate::CursorManager;
 use crate::canvas::actions::{ActionResult, CanvasAction};
@@ -26,7 +25,6 @@ use crate::{
     integration::focus_handoff::{BoundaryExit, key_outcome_for_vertical_navigation},
     keybindings::{CanvasKeyAction, CanvasKeyBindings, KeyEventOutcome},
 };
-
 
 use super::*;
 
@@ -446,10 +444,7 @@ impl<D: DataProvider> TextFormState<D> {
         })
     }
 
-    pub fn handle_interaction_intent(
-        &mut self,
-        intent: InteractionIntent,
-    ) -> bool {
+    pub fn handle_interaction_intent(&mut self, intent: InteractionIntent) -> bool {
         self.with_fixed_rows(|this| this.core.handle_interaction_intent(intent))
     }
 

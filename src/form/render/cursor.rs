@@ -87,15 +87,12 @@ pub(super) fn wrapped_cursor_placement(
     let (cursor_row, cursor_col) =
         crate::gui_utils::wrapped_cursor_position(text, cursor_chars, width);
     let content_rows = crate::gui_utils::wrapped_row_count(text, width);
-    let cursor_is_past_content = cursor_is_at_end
-        && !has_completion
-        && char_count > 0
-        && cursor_row >= content_rows;
+    let cursor_is_past_content =
+        cursor_is_at_end && !has_completion && char_count > 0 && cursor_row >= content_rows;
 
     if cursor_is_past_content {
         let visual_char = char_count - 1;
-        let (row, column) =
-            crate::gui_utils::wrapped_cursor_position(text, visual_char, width);
+        let (row, column) = crate::gui_utils::wrapped_cursor_position(text, visual_char, width);
         CursorPlacement {
             row,
             column,

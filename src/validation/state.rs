@@ -107,7 +107,8 @@ impl ValidationState {
         state: ExternalValidationState,
     ) {
         self.external_results.insert(field_index, state);
-        self.external_result_values.insert(field_index, value.into());
+        self.external_result_values
+            .insert(field_index, value.into());
     }
 
     /// Get current external validation state for a field

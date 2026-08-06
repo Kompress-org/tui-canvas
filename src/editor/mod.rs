@@ -13,16 +13,16 @@ pub mod editing;
 pub mod features;
 pub mod mode;
 pub mod movement;
-pub(crate) mod navigation_projection;
 pub mod navigation;
+pub(crate) mod navigation_projection;
 pub(crate) mod paradigm;
 #[cfg(feature = "keybindings")]
 pub(crate) mod product;
 #[cfg(feature = "keybindings")]
 pub(crate) mod rows;
-pub(crate) mod semantic;
-pub(crate) mod visibility;
 #[cfg(feature = "keybindings")]
 pub(crate) mod selection;
+pub(crate) mod semantic;
+pub(crate) mod visibility;
 
 pub use core::EditorCore;

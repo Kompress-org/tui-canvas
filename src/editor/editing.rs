@@ -103,13 +103,9 @@ impl<D: DataProvider> EditorCore<D> {
                         return None;
                     }
                     let maximum = limits.max_length()?;
-                    let rejected_text = text_with_limit_placeholder(
-                        new_raw_text.clone(),
-                        |text| {
-                            crate::validation::limits::count_text(text, limits.count_mode())
-                                > maximum
-                        },
-                    );
+                    let rejected_text = text_with_limit_placeholder(new_raw_text.clone(), |text| {
+                        crate::validation::limits::count_text(text, limits.count_mode()) > maximum
+                    });
                     Some((
                         rejected_text,
                         result
@@ -195,11 +191,8 @@ impl<D: DataProvider> EditorCore<D> {
         {
             return Ok(());
         }
-        let (new_raw_text, new_raw_cursor_pos) = self.normalize_semantic_value(
-            field_index,
-            new_raw_text,
-            raw_cursor_pos + 1,
-        );
+        let (new_raw_text, new_raw_cursor_pos) =
+            self.normalize_semantic_value(field_index, new_raw_text, raw_cursor_pos + 1);
 
         #[cfg(all(feature = "validation", not(feature = "validation-diagnostics")))]
         {
@@ -341,11 +334,8 @@ impl<D: DataProvider> EditorCore<D> {
             let start = Self::char_to_byte_index(&current_text, self.ui_state.cursor_pos);
             let end = Self::char_to_byte_index(&current_text, self.ui_state.cursor_pos + 1);
             current_text.replace_range(start..end, "");
-            let (current_text, normalized_cursor) = self.normalize_semantic_value(
-                field_index,
-                current_text,
-                self.ui_state.cursor_pos,
-            );
+            let (current_text, normalized_cursor) =
+                self.normalize_semantic_value(field_index, current_text, self.ui_state.cursor_pos);
 
             self.record_checkpoint(crate::editor::features::history::EditKind::Delete);
 

@@ -35,7 +35,10 @@ impl IbanField {
     }
 
     pub fn from_logical_type(value: &str) -> Option<Self> {
-        value.trim().eq_ignore_ascii_case("iban").then_some(Self::new())
+        value
+            .trim()
+            .eq_ignore_ascii_case("iban")
+            .then_some(Self::new())
     }
 
     pub const fn display_mode(mut self, display_mode: IbanDisplayMode) -> Self {
@@ -69,10 +72,7 @@ impl IbanField {
             });
         }
 
-        compact
-            .parse::<Iban>()
-            .map(|_| ())
-            .map_err(map_parse_error)
+        compact.parse::<Iban>().map(|_| ()).map_err(map_parse_error)
     }
 
     fn parse(self, value: &str) -> Result<Iban, ParseIbanError> {
@@ -235,7 +235,10 @@ mod tests {
 
     #[test]
     fn logical_iban_type_is_mapped() {
-        assert_eq!(IbanField::from_logical_type(" IBAN "), Some(IbanField::new()));
+        assert_eq!(
+            IbanField::from_logical_type(" IBAN "),
+            Some(IbanField::new())
+        );
         assert_eq!(IbanField::from_logical_type("text"), None);
     }
 
@@ -273,11 +276,11 @@ mod tests {
             electronic.display_value("SK31 1200 0000 1987 4263 7541"),
             "SK3112000000198742637541"
         );
+        assert_eq!(paper.display_position("SK3112000000198742637541", 4), 5);
         assert_eq!(
-            paper.display_position("SK3112000000198742637541", 4),
-            5
+            paper.preferred_width(),
+            Some(IbanField::MAX_PAPER_LENGTH as u16)
         );
-        assert_eq!(paper.preferred_width(), Some(IbanField::MAX_PAPER_LENGTH as u16));
         assert_eq!(
             electronic.preferred_width(),
             Some(IbanField::MAX_ELECTRONIC_LENGTH as u16)
@@ -292,14 +295,9 @@ mod tests {
         });
         editor.set_mode(AppMode::Ins);
         editor.enter_edit_mode();
-        editor
-            .insert_text("sk31 1200 0000 1987 4263 7541")
-            .unwrap();
+        editor.insert_text("sk31 1200 0000 1987 4263 7541").unwrap();
 
-        assert_eq!(
-            editor.current_text(),
-            "SK3112000000198742637541"
-        );
+        assert_eq!(editor.current_text(), "SK3112000000198742637541");
         assert_eq!(
             editor.current_display_text(),
             "SK31 1200 0000 1987 4263 7541"
@@ -320,10 +318,7 @@ mod tests {
 
         assert_eq!(
             editor.current_text(),
-            format!(
-                " B{}X",
-                "A".repeat(IbanField::MAX_ELECTRONIC_LENGTH - 2)
-            )
+            format!(" B{}X", "A".repeat(IbanField::MAX_ELECTRONIC_LENGTH - 2))
         );
     }
 }

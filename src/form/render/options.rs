@@ -2,11 +2,6 @@
 //! Public display options for canvas rendering.
 //! Canvas GUI rendering helpers.
 
-
-
-
-
-
 #[derive(Debug, Clone, Copy)]
 /// How to handle overflow when rendering a field's content.
 pub enum OverflowMode {
@@ -120,4 +115,3 @@ impl CanvasDisplayOptions {
         width.min(available_width)
     }
 }
-

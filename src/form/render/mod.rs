@@ -15,27 +15,20 @@ mod text;
 #[cfg(test)]
 mod tests;
 
-pub use options::{CanvasDisplayOptions, OverflowMode};
 use active_line::*;
 use cursor::*;
 use diagnostics::*;
 use fields::*;
 use highlight::*;
+pub use options::{CanvasDisplayOptions, OverflowMode};
 use text::*;
 
-
-use ratatui::{
-    Frame,
-    layout::Rect,
-    widgets::Block,
-};
+use ratatui::{Frame, layout::Rect, widgets::Block};
 
 use crate::canvas::modes::HighlightState;
 use crate::canvas::theme::{CanvasTheme, DefaultCanvasTheme};
 use crate::data_provider::DataProvider;
 use crate::editor::EditorCore;
-
-
 
 /// Render the canvas into the provided frame using default display options.
 /// Returns the rectangle of the active input field if present.

@@ -4,8 +4,8 @@
 //! Enable the `validation-diagnostics` feature to collect validation warnings
 //! and errors for individual editor fields.
 
-mod validation;
 mod state;
+mod validation;
 
-pub use validation::{ValidationDiagnostic, ValidationSeverity};
 pub(crate) use state::DiagnosticState;
+pub use validation::{ValidationDiagnostic, ValidationSeverity};

@@ -128,9 +128,7 @@ pub(crate) fn handle_product_key_event<P: KeybindingProduct>(
             CanvasKeyAction::MovePrevious => {
                 Some(InteractionIntent::Move(InteractionMovement::Previous))
             }
-            CanvasKeyAction::MoveNext => {
-                Some(InteractionIntent::Move(InteractionMovement::Next))
-            }
+            CanvasKeyAction::MoveNext => Some(InteractionIntent::Move(InteractionMovement::Next)),
             CanvasKeyAction::Select => Some(InteractionIntent::Select),
             CanvasKeyAction::Exit => Some(InteractionIntent::Exit),
             _ => None,

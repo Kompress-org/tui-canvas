@@ -25,11 +25,8 @@ pub use line_numbers::{ParseTextAreaLineNumberModeError, TextAreaLineNumberMode}
 pub(crate) use wrap::*;
 
 // src/textarea/state.rs
-use crate::textarea::provider::{TextAreaDataProvider, TextAreaProvider};
 use crate::editor::EditorCore;
-
-
-
+use crate::textarea::provider::{TextAreaDataProvider, TextAreaProvider};
 
 /// Outcome of feeding a single input event to a [`TextAreaState`].
 ///
@@ -138,4 +135,3 @@ impl<P: TextAreaDataProvider> std::ops::DerefMut for TextAreaState<P> {
         &mut self.core
     }
 }
-

@@ -16,8 +16,6 @@ use crate::gui_utils::{
 };
 use unicode_width::UnicodeWidthChar;
 
-
-
 use super::*;
 
 /// Core canvas field rendering with options
@@ -64,9 +62,9 @@ where
     // later splits the line, keeping the cursor cell on its glyph.
     #[cfg(feature = "field-wrap")]
     let active_wrap_on = opts.wrap_active_field
-        && opts
-            .row_wrap
-            .map_or(true, |row_wrap| row_wrap(logical_field_indices[*current_field_idx]));
+        && opts.row_wrap.map_or(true, |row_wrap| {
+            row_wrap(logical_field_indices[*current_field_idx])
+        });
 
     // Publish every field's wrap width so vertical navigation can move
     // through a wrapped field's visual rows and pick the right visual row
@@ -79,7 +77,9 @@ where
         for i in 0..inputs.len() {
             let logical_index = logical_field_indices[i];
             let wraps = opts.wrap_active_field
-                && opts.row_wrap.map_or(true, |row_wrap| row_wrap(logical_index));
+                && opts
+                    .row_wrap
+                    .map_or(true, |row_wrap| row_wrap(logical_index));
             let row_available_input_width = if field_diagnostics
                 .get(i)
                 .is_some_and(|items| !items.is_empty())
@@ -197,7 +197,9 @@ where
         };
         let inner_width = input_row.width;
 
-        if field_diagnostics.get(i).is_some_and(|items| !items.is_empty())
+        if field_diagnostics
+            .get(i)
+            .is_some_and(|items| !items.is_empty())
             && input_row.right() < area.right()
         {
             // Diagnostics are sorted most severe first, so the first entry
@@ -251,11 +253,7 @@ where
                             theme,
                         )
                     } else {
-                        active_line_without_cursor(
-                            &typed_text,
-                            active_completion.as_deref(),
-                            theme,
-                        )
+                        active_line_without_cursor(&typed_text, active_completion.as_deref(), theme)
                     }
                 }
                 _ => apply_highlighting(
@@ -396,12 +394,7 @@ where
                     } else if display_width(&typed_text) <= inner_width {
                         Line::from(Span::styled(typed_text.clone(), theme.input()))
                     } else {
-                        clip_with_indicator_line(
-                            &typed_text,
-                            inner_width,
-                            ind,
-                            theme.input(),
-                        )
+                        clip_with_indicator_line(&typed_text, inner_width, ind, theme.input())
                     }
                 }
 
@@ -588,10 +581,7 @@ pub(super) fn render_field_labels<T: CanvasTheme>(
         } else {
             theme.label()
         };
-        let label = Paragraph::new(Line::from(Span::styled(
-            clipped_label,
-            label_style,
-        )));
+        let label = Paragraph::new(Line::from(Span::styled(clipped_label, label_style)));
         f.render_widget(
             label,
             Rect {

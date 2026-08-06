@@ -16,8 +16,6 @@ use unicode_width::UnicodeWidthChar;
 
 use super::{CursorPlacement, single_line_cursor_placement};
 
-
-
 pub(super) fn render_active_line_with_indicator<T: CanvasTheme>(
     typed_text: &str,
     completion: Option<&str>,
@@ -32,14 +30,7 @@ pub(super) fn render_active_line_with_indicator<T: CanvasTheme>(
             Line::from(""),
             0,
             0,
-            single_line_cursor_placement(
-                typed_text,
-                completion,
-                cursor_chars,
-                width,
-                0,
-                0,
-            ),
+            single_line_cursor_placement(typed_text, completion, cursor_chars, width, 0, 0),
         );
     }
 
@@ -73,13 +64,7 @@ pub(super) fn render_active_line_with_indicator<T: CanvasTheme>(
 
     (
         clip_line_with_indicator_padded(
-            active_line_with_cursor(
-                typed_text,
-                completion,
-                placement.visual_char,
-                mode,
-                theme,
-            ),
+            active_line_with_cursor(typed_text, completion, placement.visual_char, mode, theme),
             width,
             indicator,
             h_scroll,
@@ -165,7 +150,10 @@ pub(super) fn active_line_without_cursor<T: CanvasTheme>(
     completion: Option<&str>,
     theme: &T,
 ) -> Line<'static> {
-    let mut spans = vec![Span::styled(typed_text.to_string(), active_text_style(theme))];
+    let mut spans = vec![Span::styled(
+        typed_text.to_string(),
+        active_text_style(theme),
+    )];
     if let Some(completion) = completion {
         if !completion.is_empty() {
             spans.push(Span::styled(

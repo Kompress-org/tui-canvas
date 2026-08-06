@@ -238,6 +238,11 @@ mod tests {
         let full = "1".repeat(CreditCardField::MAX_DIGITS);
 
         assert!(!field.input_capacity(&full).unwrap().is_exceeded());
-        assert!(field.input_capacity(&format!("{full}1")).unwrap().is_exceeded());
+        assert!(
+            field
+                .input_capacity(&format!("{full}1"))
+                .unwrap()
+                .is_exceeded()
+        );
     }
 }

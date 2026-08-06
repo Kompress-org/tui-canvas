@@ -373,11 +373,9 @@ impl CanvasKeyAction {
             Self::MovePrevious => CanvasAction::Intent(crate::InteractionIntent::Move(
                 crate::InteractionMovement::Previous,
             )),
-            Self::MoveNext => {
-                CanvasAction::Intent(crate::InteractionIntent::Move(
-                    crate::InteractionMovement::Next,
-                ))
-            }
+            Self::MoveNext => CanvasAction::Intent(crate::InteractionIntent::Move(
+                crate::InteractionMovement::Next,
+            )),
             Self::Select => CanvasAction::Intent(crate::InteractionIntent::Select),
             Self::Exit => CanvasAction::Intent(crate::InteractionIntent::Exit),
             Self::EnterEditModeBefore => CanvasAction::EnterEditMode,

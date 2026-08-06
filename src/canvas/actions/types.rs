@@ -169,9 +169,7 @@ impl CanvasAction {
             Self::Intent(crate::InteractionIntent::Move(crate::InteractionMovement::Next)) => {
                 "move next"
             }
-            Self::Intent(crate::InteractionIntent::Move(
-                crate::InteractionMovement::Previous,
-            )) => {
+            Self::Intent(crate::InteractionIntent::Move(crate::InteractionMovement::Previous)) => {
                 "move previous"
             }
             Self::Intent(crate::InteractionIntent::Move(crate::InteractionMovement::First)) => {
@@ -180,11 +178,9 @@ impl CanvasAction {
             Self::Intent(crate::InteractionIntent::Move(crate::InteractionMovement::Last)) => {
                 "move last"
             }
-            Self::Intent(crate::InteractionIntent::Move(
-                crate::InteractionMovement::PageNext(_),
-            )) => {
-                "move next page"
-            }
+            Self::Intent(crate::InteractionIntent::Move(crate::InteractionMovement::PageNext(
+                _,
+            ))) => "move next page",
             Self::Intent(crate::InteractionIntent::Move(
                 crate::InteractionMovement::PagePrevious(_),
             )) => "move previous page",

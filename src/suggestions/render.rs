@@ -188,11 +188,11 @@ struct DropdownDimensions {
 #[cfg(all(test, feature = "gui", feature = "suggestions"))]
 mod alignment_tests {
     use super::*;
+    use crate::AppMode;
     use crate::canvas::theme::DefaultCanvasTheme;
     use crate::data_provider::SuggestionItem;
-    use crate::AppMode;
-    use crate::form::render::render_canvas_with_options;
     use crate::form::CanvasDisplayOptions;
+    use crate::form::render::render_canvas_with_options;
     use ratatui::{Terminal, backend::TestBackend};
 
     struct Provider {

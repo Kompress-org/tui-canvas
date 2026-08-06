@@ -77,9 +77,21 @@ fn undo_is_per_field_across_row_changes() {
     assert_eq!(editor.data_provider().field_value(1), "cd");
 
     let _ = editor.execute(CanvasAction::Undo);
-    assert_eq!(editor.data_provider().field_value(1), "", "second row undone first");
-    assert_eq!(editor.data_provider().field_value(0), "ab", "first row untouched");
+    assert_eq!(
+        editor.data_provider().field_value(1),
+        "",
+        "second row undone first"
+    );
+    assert_eq!(
+        editor.data_provider().field_value(0),
+        "ab",
+        "first row untouched"
+    );
 
     let _ = editor.execute(CanvasAction::Undo);
-    assert_eq!(editor.data_provider().field_value(0), "", "first row undone second");
+    assert_eq!(
+        editor.data_provider().field_value(0),
+        "",
+        "first row undone second"
+    );
 }

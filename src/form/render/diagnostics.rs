@@ -8,9 +8,6 @@ use crate::canvas::theme::CanvasTheme;
 use crate::gui_utils::display_width;
 use unicode_width::UnicodeWidthChar;
 
-
-
-
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum RenderDiagnosticSeverity {
     Warning,
@@ -62,4 +59,3 @@ pub(super) fn ellipsize(text: &str, max_width: u16) -> String {
     out.push('…');
     out
 }
-

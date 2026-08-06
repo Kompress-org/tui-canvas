@@ -23,9 +23,7 @@ impl<D: DataProvider> EditorCore<D> {
                     .map(|field| self.data_provider().field_value(field).to_string())
                     .collect::<Vec<_>>();
                 if !lines.is_empty() {
-                    self.behavior_state
-                        .yank_mut()
-                        .set_line_register(lines);
+                    self.behavior_state.yank_mut().set_line_register(lines);
                 }
             }
             SelectionState::Characterwise { anchor } => {

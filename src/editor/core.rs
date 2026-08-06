@@ -5,17 +5,17 @@ use crate::cursor::CursorManager;
 use crate::DataProvider;
 #[cfg(feature = "suggestions")]
 use crate::SuggestionItem;
-#[cfg(feature = "suggestions")]
-use crate::{ChoiceLifecycle, ChoiceSurface, Rows};
 use crate::canvas::modes::AppMode;
 use crate::canvas::state::{CanvasStatus, EditorState, SelectionState};
 #[cfg(feature = "keybindings")]
 use crate::editor::behavior::{EditorBehaviorState, KeybindingParadigm};
 #[cfg(feature = "keybindings")]
 use crate::keybindings::BuiltinCanvasKeybindingPreset;
-use derivative::Derivative;
 #[cfg(feature = "keybindings")]
 use crate::keybindings::{CanvasKeyBindings, KeySequenceTracker, SequenceTimeout};
+#[cfg(feature = "suggestions")]
+use crate::{ChoiceLifecycle, ChoiceSurface, Rows};
+use derivative::Derivative;
 
 #[derive(Derivative)]
 #[derivative(Debug, Default)]
@@ -229,11 +229,7 @@ impl<D: DataProvider> EditorCore<D> {
     }
     pub fn status(&self) -> CanvasStatus {
         let cursor = (self.current_field(), self.cursor_position());
-        let current_line_length = self
-            .data_provider
-            .field_value(cursor.0)
-            .chars()
-            .count();
+        let current_line_length = self.data_provider.field_value(cursor.0).chars().count();
         let selection_length = match &self.ui_state.selection {
             SelectionState::Characterwise { anchor } => {
                 if anchor.0 == cursor.0 {

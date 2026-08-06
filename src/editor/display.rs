@@ -129,7 +129,9 @@ impl<D: DataProvider> EditorCore<D> {
                     }
                 }
                 if cfg.display_mask.is_some() {
-                    return self.navigation_projection(field_index).cell_for_raw(raw_pos);
+                    return self
+                        .navigation_projection(field_index)
+                        .cell_for_raw(raw_pos);
                 }
             }
         }

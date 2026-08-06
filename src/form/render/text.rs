@@ -10,12 +10,14 @@ use ratatui::{
 use crate::gui_utils::display_width;
 use unicode_width::UnicodeWidthChar;
 
-
-
-
 /// Utility: clip a string to fit width, append indicator if overflow.
 /// All spans inherit `style` so that inactive plain-text fields remain themed.
-pub(super) fn clip_with_indicator_line(s: &str, width: u16, indicator: char, style: Style) -> Line<'static> {
+pub(super) fn clip_with_indicator_line(
+    s: &str,
+    width: u16,
+    indicator: char,
+    style: Style,
+) -> Line<'static> {
     if width == 0 {
         return Line::from("");
     }
@@ -81,4 +83,3 @@ pub(super) fn form_label_width(fields: &[&str], max_label_width: u16, area_width
 
     longest.min(max_label_width).min(area_width)
 }
-

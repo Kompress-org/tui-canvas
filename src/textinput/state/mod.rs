@@ -4,13 +4,13 @@ use crossterm::event::{Event, KeyCode, KeyEvent, KeyEventKind, KeyModifiers};
 #[cfg(feature = "cursor-style")]
 use std::io;
 
+#[cfg(feature = "cursor-style")]
+use crate::CursorManager;
 #[cfg(feature = "gui")]
 use crate::gui_utils::{
     compute_h_scroll_with_padding, display_cols_up_to, display_width, effective_right_pad,
 };
 use crate::textinput::provider::{TextInputDataProvider, TextInputProvider};
-#[cfg(feature = "cursor-style")]
-use crate::CursorManager;
 use crate::{canvas::state::EditorState, textform::TextFormState};
 
 #[cfg(feature = "gui")]
@@ -300,10 +300,7 @@ impl<P: TextInputDataProvider> TextInputState<P> {
             self.display_cursor_position(),
             inner.width,
         );
-        (
-            inner.x.saturating_add(column),
-            inner.y.saturating_add(row),
-        )
+        (inner.x.saturating_add(column), inner.y.saturating_add(row))
     }
 
     #[cfg(feature = "field-wrap")]
@@ -314,11 +311,8 @@ impl<P: TextInputDataProvider> TextInputState<P> {
             content.push_str(suggestion);
         }
         let content_rows = crate::gui_utils::wrapped_row_count(&content, width);
-        let (cursor_row, _) = crate::gui_utils::wrapped_cursor_position(
-            &text,
-            self.display_cursor_position(),
-            width,
-        );
+        let (cursor_row, _) =
+            crate::gui_utils::wrapped_cursor_position(&text, self.display_cursor_position(), width);
         content_rows.max(cursor_row.saturating_add(1))
     }
 
@@ -749,7 +743,6 @@ impl<P: TextInputDataProvider> TextInputState<P> {
         self.form.suggestions()
     }
 }
-
 
 #[cfg(test)]
 mod tests;

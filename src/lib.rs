@@ -17,11 +17,11 @@ compile_error!(
 );
 
 pub mod canvas;
+pub mod choice;
 pub mod data_provider;
 pub mod editor;
 pub mod field_semantic;
 pub mod integration;
-pub mod choice;
 
 #[cfg(feature = "jiff")]
 pub mod jiff;
@@ -84,17 +84,27 @@ mod clipboard;
 #[cfg(feature = "cursor-style")]
 pub use cursor::CursorManager;
 
+pub use choice::{
+    ChoiceLifecycle, ChoiceOutcome, ChoiceSurface, History, HistoryOutcome, InteractionIntent,
+    InteractionMovement, RowBoundary, RowCursor, RowSelection, Rows, RowsBoundaryBehavior,
+    RowsChange, RowsOutcome, RowsProjectionError, RowsSelectionAfterChange, RowsUnchangedReason,
+    RowsViewport, SourceIndex, VisibleIndex,
+};
+#[cfg(feature = "credit-card")]
+pub use credit_card::{CreditCardDisplayMode, CreditCardField, CreditCardInputError};
 pub use data_provider::{DataProvider, FieldVisibility, FieldVisibilityContext};
+#[cfg(feature = "suggestions")]
+pub use data_provider::{SuggestionItem, SuggestionQuery, SuggestionTrigger};
+#[cfg(feature = "email-address")]
+pub use email_address::{EmailAddressField, EmailAddressInputError};
 pub use field_semantic::{
     FieldSemantic, FieldSemanticDiagnostic, FieldSemanticDiagnosticSeverity,
     FieldSemanticInputCapacity,
 };
-pub use choice::{
-    ChoiceLifecycle, ChoiceOutcome, ChoiceSurface, History, HistoryOutcome, InteractionIntent,
-    InteractionMovement, RowBoundary, RowCursor, RowSelection, Rows, RowsBoundaryBehavior, RowsChange,
-    RowsOutcome, RowsProjectionError, RowsSelectionAfterChange, RowsUnchangedReason, RowsViewport,
-    SourceIndex, VisibleIndex,
-};
+#[cfg(feature = "gtin")]
+pub use gtin::{GtinField, GtinFormat, GtinInputError};
+#[cfg(feature = "iban")]
+pub use iban::{IbanDisplayMode, IbanField, IbanInputError};
 #[cfg(feature = "jiff")]
 pub use jiff::{JiffDateOrder, JiffField, JiffFieldType, JiffInputError};
 #[cfg(feature = "phonenumber")]
@@ -102,16 +112,6 @@ pub use phone_number::{
     PhoneNumberCountry, PhoneNumberDisplayMode, PhoneNumberExtensionError,
     PhoneNumberExtensionField, PhoneNumberField, PhoneNumberFieldGroup, PhoneNumberInputError,
 };
-#[cfg(feature = "iban")]
-pub use iban::{IbanDisplayMode, IbanField, IbanInputError};
-#[cfg(feature = "email-address")]
-pub use email_address::{EmailAddressField, EmailAddressInputError};
-#[cfg(feature = "credit-card")]
-pub use credit_card::{CreditCardDisplayMode, CreditCardField, CreditCardInputError};
-#[cfg(feature = "gtin")]
-pub use gtin::{GtinField, GtinFormat, GtinInputError};
-#[cfg(feature = "suggestions")]
-pub use data_provider::{SuggestionItem, SuggestionQuery, SuggestionTrigger};
 pub use textform::{TextFormEventOutcome, TextFormState};
 
 pub use canvas::modes::{AppMode, ParseAppModeError};
@@ -153,9 +153,9 @@ pub use keybindings::{
     BuiltinCanvasKeybindingPreset, CanvasActionBinding, CanvasActionKeyBinding,
     CanvasKeyBindingEntry, CanvasKeyBindings, CanvasKeybindingConflictKind,
     CanvasKeybindingProfile, KeyEventOutcome, ParseBuiltinCanvasKeybindingPresetError,
-    SequenceTimeout,
-    default_builtin_action_bindings, default_emacs_action_bindings, default_helix_action_bindings,
-    default_vim_action_bindings, default_vscode_action_bindings, display_binding, preset,
+    SequenceTimeout, default_builtin_action_bindings, default_emacs_action_bindings,
+    default_helix_action_bindings, default_vim_action_bindings, default_vscode_action_bindings,
+    display_binding, preset,
 };
 
 #[cfg(feature = "textarea")]

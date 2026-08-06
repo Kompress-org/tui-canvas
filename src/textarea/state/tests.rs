@@ -518,13 +518,11 @@ fn vim_ctrl_u_and_ctrl_d_move_half_page() {
     textarea.set_keybindings(CanvasKeyBindings::vim_defaults());
     textarea.viewport_height = 6;
 
-    let out =
-        textarea.handle_key_event(KeyEvent::new(KeyCode::Char('d'), KeyModifiers::CONTROL));
+    let out = textarea.handle_key_event(KeyEvent::new(KeyCode::Char('d'), KeyModifiers::CONTROL));
     assert!(matches!(out, KeyEventOutcome::Consumed(None)));
     assert_eq!(textarea.current_field(), 3);
 
-    let out =
-        textarea.handle_key_event(KeyEvent::new(KeyCode::Char('u'), KeyModifiers::CONTROL));
+    let out = textarea.handle_key_event(KeyEvent::new(KeyCode::Char('u'), KeyModifiers::CONTROL));
     assert!(matches!(out, KeyEventOutcome::Consumed(None)));
     assert_eq!(textarea.current_field(), 0);
 
@@ -532,8 +530,7 @@ fn vim_ctrl_u_and_ctrl_d_move_half_page() {
         textarea.handle_key_event(KeyEvent::new(KeyCode::Char('2'), KeyModifiers::NONE)),
         KeyEventOutcome::Pending
     ));
-    let out =
-        textarea.handle_key_event(KeyEvent::new(KeyCode::Char('d'), KeyModifiers::CONTROL));
+    let out = textarea.handle_key_event(KeyEvent::new(KeyCode::Char('d'), KeyModifiers::CONTROL));
     assert!(matches!(out, KeyEventOutcome::Consumed(None)));
     assert_eq!(textarea.current_field(), 6);
 }
@@ -697,20 +694,20 @@ fn vim_operator_behaviour_matches_vim() {
 
     let cases: &[(&str, &str, &str)] = &[
         // --- charwise delete, inclusive vs exclusive ---
-        ("hello world", "dw", "world"), // exclusive to next word
-        ("hello", "dw", ""),            // dw on the last word -> EOL
-        ("hello", "dW", ""),            // dW on the last word -> EOL
-        ("foo bar", "wdw", "foo "),     // dw on last word keeps the space
-        ("foo.bar", "dw", ".bar"),      // w stops at punctuation
-        ("ab\ncd", "dw", "\ncd"),       // exclusive end-of-line rule
-        ("hello world", "lldw", "heworld"), // dw from mid-word
-        ("hello world", "de", " world"), // inclusive to word end
-        ("hello", "llde", "he"),        // de from mid-word
-        ("hello world", "d$", ""),      // to end of line
+        ("hello world", "dw", "world"),       // exclusive to next word
+        ("hello", "dw", ""),                  // dw on the last word -> EOL
+        ("hello", "dW", ""),                  // dW on the last word -> EOL
+        ("foo bar", "wdw", "foo "),           // dw on last word keeps the space
+        ("foo.bar", "dw", ".bar"),            // w stops at punctuation
+        ("ab\ncd", "dw", "\ncd"),             // exclusive end-of-line rule
+        ("hello world", "lldw", "heworld"),   // dw from mid-word
+        ("hello world", "de", " world"),      // inclusive to word end
+        ("hello", "llde", "he"),              // de from mid-word
+        ("hello world", "d$", ""),            // to end of line
         ("hello world", "llld0", "lo world"), // d0 deletes before cursor
-        ("hello", "dl", "ello"),        // dl == one char right
-        ("hello", "lldh", "hllo"),      // dh deletes the char to the left
-        ("hello", "dh", "hello"),       // dh at col 0 is a no-op
+        ("hello", "dl", "ello"),              // dl == one char right
+        ("hello", "lldh", "hllo"),            // dh deletes the char to the left
+        ("hello", "dh", "hello"),             // dh at col 0 is a no-op
         // --- backward word ---
         ("hello world", "$db", "hello d"), // db from last col
         // --- counts ---
@@ -718,9 +715,9 @@ fn vim_operator_behaviour_matches_vim() {
         ("a b c d", "d2w", "c d"), // d2w (count on motion)
         ("a b", "d3w", ""),        // count past last word -> EOL
         // --- delete yanks, then paste ---
-        ("one\ntwo", "ddp", "two\none"), // dd yanks the line
+        ("one\ntwo", "ddp", "two\none"),       // dd yanks the line
         ("foo bar baz", "dwP", "foo bar baz"), // dw yanks "foo ", P puts it back
-        ("abc", "cc\x1bp", "\nabc"),     // cc yanks before changing
+        ("abc", "cc\x1bp", "\nabc"),           // cc yanks before changing
         ("one\ntwo\nthree", "cj\x1bp", "\none\ntwo\nthree"),
         // --- linewise ---
         ("one\ntwo\nthree", "dd", "two\nthree"),
@@ -1589,8 +1586,7 @@ fn helix_word_motions_replace_primary_selection() {
     textarea.use_keybinding_preset(BuiltinCanvasKeybindingPreset::Helix);
     let expected = [(3usize, 0usize), (7, 4), (13, 8), (17, 14)];
     for (cursor, anchor) in expected {
-        let out =
-            textarea.handle_key_event(KeyEvent::new(KeyCode::Char('w'), KeyModifiers::NONE));
+        let out = textarea.handle_key_event(KeyEvent::new(KeyCode::Char('w'), KeyModifiers::NONE));
         assert!(matches!(out, KeyEventOutcome::Consumed(None)));
         assert_eq!(textarea.cursor_position(), cursor);
         assert!(matches!(
@@ -1618,8 +1614,7 @@ fn helix_select_mode_word_motions_extend_with_pinned_anchor() {
     // The heads must match normal-mode word motions (3, 7, 12) exactly,
     // while the anchor stays pinned at (0, 0) and the mode stays Sel.
     for (k, head) in [('w', 3usize), ('w', 7), ('e', 12)] {
-        let out =
-            textarea.handle_key_event(KeyEvent::new(KeyCode::Char(k), KeyModifiers::NONE));
+        let out = textarea.handle_key_event(KeyEvent::new(KeyCode::Char(k), KeyModifiers::NONE));
         assert!(matches!(out, KeyEventOutcome::Consumed(None)));
         assert_eq!(textarea.mode(), crate::canvas::modes::AppMode::Sel);
         assert_eq!(textarea.cursor_position(), head);
@@ -1811,8 +1806,7 @@ fn emacs_ctrl_space_sets_mark_and_esc_deactivates() {
     let mut textarea = TextAreaState::<TextAreaProvider>::from_text("abc");
     textarea.use_keybinding_preset(BuiltinCanvasKeybindingPreset::Emacs);
 
-    let out =
-        textarea.handle_key_event(KeyEvent::new(KeyCode::Char(' '), KeyModifiers::CONTROL));
+    let out = textarea.handle_key_event(KeyEvent::new(KeyCode::Char(' '), KeyModifiers::CONTROL));
     assert!(matches!(out, KeyEventOutcome::Consumed(None)));
     assert_eq!(textarea.mode(), crate::canvas::modes::AppMode::Sel);
     assert!(matches!(
@@ -1820,8 +1814,7 @@ fn emacs_ctrl_space_sets_mark_and_esc_deactivates() {
         SelectionState::Characterwise { anchor: (0, 0) }
     ));
 
-    let out =
-        textarea.handle_key_event(KeyEvent::new(KeyCode::Char('f'), KeyModifiers::CONTROL));
+    let out = textarea.handle_key_event(KeyEvent::new(KeyCode::Char('f'), KeyModifiers::CONTROL));
     assert!(matches!(out, KeyEventOutcome::Consumed(None)));
 
     let out = textarea.handle_key_event(KeyEvent::new(KeyCode::Esc, KeyModifiers::NONE));
@@ -1843,8 +1836,7 @@ fn emacs_ctrl_w_kills_region() {
     let _ = textarea.handle_key_event(KeyEvent::new(KeyCode::Char(' '), KeyModifiers::CONTROL));
     let _ = textarea.handle_key_event(KeyEvent::new(KeyCode::Char('f'), KeyModifiers::CONTROL));
 
-    let out =
-        textarea.handle_key_event(KeyEvent::new(KeyCode::Char('w'), KeyModifiers::CONTROL));
+    let out = textarea.handle_key_event(KeyEvent::new(KeyCode::Char('w'), KeyModifiers::CONTROL));
     assert!(matches!(out, KeyEventOutcome::Consumed(None)));
     assert_eq!(textarea.text(), "ac");
     assert_eq!(textarea.cursor_position(), 1);
@@ -1888,8 +1880,7 @@ fn emacs_ctrl_y_yanks_killed_text_in_insert_mode() {
     let _ = textarea.handle_key_event(KeyEvent::new(KeyCode::Char('i'), KeyModifiers::NONE));
     assert_eq!(textarea.mode(), crate::canvas::modes::AppMode::Ins);
 
-    let out =
-        textarea.handle_key_event(KeyEvent::new(KeyCode::Char('y'), KeyModifiers::CONTROL));
+    let out = textarea.handle_key_event(KeyEvent::new(KeyCode::Char('y'), KeyModifiers::CONTROL));
     assert!(matches!(out, KeyEventOutcome::Consumed(None)));
     assert_eq!(textarea.text(), "abc");
 }
@@ -1906,14 +1897,12 @@ fn emacs_ctrl_y_preserves_newlines_in_insert_mode() {
     let _ = textarea.handle_key_event(KeyEvent::new(KeyCode::Char(' '), KeyModifiers::CONTROL));
     let _ = textarea.handle_key_event(KeyEvent::new(KeyCode::Char('n'), KeyModifiers::CONTROL));
     let _ = textarea.handle_key_event(KeyEvent::new(KeyCode::Char('f'), KeyModifiers::CONTROL));
-    let out =
-        textarea.handle_key_event(KeyEvent::new(KeyCode::Char('w'), KeyModifiers::CONTROL));
+    let out = textarea.handle_key_event(KeyEvent::new(KeyCode::Char('w'), KeyModifiers::CONTROL));
     assert!(matches!(out, KeyEventOutcome::Consumed(None)));
     assert_eq!(textarea.text(), "d");
 
     let _ = textarea.handle_key_event(KeyEvent::new(KeyCode::Char('i'), KeyModifiers::NONE));
-    let out =
-        textarea.handle_key_event(KeyEvent::new(KeyCode::Char('y'), KeyModifiers::CONTROL));
+    let out = textarea.handle_key_event(KeyEvent::new(KeyCode::Char('y'), KeyModifiers::CONTROL));
     assert!(matches!(out, KeyEventOutcome::Consumed(None)));
     assert_eq!(textarea.text(), "ab\ncd");
 }

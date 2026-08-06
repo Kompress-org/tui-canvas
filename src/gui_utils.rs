@@ -214,7 +214,9 @@ pub(crate) fn wrap_line_by_display_cols(
             chunk.push(ch);
         }
         if !chunk.is_empty() {
-            rows.last_mut().unwrap().push(Span::styled(chunk, span.style));
+            rows.last_mut()
+                .unwrap()
+                .push(Span::styled(chunk, span.style));
         }
     }
 

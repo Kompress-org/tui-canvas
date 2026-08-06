@@ -3,9 +3,6 @@
 #[cfg(feature = "gui")]
 use std::{fmt, str::FromStr};
 
-
-
-
 #[cfg(feature = "gui")]
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Deserialize, serde::Serialize)]
 #[serde(rename_all = "snake_case")]
@@ -103,4 +100,3 @@ mod line_number_mode_tests {
         );
     }
 }
-

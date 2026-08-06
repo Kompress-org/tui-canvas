@@ -132,14 +132,12 @@ impl<D: DataProvider> EditorCore<D> {
         message: impl Into<String>,
     ) {
         if field_index < self.data_provider.field_count() {
-            self.ui_state
-                .diagnostics
-                .report(
-                    field_index,
-                    self.data_provider.field_value(field_index),
-                    severity,
-                    message.into(),
-                );
+            self.ui_state.diagnostics.report(
+                field_index,
+                self.data_provider.field_value(field_index),
+                severity,
+                message.into(),
+            );
         }
     }
 

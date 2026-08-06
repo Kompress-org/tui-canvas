@@ -1,11 +1,8 @@
 // src/textform/state/policy.rs
 //! Which canvas key actions a fixed-row form supports.
 
-
-
 #[cfg(feature = "keybindings")]
 use crate::keybindings::CanvasKeyAction;
-
 
 #[cfg(feature = "keybindings")]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
