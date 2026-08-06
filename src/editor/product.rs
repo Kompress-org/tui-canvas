@@ -94,14 +94,14 @@ pub(crate) fn handle_product_key_event<P: KeybindingProduct>(
         modifiers: evt.modifiers,
     };
 
-    product.core_mut().seq_tracker.add_key(stroke);
+    product.core_mut().sequence.add_key(stroke);
 
     let (matched, is_prefix) = {
         let core = product.core();
         let Some(keybindings) = core.keybindings.as_ref() else {
             #[cfg(feature = "suggestions")]
             if active_suggestion_enter {
-                product.core_mut().seq_tracker.reset();
+                product.core_mut().sequence.reset();
                 product.core_mut().behavior_state.vim_mut().reset_count();
                 product.clear_unmatched_pending();
                 return product.handle_insert_enter();
@@ -109,21 +109,21 @@ pub(crate) fn handle_product_key_event<P: KeybindingProduct>(
 
             return KeyEventOutcome::NotMatched;
         };
-        let (matched, is_prefix) = keybindings.lookup_action(mode, core.seq_tracker.sequence());
+        let (matched, is_prefix) = keybindings.lookup_action(mode, core.sequence.prefix());
         (matched.cloned(), is_prefix)
     };
 
     if let Some(action) = matched {
         #[cfg(feature = "suggestions")]
         if active_suggestion_enter && action != CanvasKeyAction::Select {
-            product.core_mut().seq_tracker.reset();
+            product.core_mut().sequence.reset();
             product.core_mut().behavior_state.vim_mut().reset_count();
             product.clear_unmatched_pending();
             return product.handle_insert_enter();
         }
 
         let count = product.take_vim_count();
-        product.core_mut().seq_tracker.reset();
+        product.core_mut().sequence.reset();
         let intent = match action {
             CanvasKeyAction::MovePrevious => {
                 Some(InteractionIntent::Move(InteractionMovement::Previous))
@@ -145,7 +145,7 @@ pub(crate) fn handle_product_key_event<P: KeybindingProduct>(
 
     #[cfg(feature = "suggestions")]
     if active_suggestion_enter {
-        product.core_mut().seq_tracker.reset();
+        product.core_mut().sequence.reset();
         product.core_mut().behavior_state.vim_mut().reset_count();
         product.clear_unmatched_pending();
         return product.handle_insert_enter();
@@ -155,7 +155,7 @@ pub(crate) fn handle_product_key_event<P: KeybindingProduct>(
         return KeyEventOutcome::Pending;
     }
 
-    product.core_mut().seq_tracker.reset();
+    product.core_mut().sequence.reset();
     product.core_mut().behavior_state.vim_mut().reset_count();
     product.clear_unmatched_pending();
 

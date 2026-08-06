@@ -1,8 +1,9 @@
 // src/textarea/state/mod.rs
 //! Textarea state: struct definition and core types. Behavior is split into
 //! submodules: `wrap` (visual-wrap geometry), `commandline`, `line_numbers`,
-//! `api` (textarea-specific methods), `delegate` (methods re-exposed from
-//! [`EditorCore`]), and `features` (feature-gated re-exports).
+//! `api` (textarea-specific methods), `sequence` (pending key-sequence
+//! lifecycle), `delegate` (methods re-exposed from [`EditorCore`]), and
+//! `features` (feature-gated re-exports).
 
 mod api;
 #[cfg(feature = "commandline")]
@@ -11,6 +12,8 @@ mod delegate;
 mod features;
 #[cfg(feature = "gui")]
 mod line_numbers;
+#[cfg(feature = "keybindings")]
+mod sequence;
 #[cfg(feature = "gui")]
 pub(crate) mod wrap;
 

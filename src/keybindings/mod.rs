@@ -4,9 +4,9 @@ pub mod builtin;
 pub mod key_sequence;
 pub mod preset;
 pub mod profile;
+pub mod sequence;
 
 use std::collections::{HashMap, HashSet};
-use std::time::{Duration, Instant};
 
 use crate::canvas::actions::CanvasAction;
 use crate::canvas::modes::AppMode;
@@ -31,6 +31,7 @@ pub use preset::{
     CanvasKeybindingPresetError, CanvasKeybindingPresetIssue, CanvasKeybindingPresetSection,
 };
 pub use profile::CanvasKeybindingProfile;
+pub use sequence::{KeySequenceTracker, SequenceTimeout};
 
 #[derive(Clone, Debug)]
 struct Binding {
@@ -71,57 +72,6 @@ pub enum KeyEventOutcome {
     ExitTop,
     /// Reached bottom boundary while navigating downward.
     ExitBottom,
-}
-
-/// Expiration policy for an unfinished multi-key sequence.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum SequenceTimeout {
-    /// Keep waiting until the sequence resolves or is explicitly reset.
-    Disabled,
-    /// Reset the sequence after this much inactivity.
-    After(Duration),
-}
-
-impl From<u64> for SequenceTimeout {
-    fn from(timeout_ms: u64) -> Self {
-        Self::After(Duration::from_millis(timeout_ms))
-    }
-}
-
-#[derive(Debug, Clone)]
-pub struct KeySequenceTracker {
-    sequence: Vec<KeyStroke>,
-    last_key_time: Instant,
-    timeout: SequenceTimeout,
-}
-
-impl KeySequenceTracker {
-    pub fn new(timeout: impl Into<SequenceTimeout>) -> Self {
-        Self {
-            sequence: Vec::new(),
-            last_key_time: Instant::now(),
-            timeout: timeout.into(),
-        }
-    }
-
-    pub fn reset(&mut self) {
-        self.sequence.clear();
-        self.last_key_time = Instant::now();
-    }
-
-    pub fn add_key(&mut self, stroke: KeyStroke) {
-        let now = Instant::now();
-        if matches!(self.timeout, SequenceTimeout::After(timeout) if now.duration_since(self.last_key_time) > timeout)
-        {
-            self.reset();
-        }
-        self.sequence.push(key_sequence::normalize_stroke(stroke));
-        self.last_key_time = now;
-    }
-
-    pub fn sequence(&self) -> &[KeyStroke] {
-        &self.sequence
-    }
 }
 
 impl CanvasKeyBindings {
@@ -242,40 +192,6 @@ impl CanvasKeyBindings {
     pub fn lookup(&self, mode: AppMode, seq: &[KeyStroke]) -> (Option<&str>, bool) {
         let (action, is_prefix) = self.lookup_action(mode, seq);
         (action.map(|action| action.as_str()), is_prefix)
-    }
-
-    /// The keys that can legally follow `prefix` in `mode`, each paired with the
-    /// action it leads to.
-    ///
-    /// A host uses this to describe an in-flight sequence — after `g` in the
-    /// Helix preset this reports `h`, `l`, `g`, `e`, `s` and their actions, so a
-    /// which-key menu can list them alongside the host's own bindings. An empty
-    /// `prefix` reports every sequence's first key.
-    ///
-    /// Only the immediate next key is reported, deduplicated: two bindings that
-    /// share a continuation (`g` of `gg` and `gh`) appear once, resolved to the
-    /// shorter sequence's action when one ends there.
-    pub fn sequence_hints(
-        &self,
-        mode: AppMode,
-        prefix: &[KeyStroke],
-    ) -> Vec<(KeyStroke, CanvasKeyAction)> {
-        let Some(bindings) = self.bindings_for_mode(mode) else {
-            return Vec::new();
-        };
-
-        let mut hints: Vec<(KeyStroke, CanvasKeyAction)> = Vec::new();
-        for binding in bindings {
-            if binding.sequence.len() <= prefix.len() || !binding.sequence.starts_with(prefix) {
-                continue;
-            }
-            let next = binding.sequence[prefix.len()].clone();
-            if hints.iter().any(|(stroke, _)| *stroke == next) {
-                continue;
-            }
-            hints.push((next, binding.action.clone()));
-        }
-        hints
     }
 
     pub fn entries(&self) -> Vec<CanvasKeyBindingEntry> {
@@ -662,37 +578,4 @@ redo = ["z r"]
         )));
     }
 
-    #[test]
-    fn disabled_sequence_timeout_keeps_old_keys() {
-        let mut tracker = KeySequenceTracker::new(SequenceTimeout::Disabled);
-        tracker.add_key(KeyStroke {
-            code: crossterm::event::KeyCode::Char('g'),
-            modifiers: crossterm::event::KeyModifiers::empty(),
-        });
-        tracker.last_key_time = Instant::now() - Duration::from_secs(60);
-
-        tracker.add_key(KeyStroke {
-            code: crossterm::event::KeyCode::Char('e'),
-            modifiers: crossterm::event::KeyModifiers::empty(),
-        });
-
-        assert_eq!(tracker.sequence().len(), 2);
-    }
-
-    #[test]
-    fn duration_sequence_timeout_resets_old_keys() {
-        let mut tracker = KeySequenceTracker::new(SequenceTimeout::After(Duration::from_secs(1)));
-        tracker.add_key(KeyStroke {
-            code: crossterm::event::KeyCode::Char('g'),
-            modifiers: crossterm::event::KeyModifiers::empty(),
-        });
-        tracker.last_key_time = Instant::now() - Duration::from_secs(2);
-
-        tracker.add_key(KeyStroke {
-            code: crossterm::event::KeyCode::Char('e'),
-            modifiers: crossterm::event::KeyModifiers::empty(),
-        });
-
-        assert_eq!(tracker.sequence().len(), 1);
-    }
 }

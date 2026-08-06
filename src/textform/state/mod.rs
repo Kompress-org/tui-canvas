@@ -1,12 +1,15 @@
 // src/textform/state/mod.rs
 //! Form state built on the shared [`EditorCore`]: struct and outcome types
-//! here, behavior in `api`, keybinding integration in `keybinding`, and the
-//! key-action support policy in `policy`.
+//! here, behavior in `api`, keybinding integration in `keybinding`, pending
+//! sequence lifecycle in `sequence`, and the key-action support policy in
+//! `policy`.
 
 mod api;
 mod keybinding;
 #[cfg(feature = "keybindings")]
 mod policy;
+#[cfg(feature = "keybindings")]
+mod sequence;
 
 #[cfg(test)]
 mod tests;
