@@ -150,10 +150,10 @@ pub use suggestions::render::render_suggestions_dropdown;
 
 #[cfg(feature = "keybindings")]
 pub use keybindings::{
-    BuiltinCanvasKeybindingPreset, CanvasActionBinding, CanvasActionKeyBinding,
-    CanvasKeyBindingEntry, CanvasKeyBindings, CanvasKeybindingConflictKind,
-    CanvasKeybindingProfile, KeyEventOutcome, ParseBuiltinCanvasKeybindingPresetError,
-    UnknownCanvasKeyAction, ALL_ACTIONS,
+    ALL_CANVAS_KEY_ACTIONS, BuiltinCanvasKeybindingPreset, CanvasActionBinding,
+    CanvasActionKeyBinding, CanvasKeyBindingEntry, CanvasKeyBindings,
+    CanvasKeybindingConflictKind, CanvasKeybindingProfile, KeyEventOutcome,
+    ParseBuiltinCanvasKeybindingPresetError, UnknownCanvasKeyAction,
     default_builtin_action_bindings, default_emacs_action_bindings,
     default_helix_action_bindings, default_vim_action_bindings, default_vscode_action_bindings,
     display_binding, preset,

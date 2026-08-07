@@ -4,10 +4,10 @@ use std::{fmt, str::FromStr};
 use crate::canvas::actions::CanvasAction;
 
 /// Declares the canvas key vocabulary once: the enum, its config names, and
-/// [`ALL_ACTIONS`].
+/// [`ALL_CANVAS_KEY_ACTIONS`].
 ///
 /// One list is the single source of truth, so a new action cannot be added to
-/// the enum and forgotten by `from_name`, `as_str`, or `ALL_ACTIONS` — they are
+/// the enum and forgotten by `from_name`, `as_str`, or `ALL_CANVAS_KEY_ACTIONS` — they are
 /// all generated from the same arms.
 macro_rules! canvas_key_actions {
     ($($(#[$meta:meta])* $variant:ident => $name:literal),+ $(,)?) => {
@@ -40,7 +40,7 @@ macro_rules! canvas_key_actions {
         /// vocabulary: a keybinding reference, a config validator, a "did you
         /// mean" suggestion. Generated from the same arms as the enum itself, so
         /// it cannot fall behind it.
-        pub const ALL_ACTIONS: &[CanvasKeyAction] = &[
+        pub const ALL_CANVAS_KEY_ACTIONS: &[CanvasKeyAction] = &[
             $(CanvasKeyAction::$variant,)+
         ];
     };
@@ -419,7 +419,7 @@ mod tests {
     fn every_action_has_a_description_that_is_not_just_its_name() {
         const READS_AS_PROSE: &[&str] = &["undo", "redo", "select", "exit"];
 
-        let undescribed: Vec<_> = ALL_ACTIONS
+        let undescribed: Vec<_> = ALL_CANVAS_KEY_ACTIONS
             .iter()
             .filter(|action| action.description() == action.as_str())
             .map(|action| action.as_str())
@@ -432,14 +432,14 @@ mod tests {
         );
     }
 
-    /// `ALL_ACTIONS`, `from_name` and `as_str` are generated from one list, so
+    /// `ALL_CANVAS_KEY_ACTIONS`, `from_name` and `as_str` are generated from one list, so
     /// completeness is structural — what is left to check is that the list has
     /// no repeats, which the macro would happily accept (the duplicate name
     /// would simply be unreachable in `from_name`).
     #[test]
     fn every_action_has_a_distinct_name_that_round_trips() {
         let mut names = Vec::new();
-        for action in ALL_ACTIONS {
+        for action in ALL_CANVAS_KEY_ACTIONS {
             let name = action.as_str();
             assert_eq!(
                 CanvasKeyAction::from_name(name),

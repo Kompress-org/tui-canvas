@@ -48,7 +48,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   modal editing verbs the canvas handles internally, which no `CanvasAction`
   models — are described directly. Hosts previously had to invent prose from the
   snake_case config name.
-- **`ALL_ACTIONS`** — every canvas key action, in declaration order. The
+- **`ALL_CANVAS_KEY_ACTIONS`** — every canvas key action, in declaration order. The
   canonical list for anything that must enumerate the editor's vocabulary: a
   keybinding reference, a config validator, a "did you mean" suggestion. There
   was no such list before, so callers could only enumerate the subset reachable
