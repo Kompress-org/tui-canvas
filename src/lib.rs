@@ -153,7 +153,7 @@ pub use keybindings::{
     BuiltinCanvasKeybindingPreset, CanvasActionBinding, CanvasActionKeyBinding,
     CanvasKeyBindingEntry, CanvasKeyBindings, CanvasKeybindingConflictKind,
     CanvasKeybindingProfile, KeyEventOutcome, ParseBuiltinCanvasKeybindingPresetError,
-    UnknownCanvasKeyAction,
+    UnknownCanvasKeyAction, ALL_ACTIONS,
     default_builtin_action_bindings, default_emacs_action_bindings,
     default_helix_action_bindings, default_vim_action_bindings, default_vscode_action_bindings,
     display_binding, preset,

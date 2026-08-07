@@ -42,6 +42,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **`CanvasKeyAction::description()`** — human text for every action, in the same
+  terse lowercase style as `CanvasAction::description`. The 38 actions that map
+  to a `CanvasAction` delegate to it so the two cannot drift; the other 69 — the
+  modal editing verbs the canvas handles internally, which no `CanvasAction`
+  models — are described directly. Hosts previously had to invent prose from the
+  snake_case config name.
+- **`ALL_ACTIONS`** — every canvas key action, in declaration order. The
+  canonical list for anything that must enumerate the editor's vocabulary: a
+  keybinding reference, a config validator, a "did you mean" suggestion. There
+  was no such list before, so callers could only enumerate the subset reachable
+  through `CanvasAction`.
 - **`UnknownCanvasKeyAction`** — the error returned when an action name matches
   nothing, now that parsing one can fail.
 - **Editors can describe an in-flight key sequence** — `TextAreaState` and

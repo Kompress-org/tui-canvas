@@ -15,7 +15,7 @@ use crate::editor::behavior::KeybindingParadigm;
 use crate::keybindings::key_sequence::normalize_binding;
 use crate::keybindings::preset::conflict_kind;
 
-pub use action::{CanvasKeyAction, UnknownCanvasKeyAction};
+pub use action::{ALL_ACTIONS, CanvasKeyAction, UnknownCanvasKeyAction};
 pub use builtin::{
     BuiltinCanvasKeybindingPreset, ParseBuiltinCanvasKeybindingPresetError, builtin_emacs_preset,
     builtin_helix_preset, builtin_vim_preset, builtin_vscode_preset,
