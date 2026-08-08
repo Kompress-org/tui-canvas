@@ -122,9 +122,9 @@ pub use canvas::actions::{ActionResult, CanvasAction};
 #[cfg(feature = "validation")]
 pub use validation::{
     AppliedValidation, CharacterFilter, CharacterLimits, CustomFormatter, DefaultPositionMapper,
-    DisplayMask, FormattingResult, PatternFilters, PositionFilter, PositionMapper, PositionRange,
-    ValidationConfig, ValidationConfigBuilder, ValidationError, ValidationResult, ValidationRule,
-    ValidationSet, ValidationSettings, ValidationState, ValidationSummary,
+    DisplayMask, FormattingResult, MaskStorageMode, PatternFilters, PositionFilter, PositionMapper,
+    PositionRange, ValidationConfig, ValidationConfigBuilder, ValidationError, ValidationResult,
+    ValidationRule, ValidationSet, ValidationSettings, ValidationState, ValidationSummary,
 };
 
 #[cfg(feature = "validation-diagnostics")]

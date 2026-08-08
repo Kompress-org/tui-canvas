@@ -1,2 +1,2 @@
 // src/validation/mask.rs
-pub use validation_core::{DisplayMask, MaskDisplayMode};
+pub use validation_core::{DisplayMask, MaskDisplayMode, MaskStorageMode};

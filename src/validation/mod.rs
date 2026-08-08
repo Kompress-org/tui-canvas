@@ -12,10 +12,10 @@
 //! - In the shared server model:
 //!   - `CharacterLimits` maps to server `limits`
 //!   - position-based filters map to server `pattern`
-//!   - `DisplayMask` is presentation metadata only, not stored value format
+//!   - `DisplayMask` controls presentation and can opt into persisted mask literals
 //!   - formatter selection should be represented as data and resolved through a
 //!     client-side formatter registry
-//! - Raw stored values should remain unmasked even when a display mask is used.
+//! - Raw storage remains the default; formatted storage never includes template placeholders.
 
 pub mod config;
 pub mod formatting;
@@ -27,7 +27,7 @@ pub mod state;
 pub use config::{ValidationConfig, ValidationConfigBuilder, ValidationResult};
 pub use formatting::{CustomFormatter, DefaultPositionMapper, FormattingResult, PositionMapper};
 pub use limits::{CharacterLimits, LimitCheckResult};
-pub use mask::DisplayMask;
+pub use mask::{DisplayMask, MaskStorageMode};
 pub use patterns::{CharacterFilter, PatternFilters, PositionFilter, PositionRange};
 pub use state::{ValidationState, ValidationSummary};
 pub use validation_core::{AppliedValidation, ValidationRule, ValidationSet, ValidationSettings};
