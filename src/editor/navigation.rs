@@ -5,10 +5,10 @@ use crate::editor::EditorCore;
 
 /// Where a host-requested cursor placement lands within the target field.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum CursorPlacement {
+pub enum CursorColumnPlacement {
     Start,
     End,
-    PreserveColumn,
+    Preserve,
     Column(usize),
 }
 
@@ -30,7 +30,7 @@ impl<D: DataProvider> EditorCore<D> {
     pub fn place_cursor(
         &mut self,
         requested_field: usize,
-        placement: CursorPlacement,
+        placement: CursorColumnPlacement,
     ) -> Option<CursorLocation> {
         let field_count = self.data_provider.field_count();
         if field_count == 0 {
@@ -58,13 +58,13 @@ impl<D: DataProvider> EditorCore<D> {
 
         let value_len = self.current_text().chars().count();
         let requested_column = match placement {
-            CursorPlacement::Start => 0,
-            CursorPlacement::End => value_len,
-            CursorPlacement::PreserveColumn => preserved_column,
-            CursorPlacement::Column(column) => column,
+            CursorColumnPlacement::Start => 0,
+            CursorColumnPlacement::End => value_len,
+            CursorColumnPlacement::Preserve => preserved_column,
+            CursorColumnPlacement::Column(column) => column,
         };
         self.set_cursor_for_mode(requested_column, value_len);
-        if matches!(placement, CursorPlacement::PreserveColumn) {
+        if matches!(placement, CursorColumnPlacement::Preserve) {
             self.ui_state.ideal_cursor_column = preserved_column;
         }
         self.ui_state.selection = SelectionState::None;
@@ -486,7 +486,9 @@ mod cursor_placement_tests {
         let mut editor = EditorCore::new(provider);
         editor.enter_edit_mode();
 
-        let location = editor.place_cursor(1, CursorPlacement::End).unwrap();
+        let location = editor
+            .place_cursor(1, CursorColumnPlacement::End)
+            .unwrap();
 
         assert_eq!(
             location,
@@ -509,7 +511,7 @@ mod cursor_placement_tests {
         editor.set_cursor_position(4);
 
         let location = editor
-            .place_cursor(1, CursorPlacement::PreserveColumn)
+            .place_cursor(1, CursorColumnPlacement::Preserve)
             .unwrap();
 
         assert_eq!(
@@ -523,7 +525,7 @@ mod cursor_placement_tests {
 
         editor.data_provider_mut().values[0] = "long enough".to_string();
         let location = editor
-            .place_cursor(0, CursorPlacement::PreserveColumn)
+            .place_cursor(0, CursorColumnPlacement::Preserve)
             .unwrap();
         assert_eq!(location.column, 4);
     }

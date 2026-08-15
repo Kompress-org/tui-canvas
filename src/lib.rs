@@ -113,7 +113,7 @@ pub use phone_number::{
     PhoneNumberExtensionField, PhoneNumberField, PhoneNumberFieldGroup, PhoneNumberInputError,
 };
 pub use textform::{TextFormEventOutcome, TextFormState};
-pub use editor::{CursorLocation, CursorPlacement};
+pub use editor::{CursorColumnPlacement, CursorLocation};
 
 pub use canvas::modes::{AppMode, ParseAppModeError};
 pub use canvas::state::{CanvasStatus, EditorState};

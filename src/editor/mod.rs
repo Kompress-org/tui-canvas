@@ -28,4 +28,4 @@ pub(crate) mod semantic;
 pub(crate) mod visibility;
 
 pub use core::EditorCore;
-pub use navigation::{CursorLocation, CursorPlacement};
+pub use navigation::{CursorColumnPlacement, CursorLocation};
