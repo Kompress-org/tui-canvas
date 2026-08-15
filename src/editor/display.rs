@@ -8,6 +8,9 @@ impl<D: DataProvider> EditorCore<D> {
     /// Get current field text for display.
     pub fn current_display_text(&self) -> String {
         let field_index = self.ui_state.current_field;
+        if let Some(text) = self.data_provider.display_value(field_index) {
+            return text.to_string();
+        }
         if let Some(text) = self.semantic_display_text(field_index) {
             return text;
         }
@@ -46,6 +49,9 @@ impl<D: DataProvider> EditorCore<D> {
 
     /// Get effective display text for any field index (Feature 4 + masks).
     pub fn display_text_for_field(&self, field_index: usize) -> String {
+        if let Some(text) = self.data_provider.display_value(field_index) {
+            return text.to_string();
+        }
         if let Some(text) = self.semantic_display_text(field_index) {
             return text;
         }
@@ -86,6 +92,19 @@ impl<D: DataProvider> EditorCore<D> {
 
     /// Map raw cursor to display position (formatter/mask aware).
     pub fn display_cursor_position(&self) -> usize {
+        if let Some(display) = self.data_provider.display_value(self.ui_state.current_field) {
+            let raw_len = self.current_text().chars().count();
+            let display_len = display.chars().count();
+            return match self.ui_state.current_mode {
+                AppMode::Ins if self.ui_state.cursor_pos >= raw_len => display_len,
+                AppMode::Ins => self.ui_state.cursor_pos.min(display_len),
+                _ if raw_len == 0 => 0,
+                _ if self.ui_state.cursor_pos >= raw_len.saturating_sub(1) => {
+                    display_len.saturating_sub(1)
+                }
+                _ => self.ui_state.cursor_pos.min(display_len.saturating_sub(1)),
+            };
+        }
         if let Some(position) = self.semantic_display_cursor_position(self.ui_state.current_field) {
             return position;
         }
@@ -137,5 +156,48 @@ impl<D: DataProvider> EditorCore<D> {
         }
 
         raw_pos
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    struct Provider {
+        raw: String,
+        display: String,
+    }
+
+    impl DataProvider for Provider {
+        fn field_count(&self) -> usize {
+            1
+        }
+
+        fn field_name(&self, _index: usize) -> &str {
+            "customer"
+        }
+
+        fn field_value(&self, _index: usize) -> &str {
+            &self.raw
+        }
+
+        fn set_field_value(&mut self, _index: usize, value: String) {
+            self.raw = value;
+        }
+
+        fn display_value(&self, _index: usize) -> Option<&str> {
+            Some(&self.display)
+        }
+    }
+
+    #[test]
+    fn data_provider_display_override_is_rendered_instead_of_raw_value() {
+        let editor = EditorCore::new(Provider {
+            raw: "42".to_string(),
+            display: "Acme:42".to_string(),
+        });
+
+        assert_eq!(editor.current_display_text(), "Acme:42");
+        assert_eq!(editor.display_text_for_field(0), "Acme:42");
     }
 }
