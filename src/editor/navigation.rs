@@ -1,8 +1,83 @@
 // src/editor/navigation.rs
 use crate::DataProvider;
+use crate::canvas::state::SelectionState;
 use crate::editor::EditorCore;
 
+/// Where a host-requested cursor placement lands within the target field.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum CursorPlacement {
+    Start,
+    End,
+    PreserveColumn,
+    Column(usize),
+}
+
+/// The resolved cursor location after a host-requested placement.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct CursorLocation {
+    pub field_index: usize,
+    pub column: usize,
+}
+
 impl<D: DataProvider> EditorCore<D> {
+    /// Place the cursor in a field as one atomic, host-controlled operation.
+    ///
+    /// This is intended for page-level state changes such as loading another
+    /// record. It deliberately does not run the previous field's blur
+    /// validation: the host has already replaced the page data, so there is no
+    /// previous field value left to validate. Hidden and computed fields are
+    /// resolved to the nearest navigable field.
+    pub fn place_cursor(
+        &mut self,
+        requested_field: usize,
+        placement: CursorPlacement,
+    ) -> Option<CursorLocation> {
+        let field_count = self.data_provider.field_count();
+        if field_count == 0 {
+            self.clamp_current_field_to_count(0);
+            return None;
+        }
+
+        let previous_field = self.clamp_current_field_to_count(field_count).unwrap_or(0);
+        let preserved_column = self.ui_state.ideal_cursor_column;
+
+        #[cfg(feature = "computed")]
+        let requested_field =
+            self.resolved_navigable_field(requested_field, previous_field, field_count);
+        #[cfg(not(feature = "computed"))]
+        let requested_field = requested_field.min(field_count - 1);
+
+        let target_field = self
+            .nearest_navigable_field(requested_field, previous_field)
+            .or_else(|| self.first_navigable_field())?;
+
+        if target_field != previous_field {
+            self.break_undo_coalescing();
+            self.ui_state.move_to_field(target_field, field_count);
+        }
+
+        let value_len = self.current_text().chars().count();
+        let requested_column = match placement {
+            CursorPlacement::Start => 0,
+            CursorPlacement::End => value_len,
+            CursorPlacement::PreserveColumn => preserved_column,
+            CursorPlacement::Column(column) => column,
+        };
+        self.set_cursor_for_mode(requested_column, value_len);
+        if matches!(placement, CursorPlacement::PreserveColumn) {
+            self.ui_state.ideal_cursor_column = preserved_column;
+        }
+        self.ui_state.selection = SelectionState::None;
+
+        #[cfg(feature = "suggestions")]
+        self.dismiss_suggestions();
+
+        Some(CursorLocation {
+            field_index: self.current_field(),
+            column: self.cursor_position(),
+        })
+    }
+
     /// Resolves the target field, skipping those computed by scripts rather than human input.
     #[cfg(feature = "computed")]
     fn resolved_navigable_field(
@@ -372,5 +447,84 @@ mod tests {
 
         assert!(editor.move_last_line().is_ok());
         assert_eq!(editor.current_field(), 1);
+    }
+
+}
+
+#[cfg(test)]
+mod cursor_placement_tests {
+    use super::*;
+
+    #[derive(Default)]
+    struct CursorProvider {
+        values: Vec<String>,
+    }
+
+    impl DataProvider for CursorProvider {
+        fn field_count(&self) -> usize {
+            self.values.len()
+        }
+
+        fn field_name(&self, _index: usize) -> &str {
+            "field"
+        }
+
+        fn field_value(&self, index: usize) -> &str {
+            &self.values[index]
+        }
+
+        fn set_field_value(&mut self, index: usize, value: String) {
+            self.values[index] = value;
+        }
+    }
+
+    #[test]
+    fn host_cursor_placement_changes_field_and_uses_requested_edge() {
+        let provider = CursorProvider {
+            values: vec![String::new(), "value".to_string()],
+        };
+        let mut editor = EditorCore::new(provider);
+        editor.enter_edit_mode();
+
+        let location = editor.place_cursor(1, CursorPlacement::End).unwrap();
+
+        assert_eq!(
+            location,
+            CursorLocation {
+                field_index: 1,
+                column: 5,
+            }
+        );
+        assert_eq!(editor.current_field(), 1);
+        assert_eq!(editor.cursor_position(), 5);
+    }
+
+    #[test]
+    fn host_cursor_placement_preserves_and_clamps_column() {
+        let provider = CursorProvider {
+            values: vec!["source".to_string(), "to".to_string()],
+        };
+        let mut editor = EditorCore::new(provider);
+        editor.enter_edit_mode();
+        editor.set_cursor_position(4);
+
+        let location = editor
+            .place_cursor(1, CursorPlacement::PreserveColumn)
+            .unwrap();
+
+        assert_eq!(
+            location,
+            CursorLocation {
+                field_index: 1,
+                column: 2,
+            }
+        );
+        assert_eq!(editor.ui_state.ideal_cursor_column(), 4);
+
+        editor.data_provider_mut().values[0] = "long enough".to_string();
+        let location = editor
+            .place_cursor(0, CursorPlacement::PreserveColumn)
+            .unwrap();
+        assert_eq!(location.column, 4);
     }
 }
