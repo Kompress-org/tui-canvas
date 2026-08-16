@@ -7,6 +7,30 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- **Atomic cursor placement** — `EditorCore::place_cursor()` places the cursor in
+  a target field as one host-controlled operation, returning the resolved
+  `CursorLocation` (field index and column). `CursorColumnPlacement` chooses
+  where the cursor lands: `Start`, `End`, `Preserve`, or an explicit
+  `Column`. The operation is meant for page-level state changes such as loading
+  another record: it deliberately does not run the previous field's blur
+  validation (the host has already replaced the page data), resolves hidden and
+  computed fields to the nearest navigable field, preserves the ideal column for
+  `Preserve`, clears the selection, and dismisses any open suggestions.
+
+### Changed
+
+- **A host-provided display override now wins over semantic formatting.** When a
+  `DataProvider` returns a value from `display_value()`, it is rendered verbatim
+  by `current_display_text()` and `display_text_for_field()`, and
+  `display_cursor_position()` maps the raw cursor onto the overridden text —
+  previously the semantic formatter/mask always ran first, so a host that
+  replaced a field's presentation (for example to prefix a raw value with a
+  resolved name) could never get its text on screen.
+
+## [v0.8.39] — 2026-08-08
+
 ### Changed
 
 - **A typo in a config file is now a parse error, not an action.**
