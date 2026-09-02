@@ -283,7 +283,9 @@ impl<'a, P: TextInputDataProvider> StatefulWidget for TextInput<'a, P> {
             && cursor_y < inner.bottom()
         {
             if let Some(cell) = buf.cell_mut((cursor_x, cursor_y)) {
-                if state.display_cursor_position() >= text.chars().count() {
+                if state.display_cursor_position() >= text.chars().count()
+                    && !suggestion.is_some_and(|suggestion| !suggestion.is_empty())
+                {
                     cell.set_symbol(" ");
                 }
                 cell.set_style(cursor_style_for_mode(
@@ -311,6 +313,25 @@ mod tests {
         canvas::state::SelectionState,
         textinput::{TextInputProvider, TextInputState},
     };
+
+    #[test]
+    fn cursor_at_end_preserves_first_suggestion_character() {
+        let mut input = TextInputState::<TextInputProvider>::from_text("a");
+        input.set_cursor_position(1);
+        input.set_suggestion_suffix("bc".to_string());
+
+        let mut widget = TextInput::default()
+            .cursor_styles(Style::default(), Style::default(), Style::default());
+        widget.block = None;
+
+        let area = Rect::new(0, 0, 3, 1);
+        let mut buf = Buffer::empty(area);
+        widget.render(area, &mut buf, &mut input);
+
+        assert_eq!(buf.cell((0, 0)).unwrap().symbol(), "a");
+        assert_eq!(buf.cell((1, 0)).unwrap().symbol(), "b");
+        assert_eq!(buf.cell((2, 0)).unwrap().symbol(), "c");
+    }
 
     #[test]
     fn characterwise_selection_highlight_uses_inclusive_end() {
