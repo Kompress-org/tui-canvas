@@ -158,6 +158,8 @@ where
         fields,
         *current_field_idx,
         active_total_extra_rows,
+        logical_field_indices,
+        opts.label_styles,
         theme,
     );
 
@@ -557,6 +559,8 @@ pub(super) fn render_field_labels<T: CanvasTheme>(
     fields: &[&str],
     current_field_idx: usize,
     active_extra_rows: u16,
+    logical_field_indices: &[usize],
+    label_styles: &[Option<ratatui::style::Style>],
     theme: &T,
 ) {
     if label_width == 0 {
@@ -579,7 +583,7 @@ pub(super) fn render_field_labels<T: CanvasTheme>(
         let label_style = if i == current_field_idx {
             theme.label_active()
         } else {
-            theme.label()
+            theme.label().patch(label_styles.get(logical_field_indices[i]).copied().flatten().unwrap_or_default())
         };
         let label = Paragraph::new(Line::from(Span::styled(clipped_label, label_style)));
         f.render_widget(

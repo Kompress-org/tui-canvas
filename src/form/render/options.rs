@@ -39,7 +39,9 @@ pub enum OverflowMode {
 ///     ..Default::default()
 /// };
 /// ```
-pub struct CanvasDisplayOptions {
+pub struct CanvasDisplayOptions<'a> {
+    /// Optional inactive label styles, indexed by logical field index.
+    pub label_styles: &'a [Option<ratatui::style::Style>],
     /// How to handle horizontal overflow for fields.
     pub overflow: OverflowMode,
     /// Maximum label column width, including the trailing space before the input.
@@ -81,9 +83,10 @@ pub struct CanvasDisplayOptions {
     pub row_wrap: Option<fn(usize) -> bool>,
 }
 
-impl Default for CanvasDisplayOptions {
+impl Default for CanvasDisplayOptions<'_> {
     fn default() -> Self {
         Self {
+            label_styles: &[],
             overflow: OverflowMode::Indicator('$'),
             max_label_width: 60,
             max_input_width: Some(60),
@@ -96,7 +99,7 @@ impl Default for CanvasDisplayOptions {
     }
 }
 
-impl CanvasDisplayOptions {
+impl CanvasDisplayOptions<'_> {
     pub(super) fn input_width_for_row(
         self,
         row_index: usize,
