@@ -114,12 +114,7 @@ impl<D: DataProvider> EditorCore<D> {
             .as_deref()
             .unwrap_or_else(|| self.current_text());
         let sugg = self.suggestions.rows().selected()?;
-        if let Some(rest) = sugg.value_to_store.strip_prefix(typed) {
-            if !rest.is_empty() {
-                return Some(rest.to_string());
-            }
-        }
-        None
+        self.data_provider.suggestion_completion(self.ui_state.current_field, typed, sugg)
     }
 
     /// Update UI state's completion text from current selection

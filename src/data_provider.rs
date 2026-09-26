@@ -169,6 +169,11 @@ pub trait DataProvider {
         SuggestionTrigger::None
     }
 
+    #[cfg(feature = "suggestions")]
+    fn suggestion_completion(&self, _field_index: usize, typed: &str, suggestion: &SuggestionItem) -> Option<String> {
+        suggestion.value_to_store.strip_prefix(typed).filter(|rest| !rest.is_empty()).map(str::to_string)
+    }
+
     /// Build the active suggestion query for the current field/cursor.
     ///
     /// Default behavior uses the whole current field value and replaces the
