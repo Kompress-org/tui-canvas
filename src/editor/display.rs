@@ -92,7 +92,10 @@ impl<D: DataProvider> EditorCore<D> {
 
     /// Map raw cursor to display position (formatter/mask aware).
     pub fn display_cursor_position(&self) -> usize {
-        if let Some(display) = self.data_provider.display_value(self.ui_state.current_field) {
+        if let Some(display) = self
+            .data_provider
+            .display_value(self.ui_state.current_field)
+        {
             let raw_len = self.current_text().chars().count();
             let display_len = display.chars().count();
             return match self.ui_state.current_mode {

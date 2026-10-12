@@ -583,7 +583,13 @@ pub(super) fn render_field_labels<T: CanvasTheme>(
         let label_style = if i == current_field_idx {
             theme.label_active()
         } else {
-            theme.label().patch(label_styles.get(logical_field_indices[i]).copied().flatten().unwrap_or_default())
+            theme.label().patch(
+                label_styles
+                    .get(logical_field_indices[i])
+                    .copied()
+                    .flatten()
+                    .unwrap_or_default(),
+            )
         };
         let label = Paragraph::new(Line::from(Span::styled(clipped_label, label_style)));
         f.render_widget(

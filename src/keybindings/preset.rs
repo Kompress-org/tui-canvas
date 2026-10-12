@@ -151,19 +151,17 @@ impl fmt::Display for CanvasKeybindingPresetIssue {
                 action,
                 binding,
                 source,
-            } => {
-                match action {
-                    Some(action) => write!(
-                        f,
-                        "invalid binding {binding:?} for {} in section {section:?}: {source}",
-                        action.as_str()
-                    ),
-                    None => write!(
-                        f,
-                        "invalid binding {binding:?} in section {section:?}: {source}"
-                    ),
-                }
-            }
+            } => match action {
+                Some(action) => write!(
+                    f,
+                    "invalid binding {binding:?} for {} in section {section:?}: {source}",
+                    action.as_str()
+                ),
+                None => write!(
+                    f,
+                    "invalid binding {binding:?} in section {section:?}: {source}"
+                ),
+            },
             Self::DuplicateBinding {
                 section,
                 mode,

@@ -22,9 +22,9 @@ pub(crate) mod product;
 pub(crate) mod rows;
 #[cfg(feature = "keybindings")]
 pub(crate) mod selection;
+pub(crate) mod semantic;
 #[cfg(feature = "keybindings")]
 pub(crate) mod sequence;
-pub(crate) mod semantic;
 pub(crate) mod visibility;
 
 pub use core::EditorCore;

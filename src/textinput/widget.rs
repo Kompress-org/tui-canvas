@@ -320,8 +320,11 @@ mod tests {
         input.set_cursor_position(1);
         input.set_suggestion_suffix("bc".to_string());
 
-        let mut widget = TextInput::default()
-            .cursor_styles(Style::default(), Style::default(), Style::default());
+        let mut widget = TextInput::default().cursor_styles(
+            Style::default(),
+            Style::default(),
+            Style::default(),
+        );
         widget.block = None;
 
         let area = Rect::new(0, 0, 3, 1);

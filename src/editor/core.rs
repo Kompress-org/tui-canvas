@@ -10,11 +10,11 @@ use crate::canvas::state::{CanvasStatus, EditorState, SelectionState};
 #[cfg(feature = "keybindings")]
 use crate::editor::behavior::{EditorBehaviorState, KeybindingParadigm};
 #[cfg(feature = "keybindings")]
+use crate::editor::sequence::EditorSequence;
+#[cfg(feature = "keybindings")]
 use crate::keybindings::BuiltinCanvasKeybindingPreset;
 #[cfg(feature = "keybindings")]
 use crate::keybindings::CanvasKeyBindings;
-#[cfg(feature = "keybindings")]
-use crate::editor::sequence::EditorSequence;
 #[cfg(feature = "suggestions")]
 use crate::{ChoiceLifecycle, ChoiceSurface, Rows};
 use derivative::Derivative;

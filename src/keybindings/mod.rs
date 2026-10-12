@@ -1,10 +1,10 @@
 // src/keybindings/mod.rs
 pub mod action;
 pub mod builtin;
+mod hints;
 pub mod key_sequence;
 pub mod preset;
 pub mod profile;
-mod hints;
 
 use std::collections::{HashMap, HashSet};
 
@@ -389,9 +389,10 @@ fn collect_bindings(mode_map: &HashMap<String, Vec<String>>) -> Vec<Binding> {
             // These tables are compiled in, so an unrecognised name is a bug
             // in the preset rather than bad user input; skip it rather than
             // fabricating an action.
-            if let (Some(sequence), Some(action)) =
-                (parse_binding(binding_str), CanvasKeyAction::from_name(action))
-            {
+            if let (Some(sequence), Some(action)) = (
+                parse_binding(binding_str),
+                CanvasKeyAction::from_name(action),
+            ) {
                 out.push(Binding { action, sequence });
             }
         }
@@ -578,5 +579,4 @@ redo = ["z r"]
             }
         )));
     }
-
 }

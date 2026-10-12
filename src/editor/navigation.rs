@@ -448,7 +448,6 @@ mod tests {
         assert!(editor.move_last_line().is_ok());
         assert_eq!(editor.current_field(), 1);
     }
-
 }
 
 #[cfg(test)]
@@ -486,9 +485,7 @@ mod cursor_placement_tests {
         let mut editor = EditorCore::new(provider);
         editor.enter_edit_mode();
 
-        let location = editor
-            .place_cursor(1, CursorColumnPlacement::End)
-            .unwrap();
+        let location = editor.place_cursor(1, CursorColumnPlacement::End).unwrap();
 
         assert_eq!(
             location,
