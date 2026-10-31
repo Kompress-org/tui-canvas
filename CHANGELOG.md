@@ -5,6 +5,15 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Changed
+
+- **Breaking:** `gg` is no longer read as two key presses, so a typo is reported instead of
+  becoming a sequence. Write `g+g`.
+- **Breaking:** `c`, `m` and `s` are no longer short for `ctrl`, `alt` and `shift`, so `c+e`
+  means press `c`, then `e`.
+
 ## [v0.8.46] — 2026-08-16
 
 ### Added

@@ -116,21 +116,7 @@ fn try_parse_binding_token(token: &str) -> Result<Vec<KeyStroke>, ParseKeyError>
             .map_err(|_| ParseKeyError::UnknownKey(token.to_string()));
     }
 
-    try_parse_compact_or_key(token)
-}
-
-fn try_parse_compact_or_key(token: &str) -> Result<Vec<KeyStroke>, ParseKeyError> {
-    match try_parse_chord(token) {
-        Ok(stroke) => Ok(vec![stroke]),
-        Err(ParseKeyError::UnknownKey(_)) if token.chars().count() > 1 => Ok(token
-            .chars()
-            .map(|ch| KeyStroke {
-                code: KeyCode::Char(ch),
-                modifiers: KeyModifiers::empty(),
-            })
-            .collect()),
-        Err(err) => Err(err),
-    }
+    try_parse_chord(token).map(|stroke| vec![stroke])
 }
 
 fn try_parse_chord(token: &str) -> Result<KeyStroke, ParseKeyError> {
@@ -263,9 +249,9 @@ mod tests {
     }
 
     #[test]
-    fn preserves_compact_vim_sequences_and_uppercase_chars() {
+    fn parses_spaced_sequences_and_uppercase_chars() {
         assert_eq!(
-            try_parse_binding("gg gE G").unwrap(),
+            try_parse_binding("g g g E G").unwrap(),
             vec![
                 stroke(KeyCode::Char('g'), KeyModifiers::empty()),
                 stroke(KeyCode::Char('g'), KeyModifiers::empty()),
@@ -298,6 +284,10 @@ mod tests {
         assert_eq!(
             try_parse_binding("ctrl+notakey"),
             Err(ParseKeyError::UnknownKey("ctrl+notakey".to_string()))
+        );
+        assert_eq!(
+            try_parse_binding("gg"),
+            Err(ParseKeyError::UnknownKey("gg".to_string()))
         );
     }
 
