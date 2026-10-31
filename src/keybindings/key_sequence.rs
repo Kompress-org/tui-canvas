@@ -146,9 +146,9 @@ fn try_parse_chord(token: &str) -> Result<KeyStroke, ParseKeyError> {
             break;
         };
         match prefix.to_ascii_lowercase().as_str() {
-            "ctrl" | "control" | "c" => modifiers |= KeyModifiers::CONTROL,
-            "alt" | "meta" | "m" => modifiers |= KeyModifiers::ALT,
-            "shift" | "s" => modifiers |= KeyModifiers::SHIFT,
+            "ctrl" | "control" => modifiers |= KeyModifiers::CONTROL,
+            "alt" | "meta" => modifiers |= KeyModifiers::ALT,
+            "shift" => modifiers |= KeyModifiers::SHIFT,
             "super" | "cmd" => modifiers |= KeyModifiers::SUPER,
             _ => break,
         }
@@ -204,7 +204,7 @@ fn is_modifier_sequence(parts: &[&str]) -> bool {
 fn is_modifier(part: &str) -> bool {
     matches!(
         part.to_ascii_lowercase().as_str(),
-        "ctrl" | "control" | "c" | "alt" | "meta" | "m" | "shift" | "s" | "super" | "cmd"
+        "ctrl" | "control" | "alt" | "meta" | "shift" | "super" | "cmd"
     )
 }
 
@@ -274,6 +274,19 @@ mod tests {
                 stroke(KeyCode::Char('G'), KeyModifiers::empty()),
             ]
         );
+    }
+
+    #[test]
+    fn c_m_and_s_are_plain_letters() {
+        for letter in ['c', 'm', 's'] {
+            assert_eq!(
+                try_parse_binding(&format!("{letter}+e")).unwrap(),
+                vec![
+                    stroke(KeyCode::Char(letter), KeyModifiers::empty()),
+                    stroke(KeyCode::Char('e'), KeyModifiers::empty()),
+                ]
+            );
+        }
     }
 
     #[test]
