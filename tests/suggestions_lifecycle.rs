@@ -59,3 +59,17 @@ fn applying_results_transitions_loading_surface_to_active() {
     assert!(!editor.is_suggestions_loading());
     assert_eq!(editor.suggestions().len(), 1);
 }
+
+#[test]
+fn exit_closes_suggestions_and_leaves_insert_mode() {
+    let mut editor = editor();
+    editor.enter_edit_mode();
+    editor.open_suggestions(0);
+    editor.apply_suggestions(vec![SuggestionItem::new("ready", "ready")]);
+    assert!(editor.is_suggestions_open());
+
+    assert!(editor.handle_interaction_intent(InteractionIntent::Exit));
+
+    assert!(!editor.is_suggestions_open());
+    assert_eq!(editor.mode(), tui_canvas::AppMode::Nor);
+}

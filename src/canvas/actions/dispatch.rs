@@ -17,7 +17,10 @@ impl<D: DataProvider> EditorCore<D> {
     pub fn handle_interaction_intent(&mut self, intent: InteractionIntent) -> bool {
         #[cfg(feature = "suggestions")]
         {
-            if self.handle_suggestion_intent(intent) {
+            // Exit in insert mode closes the suggestions and still leaves insert mode below.
+            let leaves_insert = matches!(intent, InteractionIntent::Exit)
+                && self.mode() == crate::canvas::modes::AppMode::Ins;
+            if self.handle_suggestion_intent(intent) && !leaves_insert {
                 return true;
             }
         }
