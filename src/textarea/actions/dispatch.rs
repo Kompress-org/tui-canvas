@@ -108,7 +108,10 @@ impl<P: TextAreaDataProvider> TextAreaState<P> {
             }
         }
 
-        handle_product_key_event(self, evt)
+        match crate::keybindings::KeyStroke::from_crossterm(evt) {
+            Some(stroke) => handle_product_key_event(self, stroke),
+            None => KeyEventOutcome::NotMatched,
+        }
     }
 
     fn dispatch_textarea_key_action(

@@ -74,8 +74,8 @@ pub fn execute_action_for_host_with_options<D: DataProvider>(
 }
 
 #[cfg(feature = "keybindings")]
-use crate::keybindings::KeyEventOutcome;
-#[cfg(feature = "keybindings")]
+use crate::keybindings::{KeyEventOutcome, KeyStroke};
+#[cfg(all(feature = "keybindings", feature = "crossterm"))]
 use crossterm::event::KeyEvent;
 
 /// Host-friendly key processing outcome.
@@ -100,13 +100,13 @@ pub fn map_key_event_outcome_for_host(outcome: KeyEventOutcome) -> HostKeyEventO
     }
 }
 
-/// Handle a key event and directly emit host-friendly handoff outcomes.
+/// Handle a key stroke and directly emit host-friendly handoff outcomes.
 #[cfg(feature = "keybindings")]
-pub fn handle_key_event_for_host<D: DataProvider>(
+pub fn handle_key_stroke_for_host<D: DataProvider>(
     editor: &mut TextFormState<D>,
-    evt: KeyEvent,
+    stroke: KeyStroke,
 ) -> HostKeyEventOutcome {
-    let outcome = map_key_event_outcome_for_host(editor.handle_key_event(evt));
+    let outcome = map_key_event_outcome_for_host(editor.handle_key_stroke(stroke));
 
     // Preserve common host expectation: boundary exits are only meaningful for
     // outer focus handoff when the editor is in normal navigation mode.
@@ -114,6 +114,18 @@ pub fn handle_key_event_for_host<D: DataProvider>(
         HostKeyEventOutcome::NotHandled
     } else {
         outcome
+    }
+}
+
+/// Handle a crossterm key event and directly emit host-friendly handoff outcomes.
+#[cfg(all(feature = "keybindings", feature = "crossterm"))]
+pub fn handle_key_event_for_host<D: DataProvider>(
+    editor: &mut TextFormState<D>,
+    evt: KeyEvent,
+) -> HostKeyEventOutcome {
+    match KeyStroke::from_crossterm(evt) {
+        Some(stroke) => handle_key_stroke_for_host(editor, stroke),
+        None => HostKeyEventOutcome::NotHandled,
     }
 }
 

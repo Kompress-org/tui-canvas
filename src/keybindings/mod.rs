@@ -2,6 +2,7 @@
 pub mod action;
 pub mod builtin;
 mod hints;
+pub mod key;
 pub mod key_sequence;
 pub mod preset;
 pub mod profile;
@@ -23,6 +24,7 @@ pub use builtin::{
     default_vim_action_bindings, default_vscode_action_bindings, emacs_preset_toml,
     helix_preset_toml, vim_preset_toml, vscode_preset_toml,
 };
+pub use key::{KeyCode, KeyModifiers};
 pub use key_sequence::{
     KeyStroke, ParseKeyError, display_binding, parse_binding, try_parse_binding, try_parse_key,
 };
@@ -428,7 +430,7 @@ fn mode_section_name(mode: AppMode) -> &'static str {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crossterm::event::{KeyCode, KeyModifiers};
+    use crate::keybindings::{KeyCode, KeyModifiers};
 
     #[test]
     fn strict_mode_maps_support_named_undo_and_redo() {

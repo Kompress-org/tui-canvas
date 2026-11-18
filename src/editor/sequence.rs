@@ -87,7 +87,7 @@ impl<D: DataProvider> EditorCore<D> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crossterm::event::{KeyCode, KeyModifiers};
+    use crate::keybindings::{KeyCode, KeyModifiers};
 
     fn stroke(ch: char) -> KeyStroke {
         KeyStroke {

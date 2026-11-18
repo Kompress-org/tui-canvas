@@ -1,13 +1,10 @@
 // src/editor/product.rs
 #[cfg(feature = "keybindings")]
-use crossterm::event::{KeyCode, KeyEvent, KeyEventKind, KeyModifiers};
-
-#[cfg(feature = "keybindings")]
 use crate::{
     DataProvider, InteractionIntent, InteractionMovement,
     canvas::modes::AppMode,
     editor::{EditorCore, behavior::KeybindingParadigm},
-    keybindings::{CanvasKeyAction, KeyEventOutcome, KeyStroke},
+    keybindings::{CanvasKeyAction, KeyCode, KeyEventOutcome, KeyModifiers, KeyStroke},
 };
 
 #[cfg(feature = "keybindings")]
@@ -45,12 +42,8 @@ pub(crate) trait KeybindingProduct {
 #[cfg(feature = "keybindings")]
 pub(crate) fn handle_product_key_event<P: KeybindingProduct>(
     product: &mut P,
-    evt: KeyEvent,
+    stroke: KeyStroke,
 ) -> KeyEventOutcome {
-    if evt.kind != KeyEventKind::Press {
-        return KeyEventOutcome::NotMatched;
-    }
-
     let mode = product.core().ui_state.mode();
 
     // Enter in insert mode has inherently composite behavior:
@@ -61,7 +54,7 @@ pub(crate) fn handle_product_key_event<P: KeybindingProduct>(
     // This routing layer resolves it: when a suggestion dropdown
     // is open, the preset mapping select = ["Enter"]
     // takes priority.  Otherwise Enter moves to the next field.
-    if mode == AppMode::Ins && matches!(evt.code, KeyCode::Enter) {
+    if mode == AppMode::Ins && matches!(stroke.code, KeyCode::Enter) {
         #[cfg(feature = "suggestions")]
         {
             if !product.core().is_suggestions_open() {
@@ -73,7 +66,7 @@ pub(crate) fn handle_product_key_event<P: KeybindingProduct>(
     }
 
     if mode != AppMode::Ins && product.core().keybinding_paradigm() == KeybindingParadigm::Vim {
-        if let KeyCode::Char(ch) = evt.code {
+        if let KeyCode::Char(ch) = stroke.code {
             if let Some(digit) = ch.to_digit(10) {
                 let vim = product.core_mut().behavior_state.vim_mut();
                 if digit > 0 || vim.has_count() {
@@ -86,15 +79,10 @@ pub(crate) fn handle_product_key_event<P: KeybindingProduct>(
 
     #[cfg(feature = "suggestions")]
     let active_suggestion_enter = mode == AppMode::Ins
-        && matches!(evt.code, KeyCode::Enter)
+        && matches!(stroke.code, KeyCode::Enter)
         && product.core().is_suggestions_open();
 
-    let stroke = KeyStroke {
-        code: evt.code,
-        modifiers: evt.modifiers,
-    };
-
-    product.core_mut().sequence.add_key(stroke);
+    product.core_mut().sequence.add_key(stroke.clone());
 
     let (matched, is_prefix) = {
         let core = product.core();
@@ -160,12 +148,12 @@ pub(crate) fn handle_product_key_event<P: KeybindingProduct>(
     product.clear_unmatched_pending();
 
     if mode == AppMode::Ins {
-        match evt.code {
+        match stroke.code {
             KeyCode::Tab => {
                 return product.handle_insert_tab();
             }
             KeyCode::Char(c) => {
-                let m = evt.modifiers;
+                let m = stroke.modifiers;
                 let is_plain = m.is_empty() || m == KeyModifiers::SHIFT;
                 if is_plain {
                     return product.handle_plain_insert_char(c);

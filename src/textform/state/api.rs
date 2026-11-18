@@ -23,7 +23,7 @@ use crate::{
         product::handle_product_key_event,
     },
     integration::focus_handoff::{BoundaryExit, key_outcome_for_vertical_navigation},
-    keybindings::{CanvasKeyAction, CanvasKeyBindings, KeyEventOutcome},
+    keybindings::{CanvasKeyAction, CanvasKeyBindings, KeyEventOutcome, KeyStroke},
 };
 
 use super::*;
@@ -182,8 +182,16 @@ impl<D: DataProvider> TextFormState<D> {
     }
 
     #[cfg(feature = "keybindings")]
+    pub fn handle_key_stroke(&mut self, stroke: KeyStroke) -> KeyEventOutcome {
+        self.with_fixed_rows(|this| handle_product_key_event(this, stroke))
+    }
+
+    #[cfg(all(feature = "keybindings", feature = "crossterm"))]
     pub fn handle_key_event(&mut self, evt: KeyEvent) -> KeyEventOutcome {
-        self.with_fixed_rows(|this| handle_product_key_event(this, evt))
+        match KeyStroke::from_crossterm(evt) {
+            Some(stroke) => self.handle_key_stroke(stroke),
+            None => KeyEventOutcome::NotMatched,
+        }
     }
 
     #[cfg(feature = "cursor-style")]

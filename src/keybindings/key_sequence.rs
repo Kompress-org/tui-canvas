@@ -1,7 +1,7 @@
 // src/keybindings/key_sequence.rs
 use std::fmt;
 
-use crossterm::event::{KeyCode, KeyModifiers};
+use super::key::{KeyCode, KeyModifiers};
 
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub struct KeyStroke {
@@ -81,7 +81,6 @@ impl KeyStroke {
             KeyCode::Delete => out.push_str("Delete"),
             KeyCode::Insert => out.push_str("Insert"),
             KeyCode::F(number) => out.push_str(&format!("F{number}")),
-            other => out.push_str(&format!("{other:?}")),
         }
 
         out

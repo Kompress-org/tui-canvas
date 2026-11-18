@@ -1,7 +1,7 @@
 // src/keybindings/profile.rs
 use std::collections::HashSet;
 
-use toml::Value;
+use toml::{Value, map::Map};
 
 use crate::canvas::modes::AppMode;
 
@@ -41,6 +41,16 @@ impl CanvasKeybindingProfile {
         Ok(profile)
     }
 
+    /// Like [`Self::with_overrides_toml`], from an already-parsed override table.
+    pub fn with_overrides(
+        preset: BuiltinCanvasKeybindingPreset,
+        overrides: &Map<String, Value>,
+    ) -> Result<Self, CanvasKeybindingPresetError> {
+        let mut profile = Self::new(preset);
+        profile.apply_overrides(overrides)?;
+        Ok(profile)
+    }
+
     pub fn preset(&self) -> BuiltinCanvasKeybindingPreset {
         self.preset
     }
@@ -74,7 +84,15 @@ impl CanvasKeybindingProfile {
         &mut self,
         source: &str,
     ) -> Result<(), CanvasKeybindingPresetError> {
-        for section in parse_override_toml(source)? {
+        self.apply_overrides(&parse_override_toml(source)?)
+    }
+
+    /// Like [`Self::apply_overrides_toml`], from an already-parsed override table.
+    pub fn apply_overrides(
+        &mut self,
+        overrides: &Map<String, Value>,
+    ) -> Result<(), CanvasKeybindingPresetError> {
+        for section in parse_override_table(overrides)? {
             for (action, bindings) in section.bindings {
                 self.current.remap_action(section.mode, action, bindings)?;
             }
@@ -143,18 +161,23 @@ impl CanvasKeybindingProfile {
     }
 }
 
-fn parse_override_toml(source: &str) -> Result<Vec<OverrideSection>, CanvasKeybindingPresetError> {
+fn parse_override_toml(source: &str) -> Result<Map<String, Value>, CanvasKeybindingPresetError> {
     if source.trim().is_empty() {
-        return Ok(Vec::new());
+        return Ok(Map::new());
     }
 
     let value = toml::from_str::<Value>(source).map_err(CanvasKeybindingPresetError::Toml)?;
-    let Some(table) = value.as_table() else {
+    let Value::Table(table) = value else {
         return Err(CanvasKeybindingPresetError::Issues(vec![
             CanvasKeybindingPresetIssue::RootNotTable,
         ]));
     };
+    Ok(table)
+}
 
+fn parse_override_table(
+    table: &Map<String, Value>,
+) -> Result<Vec<OverrideSection>, CanvasKeybindingPresetError> {
     let mut sections = Vec::new();
     let mut issues = Vec::new();
     for (section_name, section_value) in table {

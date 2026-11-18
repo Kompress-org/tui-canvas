@@ -197,7 +197,7 @@ mod tests {
     use crate::canvas::actions::CanvasAction;
     use crate::canvas::modes::AppMode;
     use crate::keybindings::{CanvasKeyAction, CanvasKeyBindings, KeyStroke};
-    use crossterm::event::{KeyCode, KeyModifiers};
+    use crate::keybindings::{KeyCode, KeyModifiers};
 
     #[test]
     fn parses_builtin_presets() {
