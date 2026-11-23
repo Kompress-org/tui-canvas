@@ -100,49 +100,6 @@ impl<P: TextAreaDataProvider> TextAreaState<P> {
     }
 }
 
-/// Computed-field helpers, re-exposed from the underlying [`EditorCore`].
-#[cfg(feature = "computed")]
-impl<P: TextAreaDataProvider> TextAreaState<P> {
-    pub fn register_computed_provider<C>(&mut self, provider: &C)
-    where
-        C: crate::computed::ComputedProvider,
-    {
-        self.core.register_computed_provider(provider);
-    }
-
-    pub fn set_computed_provider<C>(&mut self, provider: C)
-    where
-        C: crate::computed::ComputedProvider,
-    {
-        self.core.set_computed_provider(provider);
-    }
-
-    pub fn recompute_fields<C>(&mut self, provider: &mut C, field_indices: &[usize])
-    where
-        C: crate::computed::ComputedProvider,
-    {
-        self.core.recompute_fields(provider, field_indices);
-    }
-
-    pub fn recompute_all_fields<C>(&mut self, provider: &mut C)
-    where
-        C: crate::computed::ComputedProvider,
-    {
-        self.core.recompute_all_fields(provider);
-    }
-
-    pub fn on_field_changed<C>(&mut self, provider: &mut C, changed_field: usize)
-    where
-        C: crate::computed::ComputedProvider,
-    {
-        self.core.on_field_changed(provider, changed_field);
-    }
-
-    pub fn effective_field_value(&self, field_index: usize) -> String {
-        self.core.effective_field_value(field_index)
-    }
-}
-
 /// Undo/redo, re-exposed from the underlying [`EditorCore`].
 impl<P: TextAreaDataProvider> TextAreaState<P> {
     pub fn undo(&mut self) -> bool {
