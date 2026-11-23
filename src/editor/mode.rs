@@ -23,7 +23,7 @@ impl<D: DataProvider> EditorCore<D> {
 
     /// Change mode
     pub fn set_mode(&mut self, mode: AppMode) {
-        if mode == AppMode::Ins && self.edit_touches_computed_field() {
+        if mode == AppMode::Ins && self.current_field_is_computed() {
             return;
         }
 
@@ -151,7 +151,7 @@ impl<D: DataProvider> EditorCore<D> {
 
     /// Enter insert mode
     pub fn enter_edit_mode(&mut self) {
-        if self.edit_touches_computed_field() {
+        if self.current_field_is_computed() {
             return;
         }
 

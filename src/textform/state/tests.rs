@@ -1220,54 +1220,89 @@ fn an_open_dropdown_survives_a_move_that_finds_no_new_entry() {
 }
 
 #[cfg(all(feature = "keybindings", feature = "computed"))]
-#[test]
-fn normal_mode_keys_cannot_edit_a_reachable_computed_field() {
-    use crate::computed::{ComputedContext, ComputedProvider};
-    use crate::keybindings::{CanvasKeyBindings, KeyCode, KeyModifiers, KeyStroke};
-    use crate::AppMode;
+struct SecondIsComputed;
 
-    struct SecondIsComputed;
-
-    impl ComputedProvider for SecondIsComputed {
-        fn handles_field(&self, field_index: usize) -> bool {
-            field_index == 1
-        }
-
-        fn field_dependencies(&self, _field_index: usize) -> Vec<usize> {
-            vec![0]
-        }
-
-        fn compute_field(&mut self, _context: ComputedContext) -> String {
-            String::new()
-        }
+#[cfg(all(feature = "keybindings", feature = "computed"))]
+impl crate::computed::ComputedProvider for SecondIsComputed {
+    fn handles_field(&self, field_index: usize) -> bool {
+        field_index == 1
     }
 
-    fn press(form: &mut TextFormState<TestProvider>, ch: char) {
+    fn field_dependencies(&self, _field_index: usize) -> Vec<usize> {
+        vec![0]
+    }
+
+    fn compute_field(&mut self, _context: crate::computed::ComputedContext) -> String {
+        String::new()
+    }
+}
+
+#[cfg(all(feature = "keybindings", feature = "computed"))]
+fn press<D: DataProvider>(form: &mut TextFormState<D>, keys: &str) {
+    use crate::keybindings::{KeyCode, KeyModifiers, KeyStroke};
+
+    for ch in keys.chars() {
         form.handle_key_stroke(KeyStroke {
             code: KeyCode::Char(ch),
             modifiers: KeyModifiers::empty(),
         });
     }
+}
 
-    let mut form = TextFormState::new(TestProvider {
-        fields: ["abc".to_string(), "def".to_string()],
+#[cfg(all(feature = "keybindings", feature = "computed"))]
+fn form_with_computed_second(values: &[&str]) -> TextFormState<VecProvider> {
+    use crate::keybindings::CanvasKeyBindings;
+
+    let mut form = TextFormState::new(VecProvider {
+        fields: values.iter().map(|value| value.to_string()).collect(),
     });
     form.set_keybindings(CanvasKeyBindings::vim_defaults());
     form.register_computed_provider(&SecondIsComputed);
+    form
+}
 
-    press(&mut form, 'j');
+#[cfg(all(feature = "keybindings", feature = "computed"))]
+fn values(form: &TextFormState<VecProvider>) -> Vec<&str> {
+    form.data_provider().fields.iter().map(String::as_str).collect()
+}
+
+#[cfg(all(feature = "keybindings", feature = "computed"))]
+#[test]
+fn normal_mode_keys_cannot_edit_a_reachable_computed_field() {
+    use crate::AppMode;
+
+    let mut form = form_with_computed_second(&["abc", "def"]);
+
+    press(&mut form, "j");
     assert_eq!(form.current_field(), 1);
 
-    press(&mut form, 'x');
-    press(&mut form, 'd');
-    press(&mut form, 'd');
-    press(&mut form, 'i');
-    assert_eq!(form.data_provider().field_value(1), "def");
+    press(&mut form, "xddi");
+    assert_eq!(values(&form), ["abc", "def"]);
     assert_eq!(form.mode(), AppMode::Nor);
 
-    press(&mut form, 'k');
+    press(&mut form, "k");
     assert_eq!(form.current_field(), 0);
-    press(&mut form, 'd');
-    press(&mut form, 'd');
-    assert_eq!(form.data_provider().field_value(0), "");
+    press(&mut form, "dd");
+    assert_eq!(values(&form), ["", "def"]);
+}
+
+#[cfg(all(feature = "keybindings", feature = "computed"))]
+#[test]
+fn edits_spanning_a_computed_field_leave_it_unchanged() {
+    for keys in ["dj", "3dd", "dG", "Vjjd", "3cc"] {
+        let mut form = form_with_computed_second(&["a", "b", "c"]);
+        press(&mut form, keys);
+        assert_eq!(values(&form)[1], "b", "{keys} changed the computed field");
+        assert_eq!(values(&form)[0], "", "{keys} did not edit the first field");
+    }
+}
+
+#[cfg(all(feature = "keybindings", feature = "computed"))]
+#[test]
+fn pasted_lines_skip_a_computed_field() {
+    let mut form = form_with_computed_second(&["a", "b", "c"]);
+
+    press(&mut form, "yyp");
+
+    assert_eq!(values(&form), ["a", "b", "a"]);
 }

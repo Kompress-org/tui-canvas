@@ -53,7 +53,13 @@ pub struct EditorCore<D: DataProvider> {
 }
 
 impl<D: DataProvider> EditorCore<D> {
+    /// Every editor write goes through here, so a computed field is never
+    /// changed by an edit, whatever range or operator produced it.
     pub(crate) fn replace_field_value(&mut self, field_index: usize, value: String) {
+        #[cfg(feature = "computed")]
+        if self.ui_state.is_computed_field(field_index) {
+            return;
+        }
         let end = value.chars().count();
         let (value, _) = self.normalize_semantic_value(field_index, value, end);
         self.data_provider.set_field_value(field_index, value);

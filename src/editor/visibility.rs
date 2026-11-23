@@ -39,20 +39,21 @@ impl<D: DataProvider> EditorCore<D> {
         true
     }
 
-    /// Whether an edit here would change a computed field: the current field,
-    /// or any field the active selection spans.
-    pub(crate) fn edit_touches_computed_field(&self) -> bool {
+    /// Visible and not computed: a field edits may write into.
+    pub fn field_is_editable(&self, field_index: usize) -> bool {
+        #[cfg(feature = "computed")]
+        if self.ui_state.is_computed_field(field_index) {
+            return false;
+        }
+        self.field_is_visible(field_index)
+    }
+
+    /// Whether the cursor is on a computed field, where edits and insert mode
+    /// are refused. Edits over a range skip computed fields when they write.
+    pub(crate) fn current_field_is_computed(&self) -> bool {
         #[cfg(feature = "computed")]
         {
-            use crate::canvas::state::SelectionState;
-            let current = self.ui_state.current_field;
-            let anchor = match self.ui_state.selection {
-                SelectionState::Characterwise { anchor } => anchor.0,
-                SelectionState::Linewise { anchor_field } => anchor_field,
-                SelectionState::None => current,
-            };
-            (anchor.min(current)..=anchor.max(current))
-                .any(|field| self.ui_state.is_computed_field(field))
+            self.ui_state.is_computed_field(self.ui_state.current_field)
         }
         #[cfg(not(feature = "computed"))]
         false
