@@ -31,15 +31,31 @@ impl<D: DataProvider> EditorCore<D> {
             return false;
         }
         #[cfg(feature = "computed")]
-        if self
-            .ui_state
-            .computed
-            .as_ref()
-            .is_some_and(|computed| computed.is_computed_field(field_index))
-        {
-            return false;
+        if self.ui_state.is_computed_field(field_index) {
+            return self.ui_state.computed_navigation
+                == crate::computed::ComputedFieldNavigation::Reachable
+                && self.ui_state.current_mode != crate::canvas::modes::AppMode::Ins;
         }
         true
+    }
+
+    /// Whether an edit here would change a computed field: the current field,
+    /// or any field the active selection spans.
+    pub(crate) fn edit_touches_computed_field(&self) -> bool {
+        #[cfg(feature = "computed")]
+        {
+            use crate::canvas::state::SelectionState;
+            let current = self.ui_state.current_field;
+            let anchor = match self.ui_state.selection {
+                SelectionState::Characterwise { anchor } => anchor.0,
+                SelectionState::Linewise { anchor_field } => anchor_field,
+                SelectionState::None => current,
+            };
+            (anchor.min(current)..=anchor.max(current))
+                .any(|field| self.ui_state.is_computed_field(field))
+        }
+        #[cfg(not(feature = "computed"))]
+        false
     }
 
     pub fn navigable_fields(&self) -> impl DoubleEndedIterator<Item = usize> + '_ {

@@ -378,6 +378,10 @@ impl<D: DataProvider> EditorCore<D> {
 
     /// Enter edit mode with cursor positioned for append (vim 'a')
     pub fn enter_append_mode(&mut self) {
+        if self.edit_touches_computed_field() {
+            return;
+        }
+
         #[cfg(feature = "keybindings")]
         {
             use crate::editor::behavior::KeybindingParadigm;

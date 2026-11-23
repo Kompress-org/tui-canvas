@@ -1218,3 +1218,56 @@ fn an_open_dropdown_survives_a_move_that_finds_no_new_entry() {
         "repeated movement must never close the dropdown"
     );
 }
+
+#[cfg(all(feature = "keybindings", feature = "computed"))]
+#[test]
+fn normal_mode_keys_cannot_edit_a_reachable_computed_field() {
+    use crate::computed::{ComputedContext, ComputedProvider};
+    use crate::keybindings::{CanvasKeyBindings, KeyCode, KeyModifiers, KeyStroke};
+    use crate::AppMode;
+
+    struct SecondIsComputed;
+
+    impl ComputedProvider for SecondIsComputed {
+        fn handles_field(&self, field_index: usize) -> bool {
+            field_index == 1
+        }
+
+        fn field_dependencies(&self, _field_index: usize) -> Vec<usize> {
+            vec![0]
+        }
+
+        fn compute_field(&mut self, _context: ComputedContext) -> String {
+            String::new()
+        }
+    }
+
+    fn press(form: &mut TextFormState<TestProvider>, ch: char) {
+        form.handle_key_stroke(KeyStroke {
+            code: KeyCode::Char(ch),
+            modifiers: KeyModifiers::empty(),
+        });
+    }
+
+    let mut form = TextFormState::new(TestProvider {
+        fields: ["abc".to_string(), "def".to_string()],
+    });
+    form.set_keybindings(CanvasKeyBindings::vim_defaults());
+    form.register_computed_provider(&SecondIsComputed);
+
+    press(&mut form, 'j');
+    assert_eq!(form.current_field(), 1);
+
+    press(&mut form, 'x');
+    press(&mut form, 'd');
+    press(&mut form, 'd');
+    press(&mut form, 'i');
+    assert_eq!(form.data_provider().field_value(1), "def");
+    assert_eq!(form.mode(), AppMode::Nor);
+
+    press(&mut form, 'k');
+    assert_eq!(form.current_field(), 0);
+    press(&mut form, 'd');
+    press(&mut form, 'd');
+    assert_eq!(form.data_provider().field_value(0), "");
+}

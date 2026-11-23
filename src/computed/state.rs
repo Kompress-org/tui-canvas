@@ -8,6 +8,20 @@
 
 use std::collections::{HashMap, HashSet};
 
+/// Whether the cursor can stop on a computed field.
+///
+/// Computed fields are never editable. By default the cursor still stops on
+/// them outside insert mode, so their value can be inspected; insert-mode
+/// movement skips them.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum ComputedFieldNavigation {
+    /// Reachable outside insert mode, skipped in insert mode.
+    #[default]
+    Reachable,
+    /// Skipped by every cursor movement.
+    Unreachable,
+}
+
 /// Internal state for computed field management
 #[derive(Debug, Clone)]
 pub struct ComputedState {
@@ -42,7 +56,7 @@ impl ComputedState {
         self.dependencies.insert(field_index, dependencies);
     }
 
-    /// Check if a field is computed (read-only, skip editing/navigation)
+    /// Check if a field is computed (read-only; see [`ComputedFieldNavigation`])
     pub fn is_computed_field(&self, field_index: usize) -> bool {
         self.computed_fields.contains(&field_index)
     }

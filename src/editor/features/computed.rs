@@ -1,7 +1,7 @@
 // src/editor/features/computed.rs
 
 use crate::DataProvider;
-use crate::computed::{ComputedContext, ComputedProvider, ComputedState};
+use crate::computed::{ComputedContext, ComputedFieldNavigation, ComputedProvider, ComputedState};
 use crate::editor::EditorCore;
 
 impl<D: DataProvider> EditorCore<D> {
@@ -91,6 +91,22 @@ impl<D: DataProvider> EditorCore<D> {
                 self.recompute_fields(provider, &fields_to_update);
             }
         }
+    }
+
+    /// Choose whether the cursor can stop on computed fields. They stay
+    /// read-only either way.
+    #[cfg(feature = "computed")]
+    pub fn set_computed_field_navigation(&mut self, navigation: ComputedFieldNavigation) {
+        self.ui_state.computed_navigation = navigation;
+        if !self.field_is_navigable(self.ui_state.current_field) {
+            let current = self.ui_state.current_field;
+            let _ = self.place_cursor(current, crate::CursorColumnPlacement::Preserve);
+        }
+    }
+
+    #[cfg(feature = "computed")]
+    pub fn computed_field_navigation(&self) -> ComputedFieldNavigation {
+        self.ui_state.computed_navigation
     }
 
     #[cfg(feature = "computed")]

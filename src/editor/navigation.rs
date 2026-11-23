@@ -25,8 +25,8 @@ impl<D: DataProvider> EditorCore<D> {
     /// This is intended for page-level state changes such as loading another
     /// record. It deliberately does not run the previous field's blur
     /// validation: the host has already replaced the page data, so there is no
-    /// previous field value left to validate. Hidden and computed fields are
-    /// resolved to the nearest navigable field.
+    /// previous field value left to validate. Fields the cursor cannot stop on
+    /// are resolved to the nearest navigable field.
     pub fn place_cursor(
         &mut self,
         requested_field: usize,
@@ -41,10 +41,6 @@ impl<D: DataProvider> EditorCore<D> {
         let previous_field = self.clamp_current_field_to_count(field_count).unwrap_or(0);
         let preserved_column = self.ui_state.ideal_cursor_column;
 
-        #[cfg(feature = "computed")]
-        let requested_field =
-            self.resolved_navigable_field(requested_field, previous_field, field_count);
-        #[cfg(not(feature = "computed"))]
         let requested_field = requested_field.min(field_count - 1);
 
         let target_field = self
@@ -78,45 +74,6 @@ impl<D: DataProvider> EditorCore<D> {
         })
     }
 
-    /// Resolves the target field, skipping those computed by scripts rather than human input.
-    #[cfg(feature = "computed")]
-    fn resolved_navigable_field(
-        &self,
-        requested_field: usize,
-        prev_field: usize,
-        field_count: usize,
-    ) -> usize {
-        let target_field = requested_field.min(field_count - 1);
-
-        let Some(computed_state) = &self.ui_state.computed else {
-            return target_field;
-        };
-
-        if !computed_state.is_computed_field(target_field) {
-            return target_field;
-        }
-
-        let search_forward_first = target_field >= prev_field;
-
-        let mut search_forward =
-            || ((target_field + 1)..field_count).find(|&i| !computed_state.is_computed_field(i));
-        let mut search_backward = || {
-            (0..target_field)
-                .rev()
-                .find(|&i| !computed_state.is_computed_field(i))
-        };
-
-        if search_forward_first {
-            search_forward()
-                .or_else(&mut search_backward)
-                .unwrap_or(prev_field)
-        } else {
-            search_backward()
-                .or_else(&mut search_forward)
-                .unwrap_or(prev_field)
-        }
-    }
-
     pub fn transition_to_field(&mut self, new_field: usize) -> anyhow::Result<()> {
         let field_count = self.data_provider.field_count();
         if field_count == 0 {
@@ -126,9 +83,6 @@ impl<D: DataProvider> EditorCore<D> {
 
         let prev_field = self.clamp_current_field_to_count(field_count).unwrap_or(0);
 
-        #[cfg(feature = "computed")]
-        let requested_field = self.resolved_navigable_field(new_field, prev_field, field_count);
-        #[cfg(not(feature = "computed"))]
         let requested_field = new_field.min(field_count - 1);
         let Some(target_field) = self.nearest_navigable_field(requested_field, prev_field) else {
             return Ok(());
@@ -377,7 +331,8 @@ impl<D: DataProvider> EditorCore<D> {
 #[cfg(all(test, feature = "computed"))]
 mod tests {
     use super::*;
-    use crate::computed::{ComputedContext, ComputedProvider};
+    use crate::canvas::modes::AppMode;
+    use crate::computed::{ComputedContext, ComputedFieldNavigation, ComputedProvider};
 
     #[derive(Clone, Default)]
     struct TestProvider {
@@ -426,26 +381,69 @@ mod tests {
         }
     }
 
-    #[test]
-    fn move_down_skips_trailing_computed_fields() {
+    fn editor(navigation: ComputedFieldNavigation) -> EditorCore<TestProvider> {
         let provider = TestProvider::new(&["a", "b", "c", "d", "e"]);
         let mut editor = EditorCore::new(provider);
         editor.register_computed_provider(&TestComputedProvider);
+        editor.set_computed_field_navigation(navigation);
+        editor
+    }
+
+    #[test]
+    fn normal_mode_stops_on_computed_fields_by_default() {
+        let mut editor = editor(ComputedFieldNavigation::default());
 
         assert!(editor.transition_to_field(1).is_ok());
-        assert_eq!(editor.current_field(), 1);
+        assert!(editor.move_down());
+        assert_eq!(editor.current_field(), 2);
+
+        assert!(editor.move_last_line().is_ok());
+        assert_eq!(editor.current_field(), 4);
+    }
+
+    #[test]
+    fn computed_field_refuses_insert_mode() {
+        let mut editor = editor(ComputedFieldNavigation::default());
+        assert!(editor.transition_to_field(2).is_ok());
+
+        editor.enter_edit_mode();
+        assert_eq!(editor.mode(), AppMode::Nor);
+        editor.enter_append_mode();
+        assert_eq!(editor.mode(), AppMode::Nor);
+        editor.set_mode(AppMode::Ins);
+        assert_eq!(editor.mode(), AppMode::Nor);
+    }
+
+    #[test]
+    fn insert_mode_skips_computed_fields() {
+        let mut editor = editor(ComputedFieldNavigation::default());
+        assert!(editor.transition_to_field(1).is_ok());
+        editor.enter_edit_mode();
+        assert_eq!(editor.mode(), AppMode::Ins);
 
         assert!(!editor.move_down());
         assert_eq!(editor.current_field(), 1);
     }
 
     #[test]
-    fn move_last_line_lands_on_last_editable_field() {
-        let provider = TestProvider::new(&["a", "b", "c", "d", "e"]);
-        let mut editor = EditorCore::new(provider);
-        editor.register_computed_provider(&TestComputedProvider);
+    fn unreachable_computed_fields_are_skipped_in_normal_mode() {
+        let mut editor = editor(ComputedFieldNavigation::Unreachable);
+
+        assert!(editor.transition_to_field(1).is_ok());
+        assert!(!editor.move_down());
+        assert_eq!(editor.current_field(), 1);
 
         assert!(editor.move_last_line().is_ok());
+        assert_eq!(editor.current_field(), 1);
+    }
+
+    #[test]
+    fn switching_to_unreachable_moves_the_cursor_off_a_computed_field() {
+        let mut editor = editor(ComputedFieldNavigation::Reachable);
+        assert!(editor.transition_to_field(3).is_ok());
+        assert_eq!(editor.current_field(), 3);
+
+        editor.set_computed_field_navigation(ComputedFieldNavigation::Unreachable);
         assert_eq!(editor.current_field(), 1);
     }
 }

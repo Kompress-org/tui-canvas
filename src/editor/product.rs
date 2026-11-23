@@ -128,6 +128,11 @@ pub(crate) fn handle_product_key_event<P: KeybindingProduct>(
                 KeyEventOutcome::NotMatched
             };
         }
+        // A computed field the cursor may stop on stays read-only.
+        if action.edits_text() && product.core().edit_touches_computed_field() {
+            product.clear_unmatched_pending();
+            return KeyEventOutcome::Consumed(None);
+        }
         return product.dispatch_product_key_action(&action, count);
     }
 

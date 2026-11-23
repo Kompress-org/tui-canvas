@@ -132,7 +132,7 @@ pub use validation::{
 pub use diagnostics::{ValidationDiagnostic, ValidationSeverity};
 
 #[cfg(feature = "computed")]
-pub use computed::{ComputedContext, ComputedProvider, ComputedState};
+pub use computed::{ComputedContext, ComputedFieldNavigation, ComputedProvider, ComputedState};
 
 #[cfg(feature = "gui")]
 pub use canvas::theme::{CanvasTheme, DefaultCanvasTheme};

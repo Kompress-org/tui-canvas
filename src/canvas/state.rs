@@ -42,6 +42,10 @@ pub struct EditorState {
     #[cfg(feature = "computed")]
     pub(crate) computed: Option<crate::computed::ComputedState>,
 
+    /// Kept outside `computed`, which is rebuilt on every provider registration.
+    #[cfg(feature = "computed")]
+    pub(crate) computed_navigation: crate::computed::ComputedFieldNavigation,
+
     /// Per-field input widths for fields that render with field-wrap (`None`
     /// for fields that don't wrap). Written by the render pass each frame (a
     /// `RefCell` because rendering only holds `&EditorCore`) and read by
@@ -108,6 +112,8 @@ impl EditorState {
             diagnostics: crate::diagnostics::DiagnosticState::default(),
             #[cfg(feature = "computed")]
             computed: None,
+            #[cfg(feature = "computed")]
+            computed_navigation: crate::computed::ComputedFieldNavigation::default(),
             #[cfg(feature = "field-wrap")]
             field_wrap_widths: std::cell::RefCell::new(Vec::new()),
         }

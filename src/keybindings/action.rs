@@ -246,6 +246,122 @@ impl CanvasKeyAction {
         }
     }
 
+    /// Whether the action changes text or enters insert mode, so a read-only
+    /// field must refuse it. Undo and redo restore whole-form snapshots and are
+    /// not counted.
+    pub fn edits_text(&self) -> bool {
+        match self {
+            Self::DeleteCharBackward
+            | Self::DeleteCharForward
+            | Self::OpenLineBelow
+            | Self::OpenLineAbove
+            | Self::EnterEditModeLineStart
+            | Self::EnterEditModeLineEnd
+            | Self::EnterEditModeBefore
+            | Self::EnterEditModeAfter
+            | Self::DeleteLine
+            | Self::DeleteToLineEnd
+            | Self::ChangeLine
+            | Self::ChangeToLineEnd
+            | Self::OperatorDelete
+            | Self::OperatorChange
+            | Self::JoinLineBelow
+            | Self::PasteAfter
+            | Self::PasteBefore
+            | Self::OpenSuggestions
+            | Self::DeleteSelection
+            | Self::DeleteSelectionNoYank
+            | Self::ChangeSelection
+            | Self::ChangeSelectionNoYank
+            | Self::SwitchCase
+            | Self::SwitchToLowercase
+            | Self::SwitchToUppercase
+            | Self::IndentSelection
+            | Self::UnindentSelection
+            | Self::IncrementNumber
+            | Self::DecrementNumber
+            | Self::ReplaceChar
+            | Self::SurroundAdd
+            | Self::SurroundDelete
+            | Self::SurroundReplace
+            | Self::DeleteWordBackward
+            | Self::DeleteToLineStart
+            | Self::DeleteWordForward
+            | Self::MoveLineUp
+            | Self::MoveLineDown
+            | Self::DuplicateLineUp
+            | Self::DuplicateLineDown
+            | Self::CutLine => true,
+
+            Self::MoveLeft
+            | Self::MoveRight
+            | Self::MoveUp
+            | Self::MoveDown
+            | Self::NextField
+            | Self::PrevField
+            | Self::MoveLineStart
+            | Self::MoveLineEnd
+            | Self::MoveHalfPageUp
+            | Self::MoveHalfPageDown
+            | Self::MoveFirstLine
+            | Self::MoveLastLine
+            | Self::MoveWordNext
+            | Self::MoveWordPrev
+            | Self::MoveWordEnd
+            | Self::MoveWordEndPrev
+            | Self::MoveBigWordNext
+            | Self::MoveBigWordPrev
+            | Self::MoveBigWordEnd
+            | Self::MoveBigWordEndPrev
+            | Self::Undo
+            | Self::Redo
+            | Self::OperatorYank
+            | Self::YankLine
+            | Self::MovePrevious
+            | Self::MoveNext
+            | Self::Select
+            | Self::EnterDecider
+            | Self::Exit
+            | Self::ExitEditMode
+            | Self::EnterHighlightMode
+            | Self::EnterHighlightModeLinewise
+            | Self::ExitHighlightMode
+            | Self::YankSelection
+            | Self::CollapseSelection
+            | Self::ExtendLineBelow
+            | Self::ExtendToLineBounds
+            | Self::SearchNext
+            | Self::SearchPrev
+            | Self::SelectAll
+            | Self::FlipSelections
+            | Self::TrimSelections
+            | Self::GotoFirstNonWhitespace
+            | Self::MovePageUp
+            | Self::MovePageDown
+            | Self::SearchSelection
+            | Self::EnsureSelectionForward
+            | Self::MatchBrackets
+            | Self::FindNextChar
+            | Self::FindPrevChar
+            | Self::TillNextChar
+            | Self::TillPrevChar
+            | Self::RepeatLastFind
+            | Self::RepeatLastFindReverse
+            | Self::ClearSearch
+            | Self::CopyLine
+            | Self::SelectLeft
+            | Self::SelectRight
+            | Self::SelectUp
+            | Self::SelectDown
+            | Self::SelectWordPrev
+            | Self::SelectWordNext
+            | Self::SelectLineStart
+            | Self::SelectLineEnd
+            | Self::SelectDocStart
+            | Self::SelectDocEnd => false,
+        }
+    }
+
     pub fn to_canvas_action(&self) -> Option<CanvasAction> {
         Some(match self {
             Self::MoveLeft => CanvasAction::MoveLeft,

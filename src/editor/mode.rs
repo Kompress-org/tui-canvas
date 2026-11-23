@@ -23,6 +23,10 @@ impl<D: DataProvider> EditorCore<D> {
 
     /// Change mode
     pub fn set_mode(&mut self, mode: AppMode) {
+        if mode == AppMode::Ins && self.edit_touches_computed_field() {
+            return;
+        }
+
         // A genuine mode change ends any in-progress undo-coalescing run. In
         // normal mode the mode never actually changes (always Ins), and the
         // wrappers call `enter_edit_mode` on every keystroke, so we must only
@@ -147,13 +151,8 @@ impl<D: DataProvider> EditorCore<D> {
 
     /// Enter insert mode
     pub fn enter_edit_mode(&mut self) {
-        #[cfg(feature = "computed")]
-        {
-            if let Some(computed_state) = &self.ui_state.computed {
-                if computed_state.is_computed_field(self.ui_state.current_field) {
-                    return;
-                }
-            }
+        if self.edit_touches_computed_field() {
+            return;
         }
 
         // NORMALMODE: already in Ins, but enforce it
