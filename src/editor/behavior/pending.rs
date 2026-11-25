@@ -82,6 +82,49 @@ pub(crate) struct CharFind {
     pub forward: bool,
 }
 
+/// A character command with its literal operand resolved.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum LiteralCommand {
+    Helix {
+        pending: HelixPending,
+        ch: char,
+    },
+    VimReplace {
+        count: usize,
+        ch: char,
+    },
+    VimTextObject {
+        operator: Option<super::VimOperator>,
+        inner: bool,
+        ch: char,
+    },
+    VimFind {
+        operator: Option<super::VimOperator>,
+        find: CharFind,
+        count: usize,
+        repeated: bool,
+    },
+}
+
+impl LiteralCommand {
+    pub(crate) fn edits_text(&self) -> bool {
+        use super::VimOperator::{Change, Delete};
+
+        match self {
+            Self::VimFind { operator, .. } | Self::VimTextObject { operator, .. } => {
+                matches!(operator, Some(Change | Delete))
+            }
+            Self::Helix { pending, .. } => !matches!(
+                pending,
+                HelixPending::Find { .. }
+                    | HelixPending::TextObject { .. }
+                    | HelixPending::SurroundReplaceFrom
+            ),
+            Self::VimReplace { .. } => true,
+        }
+    }
+}
+
 /// The most recent Helix find with its count: like Helix, `Alt-.` replays the
 /// whole counted motion (`2fa` then `Alt-.` jumps two more matches).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

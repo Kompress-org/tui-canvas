@@ -34,6 +34,10 @@ impl<D: DataProvider> EditorCore<D> {
         #[cfg(not(feature = "textmode-normal"))]
         if self.ui_state.current_mode != mode {
             self.break_undo_coalescing();
+            #[cfg(feature = "keybindings")]
+            if self.ui_state.current_mode == AppMode::Ins {
+                self.behavior_state.repeat.finish_insert();
+            }
         }
 
         // Avoid unused param warning in normalmode

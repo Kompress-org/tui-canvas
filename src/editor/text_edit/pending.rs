@@ -5,7 +5,9 @@ use super::RowModel;
 use crate::DataProvider;
 use crate::canvas::modes::AppMode;
 use crate::editor::EditorCore;
-use crate::editor::behavior::{CharFind, HelixFind, HelixPending, VimPending};
+use crate::editor::behavior::{
+    CharFind, HelixFind, HelixPending, LiteralCommand, VimOperator, VimPending,
+};
 use crate::keybindings::{CanvasKeyAction, KeyCode, KeyModifiers, KeyStroke};
 
 /// The literal char a key stands for while a command waits for one: a plain
@@ -72,55 +74,100 @@ impl<D: DataProvider> EditorCore<D> {
         true
     }
 
-    /// Resolve the waiting command with `ch`, or cancel it (and any Vim
-    /// operator it delimits) when `ch` is `None`. Returns whether text changed.
-    pub(crate) fn resolve_pending_char(&mut self, ch: Option<char>, model: RowModel) -> bool {
-        if let Some(pending) = self.behavior_state.pending_mut().helix_pending.take() {
-            return match ch {
-                Some(ch) => self.resolve_helix_pending(pending, ch, model),
-                None => false,
-            };
+    /// Resolve the waiting command with its literal, or cancel it.
+    pub(crate) fn take_pending_literal(&mut self, ch: Option<char>) -> Option<LiteralCommand> {
+        let pending = self.behavior_state.pending_mut();
+        if let Some(pending) = pending.helix_pending.take() {
+            return ch.map(|ch| LiteralCommand::Helix { pending, ch });
         }
-        let Some(pending) = self.behavior_state.pending_mut().vim_pending.take() else {
-            return false;
-        };
-        let operator = self.behavior_state.vim().pending_operator();
-        self.behavior_state.vim_mut().clear_pending_operator();
+        let pending = pending.vim_pending.take()?;
         let Some(ch) = ch else {
-            return false;
+            self.behavior_state.vim_mut().clear_pending_operator();
+            return None;
         };
-        match pending {
-            VimPending::TextObject { inner } => {
-                self.apply_text_object(ch, inner, model, operator.map(|op| op.operator))
-            }
+        let operator = self
+            .behavior_state
+            .vim()
+            .pending_operator()
+            .map(|op| op.operator);
+        Some(match pending {
+            VimPending::TextObject { inner } => LiteralCommand::VimTextObject {
+                operator,
+                inner,
+                ch,
+            },
             VimPending::Find {
                 till,
                 forward,
                 count,
+            } => LiteralCommand::VimFind {
+                operator,
+                find: CharFind { ch, till, forward },
+                count,
+                repeated: false,
+            },
+            VimPending::Replace { count } => LiteralCommand::VimReplace { count, ch },
+        })
+    }
+
+    /// Resolve an operator's `;` or `,` to the find it uses now.
+    pub(crate) fn resolve_operator_repeat_find(
+        &self,
+        operator: VimOperator,
+        count: usize,
+        reverse: bool,
+    ) -> Option<LiteralCommand> {
+        let mut find = self.behavior_state.pending().vim_last_find?;
+        find.forward ^= reverse;
+        Some(LiteralCommand::VimFind {
+            operator: Some(operator),
+            find,
+            count,
+            repeated: true,
+        })
+    }
+
+    pub(crate) fn apply_literal_command(
+        &mut self,
+        command: LiteralCommand,
+        model: RowModel,
+    ) -> bool {
+        let anchor = self
+            .behavior_state
+            .vim()
+            .pending_operator()
+            .map_or_else(|| self.cursor_pair(), |op| op.anchor);
+        self.behavior_state.vim_mut().clear_pending_operator();
+        match command {
+            LiteralCommand::Helix { pending, ch } => self.resolve_helix_pending(pending, ch, model),
+            LiteralCommand::VimTextObject {
+                operator,
+                inner,
+                ch,
+            } => self.apply_text_object(ch, inner, model, operator),
+            LiteralCommand::VimFind {
+                operator,
+                find,
+                count,
+                repeated,
             } => {
+                let CharFind { ch, till, forward } = find;
                 if ch == '\n' {
                     return false; // Vim finds never cross the line
                 }
-                self.behavior_state.pending_mut().vim_last_find =
-                    Some(CharFind { ch, till, forward });
-                if !self.find_char_vim(ch, till, forward, count, false) {
-                    return false;
+                if !repeated {
+                    self.behavior_state.pending_mut().vim_last_find = Some(find);
                 }
-                // A find delimiting an operator (`dfx`, `ct)`): `f`/`t` are
-                // inclusive, `F`/`T` exclusive.
-                match operator {
-                    Some(op) => {
-                        self.finish_operator_charwise_vim(op.operator, op.anchor, forward, model)
-                    }
-                    None => false,
-                }
+                // `f`/`t` are inclusive, `F`/`T` exclusive for a Vim operator.
+                self.find_char_vim(ch, till, forward, count, repeated)
+                    && operator.is_some_and(|operator| {
+                        self.finish_operator_charwise_vim(operator, anchor, forward, model)
+                    })
             }
-            VimPending::Replace { count } => {
+            LiteralCommand::VimReplace { count, ch } => {
                 if self.ui_state.current_mode == AppMode::Sel {
-                    if ch == '\n' && model == RowModel::Fixed {
-                        return false;
-                    }
-                    self.map_visual_selection_vim(model, |_| ch)
+                    (ch != '\n' || model != RowModel::Fixed)
+                        && self.map_visual_selection_vim(model, |_| ch)
                 } else {
                     self.replace_chars_vim(ch, count, model)
                 }

@@ -6,9 +6,37 @@ use super::RowModel;
 use crate::DataProvider;
 use crate::canvas::state::SelectionState;
 use crate::editor::EditorCore;
-use crate::editor::behavior::VimOperator;
+use crate::editor::behavior::{VimOperator, VimPendingOperator};
 
 impl<D: DataProvider> EditorCore<D> {
+    /// Capture an operator at the current cursor and wait for its motion.
+    pub(crate) fn begin_operator_vim(&mut self, operator: VimOperator, count: usize) {
+        let anchor = self.cursor_pair();
+        self.behavior_state
+            .vim_mut()
+            .set_pending_operator(VimPendingOperator {
+                operator,
+                count: count.max(1),
+                anchor,
+            });
+    }
+
+    pub(crate) fn substitute_chars_vim(&mut self, count: usize, model: RowModel) -> bool {
+        let anchor = self.cursor_pair();
+        let len = self.row_len(anchor.0);
+        if anchor.1 >= len {
+            self.enter_edit_mode();
+            return false;
+        }
+
+        let end = anchor
+            .1
+            .saturating_add(count.saturating_sub(1))
+            .min(len - 1);
+        self.move_cursor_to((anchor.0, end));
+        self.finish_operator_charwise_vim(VimOperator::Change, anchor, true, model)
+    }
+
     /// Delete the active selection once under `model`'s row rules.
     pub(crate) fn delete_selection_once_for(&mut self, model: RowModel, yank: bool) -> bool {
         match model {
@@ -97,7 +125,7 @@ impl<D: DataProvider> EditorCore<D> {
 impl<D: DataProvider> EditorCore<D> {
     pub(crate) fn apply_fixed_operator_motion_vim(
         &mut self,
-        pending: crate::editor::behavior::VimPendingOperator,
+        pending: VimPendingOperator,
         action: &crate::keybindings::CanvasKeyAction,
         count: usize,
     ) {

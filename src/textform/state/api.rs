@@ -19,9 +19,8 @@ use ratatui::{layout::Rect, widgets::Block};
 #[cfg(feature = "keybindings")]
 use crate::{
     editor::{
-        behavior::{VimOperator, VimPendingOperator, YankRegister},
+        behavior::{VimOperator, YankRegister},
         product::handle_product_key_event,
-        rows::RowModel,
     },
     integration::focus_handoff::{BoundaryExit, key_outcome_for_vertical_navigation},
     keybindings::{CanvasKeyAction, CanvasKeyBindings, KeyEventOutcome, KeyStroke},
@@ -540,19 +539,6 @@ impl<D: DataProvider> TextFormState<D> {
     }
 
     #[cfg(feature = "keybindings")]
-    pub(super) fn begin_operator_vim(&mut self, operator: VimOperator, count: usize) {
-        let anchor = (self.core.current_field(), self.core.cursor_position());
-        self.core
-            .behavior_state
-            .vim_mut()
-            .set_pending_operator(VimPendingOperator {
-                operator,
-                count: count.max(1),
-                anchor,
-            });
-    }
-
-    #[cfg(feature = "keybindings")]
     pub(super) fn apply_operator_motion_vim(
         &mut self,
         action: &CanvasKeyAction,
@@ -571,23 +557,6 @@ impl<D: DataProvider> TextFormState<D> {
         }
 
         self.core.behavior_state.vim_mut().clear_pending_operator();
-
-        // `;`/`,` repeat the last find as the operator's motion (`d;`, `c,`).
-        if matches!(
-            action,
-            CanvasKeyAction::RepeatLastFind | CanvasKeyAction::RepeatLastFindReverse
-        ) {
-            let reverse = matches!(action, CanvasKeyAction::RepeatLastFindReverse);
-            if let Some(forward) = self.core.repeat_last_find_vim(reverse, total) {
-                self.core.finish_operator_charwise_vim(
-                    pending.operator,
-                    pending.anchor,
-                    forward,
-                    RowModel::Fixed,
-                );
-            }
-            return KeyEventOutcome::Consumed(None);
-        }
 
         if matches!(
             action,

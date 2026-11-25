@@ -2,6 +2,7 @@
 #[cfg(feature = "keybindings")]
 use crate::{
     canvas::modes::AppMode,
+    editor::behavior::VimOperator,
     keybindings::{CanvasKeyAction, KeyEventOutcome},
     textarea::{TextAreaDataProvider, TextAreaState},
 };
@@ -21,15 +22,15 @@ impl<P: TextAreaDataProvider> TextAreaState<P> {
 
         match action {
             CanvasKeyAction::OperatorDelete => {
-                self.begin_operator_vim(crate::editor::behavior::VimOperator::Delete, count);
+                self.core.begin_operator_vim(VimOperator::Delete, count);
                 return KeyEventOutcome::Consumed(None);
             }
             CanvasKeyAction::OperatorChange => {
-                self.begin_operator_vim(crate::editor::behavior::VimOperator::Change, count);
+                self.core.begin_operator_vim(VimOperator::Change, count);
                 return KeyEventOutcome::Consumed(None);
             }
             CanvasKeyAction::OperatorYank => {
-                self.begin_operator_vim(crate::editor::behavior::VimOperator::Yank, count);
+                self.core.begin_operator_vim(VimOperator::Yank, count);
                 return KeyEventOutcome::Consumed(None);
             }
             _ => {}

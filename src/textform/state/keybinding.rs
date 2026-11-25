@@ -212,15 +212,15 @@ impl<D: DataProvider> TextFormState<D> {
 
         match action {
             CanvasKeyAction::OperatorDelete => {
-                self.begin_operator_vim(VimOperator::Delete, count);
+                self.core.begin_operator_vim(VimOperator::Delete, count);
                 KeyEventOutcome::Consumed(None)
             }
             CanvasKeyAction::OperatorChange => {
-                self.begin_operator_vim(VimOperator::Change, count);
+                self.core.begin_operator_vim(VimOperator::Change, count);
                 KeyEventOutcome::Consumed(None)
             }
             CanvasKeyAction::OperatorYank => {
-                self.begin_operator_vim(VimOperator::Yank, count);
+                self.core.begin_operator_vim(VimOperator::Yank, count);
                 KeyEventOutcome::Consumed(None)
             }
             CanvasKeyAction::NextField => {

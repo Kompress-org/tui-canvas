@@ -1318,6 +1318,19 @@ fn edits_spanning_a_computed_field_leave_it_unchanged() {
 
 #[cfg(all(feature = "keybindings", feature = "computed"))]
 #[test]
+fn dot_skips_computed_fields_without_losing_the_last_edit() {
+    let mut form = form_with_computed_second(&["abc", "def", "ghi"]);
+
+    press(&mut form, "xj2.");
+    assert_eq!(form.current_field(), 1);
+    assert_eq!(values(&form), ["bc", "def", "ghi"]);
+
+    press(&mut form, "j0.");
+    assert_eq!(values(&form), ["bc", "def", "hi"]);
+}
+
+#[cfg(all(feature = "keybindings", feature = "computed"))]
+#[test]
 fn pasted_lines_skip_a_computed_field() {
     let mut form = form_with_computed_second(&["a", "b", "c"]);
 
@@ -1590,6 +1603,26 @@ mod tier_two {
     }
 
     use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
+
+    #[test]
+    fn dot_replays_enter_and_tab_field_navigation() {
+        let mut state = editor("one\ntwo\nthree\nfour\nfive\nsix", Vim);
+        press(&mut state, "iA");
+        for (key, text) in [(KeyCode::Enter, "B"), (KeyCode::Tab, "C")] {
+            state.handle_key_event(KeyEvent::new(key, KeyModifiers::NONE));
+            state.handle_key_event(KeyEvent::new(KeyCode::Home, KeyModifiers::NONE));
+            press(&mut state, text);
+        }
+        state.handle_key_event(KeyEvent::new(KeyCode::Esc, KeyModifiers::NONE));
+
+        state.transition_to_field(3).unwrap();
+        state.set_cursor_position(0);
+        press(&mut state, ".");
+        assert_eq!(
+            state.data_provider().capture_content(),
+            ["Aone", "Btwo", "Cthree", "Afour", "Bfive", "Csix"]
+        );
+    }
 
     #[test]
     fn idle_normal_escape_bubbles_in_both_presets() {

@@ -159,6 +159,9 @@ impl<D: DataProvider> EditorCore<D> {
                     inner: *action == SelectTextObjectInner,
                 })
             }
+            ChangeSelection if self.mode() == AppMode::Nor => {
+                self.substitute_chars_vim(count, model)
+            }
             RepeatLastFindReverse => {
                 self.repeat_last_find_vim(true, count);
                 false

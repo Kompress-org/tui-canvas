@@ -125,9 +125,12 @@ impl<D: DataProvider> EditorCore<D> {
     /// Set the keybindings for this editor instance.
     #[cfg(feature = "keybindings")]
     pub fn set_keybindings(&mut self, keybindings: CanvasKeyBindings) {
-        self.behavior_state.repeat = Default::default();
         if let Some(paradigm) = keybindings.paradigm {
-            self.behavior_state.set_paradigm(paradigm);
+            if paradigm != self.keybinding_paradigm() {
+                self.abandon_sequence();
+                self.behavior_state.repeat = Default::default();
+                self.behavior_state.set_paradigm(paradigm);
+            }
             self.apply_after_mode_change_for_paradigm();
         }
         self.keybindings = Some(keybindings);

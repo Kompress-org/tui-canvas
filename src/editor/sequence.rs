@@ -92,9 +92,6 @@ impl<D: DataProvider> EditorCore<D> {
     /// capture without executing them.
     pub(crate) fn abandon_sequence(&mut self) {
         self.sequence.abandon(&mut self.behavior_state);
-        if !self.behavior_state.repeat.recording_insert {
-            self.behavior_state.repeat.pending.clear();
-        }
     }
 }
 

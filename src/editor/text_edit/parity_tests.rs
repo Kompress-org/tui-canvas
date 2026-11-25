@@ -263,6 +263,177 @@ fn tier_three_repeat_insert_and_vim_operators() {
 }
 
 #[test]
+fn dot_replays_resolved_actions_after_remapping() {
+    use crate::canvas::modes::AppMode;
+    use crate::keybindings::{CanvasKeyAction, CanvasKeyBindings};
+
+    let mut state = editor("abcdef", Vim);
+    press(&mut state, "2x");
+    let mut bindings = CanvasKeyBindings::vim_defaults();
+    bindings
+        .remap_action(AppMode::Nor, CanvasKeyAction::DeleteCharForward, vec!["q".into()])
+        .unwrap();
+    bindings
+        .remap_action(AppMode::Nor, CanvasKeyAction::MoveRight, vec!["x".into()])
+        .unwrap();
+    state.set_keybindings(bindings);
+    press(&mut state, ".");
+    assert_eq!(super::tier_two_text(&state), "ef");
+
+    let mut state = editor("(one) (two)", Vim);
+    press(&mut state, "ci(qz");
+    state.handle_key_event(KeyEvent::new(KeyCode::Backspace, KeyModifiers::NONE));
+    state.handle_key_event(KeyEvent::new(KeyCode::Esc, KeyModifiers::NONE));
+    let mut bindings = CanvasKeyBindings::vim_defaults();
+    for (mode, action, key) in [
+        (AppMode::Nor, CanvasKeyAction::OperatorChange, "q"),
+        (AppMode::Sel, CanvasKeyAction::SelectTextObjectInner, "q"),
+        (AppMode::Ins, CanvasKeyAction::DeleteCharBackward, "F9"),
+        (AppMode::Ins, CanvasKeyAction::DeleteCharForward, "q"),
+        (AppMode::Ins, CanvasKeyAction::Exit, "F10"),
+    ] {
+        bindings.remap_action(mode, action, vec![key.into()]).unwrap();
+    }
+    state.set_keybindings(bindings);
+    state.set_cursor_position(5);
+    press(&mut state, ".");
+    assert_eq!(super::tier_two_text(&state), "(q) (q)");
+    assert_eq!(state.mode(), AppMode::Nor);
+}
+
+#[test]
+fn dot_records_without_history_and_ignores_noop_edits() {
+    for preset in [Vim, Helix] {
+        let mut state = editor("abc", preset);
+        state.set_history_enabled(false);
+        press(&mut state, "A!");
+        state.handle_key_event(KeyEvent::new(KeyCode::Esc, KeyModifiers::NONE));
+        press(&mut state, "A");
+        state.handle_key_event(KeyEvent::new(KeyCode::Esc, KeyModifiers::NONE));
+        press(&mut state, "2.");
+        assert_eq!(super::tier_two_text(&state), "abc!!!");
+        assert!(!state.can_undo());
+    }
+
+    let mut state = editor("abcde", Vim);
+    state.set_history_enabled(false);
+    press(&mut state, "xrb2.");
+    assert_eq!(super::tier_two_text(&state), "de");
+    assert!(!state.can_undo());
+}
+
+#[test]
+fn dot_commits_and_replays_after_direct_exit_edit_mode() {
+    use crate::canvas::modes::AppMode;
+
+    for preset in [Helix, Vim] {
+        let mut state = editor("abc", preset);
+        press(&mut state, "A!");
+        state.exit_edit_mode().unwrap();
+        assert_eq!(state.mode(), AppMode::Nor);
+        press(&mut state, "..");
+        assert_eq!(super::tier_two_text(&state), "abc!!!");
+        assert_eq!(state.mode(), AppMode::Nor);
+    }
+}
+
+#[test]
+fn helix_dot_keeps_the_last_insert_session_after_a_normal_edit() {
+    let mut state = editor("abc", Helix);
+    press(&mut state, "A!");
+    state.handle_key_event(KeyEvent::new(KeyCode::Esc, KeyModifiers::NONE));
+    state.set_cursor_position(0);
+    press(&mut state, "d.");
+    assert_eq!(super::tier_two_text(&state), "bc!!");
+}
+
+#[test]
+fn dot_replays_vim_substitute_and_line_changes() {
+    for keys in ["sX", "SX", "CX"] {
+        let mut state = editor("first", Vim);
+        press(&mut state, keys);
+        state.handle_key_event(KeyEvent::new(KeyCode::Esc, KeyModifiers::NONE));
+        assert_ne!(super::tier_two_text(&state), "first", "{keys}");
+        state.set_current_field_value("second".into());
+        state.set_cursor_position(2);
+        press(&mut state, ".");
+
+        let mut direct = editor("second", Vim);
+        direct.set_cursor_position(2);
+        press(&mut direct, keys);
+        direct.handle_key_event(KeyEvent::new(KeyCode::Esc, KeyModifiers::NONE));
+        assert_eq!(
+            super::tier_two_text(&state),
+            super::tier_two_text(&direct),
+            "{keys}"
+        );
+        assert_eq!(state.cursor_position(), direct.cursor_position(), "{keys}");
+    }
+}
+
+#[test]
+fn dot_replays_vim_substitute_at_the_end_of_a_line() {
+    let mut state = editor("abcdef", Vim);
+    state.set_cursor_position(2);
+    press(&mut state, "2sX");
+    state.handle_key_event(KeyEvent::new(KeyCode::Esc, KeyModifiers::NONE));
+    state.set_cursor_position(4);
+    press(&mut state, ".");
+    assert_eq!(super::tier_two_text(&state), "abXeX");
+}
+
+#[test]
+fn dot_replays_insert_actions_and_cursor_moves() {
+    let mut state = editor("abc", Vim);
+    press(&mut state, "iz wordQ");
+    for (code, modifiers) in [
+        (KeyCode::Backspace, KeyModifiers::NONE),
+        (KeyCode::Char('w'), KeyModifiers::CONTROL),
+    ] {
+        state.handle_key_event(KeyEvent::new(code, modifiers));
+    }
+    press(&mut state, "!");
+    state.handle_key_event(KeyEvent::new(KeyCode::Left, KeyModifiers::NONE));
+    state.handle_key_event(KeyEvent::new(KeyCode::Delete, KeyModifiers::NONE));
+    press(&mut state, "X");
+    state.handle_key_event(KeyEvent::new(KeyCode::Esc, KeyModifiers::NONE));
+    assert_eq!(super::tier_two_text(&state), "z Xabc");
+    state.set_cursor_position(3);
+    press(&mut state, ".");
+    assert_eq!(super::tier_two_text(&state), "z Xz Xabc");
+}
+
+#[test]
+fn dot_replays_counted_motions_and_literal_operator_targets() {
+    for (text, keys, expected) in [
+        ("one two three four five", "2dw.", "five"),
+        ("one two three four five", "d2w.", "five"),
+        ("abxcdxef", "dfx.", "ef"),
+        ("ab) cd)", "dt)w.", ") )"),
+        ("abx cdxy ef", "fx0d;fy0.", "y ef"),
+    ] {
+        let mut state = editor(text, Vim);
+        press(&mut state, keys);
+        assert_eq!(super::tier_two_text(&state), expected, "{keys}");
+        assert!(!state.is_sequence_pending(), "{keys}");
+    }
+}
+
+#[test]
+fn dot_replays_doubled_linewise_operators() {
+    for (keys, expected) in [("dd", ""), ("ccZ", "Z")] {
+        let mut state = editor("first", Vim);
+        press(&mut state, keys);
+        if keys == "ccZ" {
+            state.handle_key_event(KeyEvent::new(KeyCode::Esc, KeyModifiers::NONE));
+        }
+        state.set_current_field_value("second".into());
+        press(&mut state, ".");
+        assert_eq!(super::tier_two_text(&state), expected, "{keys}");
+    }
+}
+
+#[test]
 fn tier_three_yank_replace_and_insert() {
     let mut state = editor("ab xy", Helix);
     press(&mut state, "miwyllmiwR");
@@ -293,12 +464,20 @@ fn tier_three_goto_columns() {
 
 #[test]
 fn tier_three_failed_repeat_leaves_unrelated_text_alone() {
-    let mut state = editor("(abc) tail", Vim);
+    use crate::canvas::modes::AppMode;
+
+    let mut state = editor("(abc) tail (def)", Vim);
     press(&mut state, "ci(x");
     state.handle_key_event(KeyEvent::new(KeyCode::Esc, KeyModifiers::NONE));
     state.set_cursor_position(5);
+    press(&mut state, "2.");
+    assert_eq!(super::tier_two_text(&state), "(x) tail (def)");
+    assert_eq!(state.mode(), AppMode::Nor);
+    assert!(!state.is_sequence_pending());
+
+    state.set_cursor_position(11);
     press(&mut state, ".");
-    assert_eq!(super::tier_two_text(&state), "(x) tail");
+    assert_eq!(super::tier_two_text(&state), "(x) tail (x)");
 }
 
 #[test]

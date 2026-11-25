@@ -2194,6 +2194,66 @@ mod tier_two {
     use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 
     #[test]
+    fn dot_replays_insert_tabs_and_line_breaks() {
+        let mut state = editor("left\nright", Vim);
+        press(&mut state, "iA");
+        state.handle_key_event(KeyEvent::new(KeyCode::Tab, KeyModifiers::NONE));
+        press(&mut state, "B");
+        state.handle_key_event(KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE));
+        press(&mut state, "C");
+        state.handle_key_event(KeyEvent::new(KeyCode::Esc, KeyModifiers::NONE));
+        assert_eq!(state.text(), "A    B\nCleft\nright");
+
+        state.transition_to_field(2).unwrap();
+        state.set_cursor_position(0);
+        press(&mut state, ".");
+        assert_eq!(state.text(), "A    B\nCleft\nA    B\nCright");
+        assert_eq!(state.mode(), AppMode::Nor);
+    }
+
+    #[test]
+    fn dot_replays_normal_mode_join() {
+        let mut state = editor("one\ntwo\nthree", Vim);
+        press(&mut state, "J.");
+        assert_eq!(state.text(), "onetwothree");
+    }
+
+    #[test]
+    fn dot_replays_open_line_above_after_direct_exit_edit_mode() {
+        for preset in [Helix, Vim] {
+            let mut state = editor("base", preset);
+            press(&mut state, "Otop");
+            state.exit_edit_mode().unwrap();
+            assert_eq!(state.text(), "top\nbase");
+            press(&mut state, ".");
+            assert_eq!(state.text(), "top\ntop\nbase");
+            assert_eq!(state.mode(), AppMode::Nor);
+        }
+    }
+
+    #[test]
+    fn dot_recording_and_replay_preserve_lazy_line_cache() {
+        use crate::DataProvider;
+
+        let text = (0..200)
+            .map(|i| format!("line-{i}"))
+            .collect::<Vec<_>>()
+            .join("\n");
+        let mut state = editor(&text, Vim);
+        state.set_history_enabled(false);
+        press(&mut state, "A!");
+        state.handle_key_event(KeyEvent::new(KeyCode::Esc, KeyModifiers::NONE));
+        press(&mut state, "j.");
+        assert_eq!(state.data_provider().field_value(0), "line-0!");
+        assert_eq!(state.data_provider().field_value(1), "line-1!");
+        assert!(
+            state.data_provider().cached_line_count() <= 4,
+            "dot recording/replay should not materialize untouched lines (cached={})",
+            state.data_provider().cached_line_count()
+        );
+    }
+
+    #[test]
     fn helix_find_crosses_lines_and_accepts_enter() {
         for (keys, column) in [("fz", 2), ("tz", 1)] {
             let mut state = editor("abc\nxxz", Helix);

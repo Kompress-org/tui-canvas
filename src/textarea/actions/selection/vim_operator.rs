@@ -3,7 +3,7 @@
 use crate::{
     canvas::modes::AppMode,
     canvas::state::SelectionState,
-    editor::behavior::{VimOperator, VimPendingOperator},
+    editor::behavior::VimOperator,
     editor::{product::KeybindingProduct, rows::RowModel},
     keybindings::{CanvasKeyAction, KeyEventOutcome},
     textarea::{TextAreaDataProvider, TextAreaState},
@@ -45,19 +45,6 @@ fn motion_kind(action: &CanvasKeyAction) -> MotionKind {
 
 #[cfg(feature = "keybindings")]
 impl<P: TextAreaDataProvider> TextAreaState<P> {
-    /// `d`/`c`/`y` in normal mode: capture the operator and wait for a motion.
-    pub(crate) fn begin_operator_vim(&mut self, operator: VimOperator, count: usize) {
-        let anchor = (self.current_field(), self.cursor_position());
-        self.core
-            .behavior_state
-            .vim_mut()
-            .set_pending_operator(VimPendingOperator {
-                operator,
-                count: count.max(1),
-                anchor,
-            });
-    }
-
     /// A motion key arrived while an operator was pending. Resolve the operated
     /// range and apply the operator, or cancel on an invalid key.
     pub(crate) fn apply_operator_motion_vim(
@@ -90,18 +77,6 @@ impl<P: TextAreaDataProvider> TextAreaState<P> {
         // `f`/`t`/`F`/`T` and text-object prefixes (`i`/`a`) need a trailing
         // literal character: arm the capture and keep the operator armed.
         if self.core.arm_vim_operator_pending_char(action, total) {
-            return KeyEventOutcome::Consumed(None);
-        }
-
-        if matches!(
-            action,
-            CanvasKeyAction::RepeatLastFind | CanvasKeyAction::RepeatLastFindReverse
-        ) {
-            self.core.behavior_state.vim_mut().clear_pending_operator();
-            let reverse = matches!(action, CanvasKeyAction::RepeatLastFindReverse);
-            if let Some(forward) = self.core.repeat_last_find_vim(reverse, total) {
-                self.finish_operator_charwise_vim(pending.operator, pending.anchor, forward);
-            }
             return KeyEventOutcome::Consumed(None);
         }
 
