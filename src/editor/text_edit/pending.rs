@@ -6,7 +6,7 @@ use crate::DataProvider;
 use crate::canvas::modes::AppMode;
 use crate::editor::EditorCore;
 use crate::editor::behavior::{CharFind, HelixFind, HelixPending, VimPending};
-use crate::keybindings::{KeyCode, KeyModifiers, KeyStroke};
+use crate::keybindings::{CanvasKeyAction, KeyCode, KeyModifiers, KeyStroke};
 
 /// The literal char a key stands for while a command waits for one: a plain
 /// (or shifted) char, or `Enter` as a line break. `None` cancels the command.
@@ -32,6 +32,44 @@ impl<D: DataProvider> EditorCore<D> {
 
     pub(crate) fn arm_vim_pending(&mut self, pending: VimPending) {
         self.behavior_state.pending_mut().vim_pending = Some(pending);
+    }
+
+    /// While a Vim operator (`d`/`c`/`y`) is pending, arm any motion action
+    /// that needs a trailing literal character (`f`/`F`/`t`/`T` or text-object
+    /// prefixes `select_text_object_inner`/`around`), keeping the operator
+    /// armed. Returns `true` when armed.
+    pub(crate) fn arm_vim_operator_pending_char(
+        &mut self,
+        action: &CanvasKeyAction,
+        count: usize,
+    ) -> bool {
+        let pending = match action {
+            CanvasKeyAction::FindNextChar => VimPending::Find {
+                till: false,
+                forward: true,
+                count,
+            },
+            CanvasKeyAction::FindPrevChar => VimPending::Find {
+                till: false,
+                forward: false,
+                count,
+            },
+            CanvasKeyAction::TillNextChar => VimPending::Find {
+                till: true,
+                forward: true,
+                count,
+            },
+            CanvasKeyAction::TillPrevChar => VimPending::Find {
+                till: true,
+                forward: false,
+                count,
+            },
+            CanvasKeyAction::SelectTextObjectInner => VimPending::TextObject { inner: true },
+            CanvasKeyAction::SelectTextObjectAround => VimPending::TextObject { inner: false },
+            _ => return false,
+        };
+        self.arm_vim_pending(pending);
+        true
     }
 
     /// Resolve the waiting command with `ch`, or cancel it (and any Vim

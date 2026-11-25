@@ -119,15 +119,6 @@ fn dispatch_product_stroke<P: KeybindingProduct>(
     product: &mut P,
     stroke: KeyStroke,
 ) -> KeyEventOutcome {
-    if product.core().behavior_state.vim().has_pending_operator()
-        && !product.core().has_pending_char()
-        && let Some(ch @ ('i' | 'a')) = pending_literal(&stroke)
-    {
-        let core = product.core_mut();
-        core.behavior_state.vim_mut().take_count();
-        core.arm_vim_pending(crate::editor::behavior::VimPending::TextObject { inner: ch == 'i' });
-        return KeyEventOutcome::Pending;
-    }
     // A command waiting for a literal char (`f`, `t`, `r`, `ms`, …) takes the
     // next key before counts or keymap lookup see it; any non-char key (`Esc`)
     // cancels it.
@@ -202,7 +193,27 @@ fn dispatch_product_stroke<P: KeybindingProduct>(
 
             return KeyEventOutcome::NotMatched;
         };
-        let (matched, is_prefix) = keybindings.lookup_action(mode, core.sequence.prefix());
+        let prefix = core.sequence.prefix();
+        // While a Vim operator (`d`/`c`/`y`) is pending, honor the selection
+        // keymap's text-object prefix bindings (`select_text_object_inner` /
+        // `select_text_object_around`) so `diw`/`ca(` follow user remaps
+        // instead of hardcoding `i`/`a`.
+        let (matched, is_prefix) = if core.behavior_state.vim().has_pending_operator() {
+            let (sel_match, sel_prefix) = keybindings.lookup_action(AppMode::Sel, prefix);
+            if matches!(
+                sel_match,
+                Some(
+                    CanvasKeyAction::SelectTextObjectInner
+                        | CanvasKeyAction::SelectTextObjectAround
+                )
+            ) {
+                (sel_match, sel_prefix)
+            } else {
+                keybindings.lookup_action(mode, prefix)
+            }
+        } else {
+            keybindings.lookup_action(mode, prefix)
+        };
         (matched.cloned(), is_prefix)
     };
 

@@ -3,7 +3,7 @@
 use crate::{
     canvas::modes::AppMode,
     canvas::state::SelectionState,
-    editor::behavior::{VimOperator, VimPending, VimPendingOperator},
+    editor::behavior::{VimOperator, VimPendingOperator},
     editor::{product::KeybindingProduct, rows::RowModel},
     keybindings::{CanvasKeyAction, KeyEventOutcome},
     textarea::{TextAreaDataProvider, TextAreaState},
@@ -87,22 +87,9 @@ impl<P: TextAreaDataProvider> TextAreaState<P> {
             return KeyEventOutcome::Consumed(None);
         }
 
-        // `f`/`t`/`F`/`T` need a character: re-arm the pending char and keep the
-        // operator armed. The shared literal capture finishes the operator
-        // once the character moves the cursor.
-        let pending_find = match action {
-            CanvasKeyAction::FindNextChar => Some((false, true)),
-            CanvasKeyAction::FindPrevChar => Some((false, false)),
-            CanvasKeyAction::TillNextChar => Some((true, true)),
-            CanvasKeyAction::TillPrevChar => Some((true, false)),
-            _ => None,
-        };
-        if let Some((till, forward)) = pending_find {
-            self.core.arm_vim_pending(VimPending::Find {
-                till,
-                forward,
-                count: total,
-            });
+        // `f`/`t`/`F`/`T` and text-object prefixes (`i`/`a`) need a trailing
+        // literal character: arm the capture and keep the operator armed.
+        if self.core.arm_vim_operator_pending_char(action, total) {
             return KeyEventOutcome::Consumed(None);
         }
 

@@ -19,7 +19,7 @@ use ratatui::{layout::Rect, widgets::Block};
 #[cfg(feature = "keybindings")]
 use crate::{
     editor::{
-        behavior::{VimOperator, VimPending, VimPendingOperator, YankRegister},
+        behavior::{VimOperator, VimPendingOperator, YankRegister},
         product::handle_product_key_event,
         rows::RowModel,
     },
@@ -564,21 +564,9 @@ impl<D: DataProvider> TextFormState<D> {
 
         let total = pending.count.saturating_mul(motion_count.max(1)).max(1);
 
-        // `f`/`t`/`F`/`T` need a char: arm the capture and keep the operator;
-        // the shared literal capture finishes it once the cursor moves.
-        let pending_find = match action {
-            CanvasKeyAction::FindNextChar => Some((false, true)),
-            CanvasKeyAction::FindPrevChar => Some((false, false)),
-            CanvasKeyAction::TillNextChar => Some((true, true)),
-            CanvasKeyAction::TillPrevChar => Some((true, false)),
-            _ => None,
-        };
-        if let Some((till, forward)) = pending_find {
-            self.core.arm_vim_pending(VimPending::Find {
-                till,
-                forward,
-                count: total,
-            });
+        // `f`/`t`/`F`/`T` and text-object prefixes (`i`/`a`) need a trailing
+        // literal character: arm the capture and keep the operator armed.
+        if self.core.arm_vim_operator_pending_char(action, total) {
             return KeyEventOutcome::Consumed(None);
         }
 

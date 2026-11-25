@@ -365,3 +365,29 @@ fn helix_counted_find_and_till() {
     press(&mut state, "2fé");
     assert_eq!(state.cursor_position(), 4);
 }
+
+#[test]
+fn vim_operator_text_objects_follow_remapped_bindings() {
+    let mut bindings = crate::keybindings::CanvasKeyBindings::vim_defaults();
+    bindings
+        .remap_action(
+            crate::canvas::modes::AppMode::Sel,
+            crate::keybindings::CanvasKeyAction::SelectTextObjectInner,
+            vec!["q".to_string()],
+        )
+        .unwrap();
+
+    let mut state = editor("one two three", Vim);
+    state.set_keybindings(bindings.clone());
+    state.set_cursor_position(5);
+    // Remapped inner prefix works with `d` operator (`dqw`).
+    press(&mut state, "dqw");
+    assert_eq!(super::tier_two_text(&state), "one  three");
+
+    // Old hardcoded `i` no longer triggers inner text object under `d`.
+    let mut state = editor("one two three", Vim);
+    state.set_keybindings(bindings);
+    state.set_cursor_position(5);
+    press(&mut state, "diw");
+    assert_eq!(super::tier_two_text(&state), "one two three");
+}
