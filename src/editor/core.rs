@@ -6,7 +6,7 @@ use crate::DataProvider;
 #[cfg(feature = "suggestions")]
 use crate::SuggestionItem;
 use crate::canvas::modes::AppMode;
-use crate::canvas::state::{CanvasStatus, EditorState, SelectionState};
+use crate::canvas::state::{CanvasStatus, EditorState, SelectionSet, SelectionState};
 #[cfg(feature = "keybindings")]
 use crate::editor::behavior::{EditorBehaviorState, KeybindingParadigm};
 #[cfg(feature = "keybindings")]
@@ -50,6 +50,8 @@ pub struct EditorCore<D: DataProvider> {
     pub(crate) history_last_kind: Option<crate::editor::features::history::EditKind>,
     #[derivative(Default(value = "true"))]
     pub(crate) history_enabled: bool,
+    #[cfg(feature = "keybindings")]
+    pub(crate) history_batch: Option<crate::editor::features::history::HistoryBatch>,
 }
 
 impl<D: DataProvider> EditorCore<D> {
@@ -98,6 +100,8 @@ impl<D: DataProvider> EditorCore<D> {
             history_limit: crate::editor::features::history::DEFAULT_HISTORY_LIMIT,
             history_last_kind: None,
             history_enabled: true,
+            #[cfg(feature = "keybindings")]
+            history_batch: None,
         };
         let field_count = editor.data_provider.field_count();
         editor.clamp_current_field_to_count(field_count);
@@ -130,6 +134,11 @@ impl<D: DataProvider> EditorCore<D> {
                 self.abandon_sequence();
                 self.behavior_state.repeat = Default::default();
                 self.behavior_state.set_paradigm(paradigm);
+                self.clear_secondary_cursors();
+                self.ui_state.selection_half_open = matches!(
+                    paradigm,
+                    KeybindingParadigm::Vscode | KeybindingParadigm::Emacs
+                );
             }
             self.apply_after_mode_change_for_paradigm();
         }
@@ -231,14 +240,84 @@ impl<D: DataProvider> EditorCore<D> {
         }
         .max(1);
         CanvasStatus {
-            // TODO: Report the actual count when multiple cursors are supported.
-            cursor_count: 1,
+            cursor_count: self.cursor_count(),
             line: self.current_field().saturating_add(1),
             selection_length,
         }
     }
     pub fn mode(&self) -> AppMode {
         self.ui_state.mode()
+    }
+
+    /// Every cursor/selection in document order, overlaps merged and
+    /// secondary ranges clamped to the current text. The primary entry is
+    /// the single cursor reported by [`Self::current_field`] /
+    /// [`Self::cursor_position`].
+    pub fn selections(&self) -> SelectionSet {
+        let mut set = self.ui_state.selections();
+        if set.len() > 1 {
+            let field_count = self.data_provider.field_count();
+            let primary = set.primary;
+            for (index, range) in set.ranges.iter_mut().enumerate() {
+                if index != primary {
+                    *range = self.clamp_range(*range, field_count);
+                }
+            }
+            set.normalize(!self.ui_state.selection_half_open);
+        }
+        set
+    }
+
+    /// How many cursors are active (always at least one).
+    pub fn cursor_count(&self) -> usize {
+        if self.ui_state.selection_set.ranges.len() <= 1 {
+            1
+        } else {
+            self.selections().len()
+        }
+    }
+
+    /// Whether more than one cursor is active.
+    pub fn has_multiple_cursors(&self) -> bool {
+        self.cursor_count() > 1
+    }
+
+    /// Whether a Vim visual-block selection is active.
+    pub fn is_block_selection(&self) -> bool {
+        self.ui_state.is_block_selection()
+    }
+
+    /// Drop every secondary cursor, keeping the primary cursor and its
+    /// selection.
+    pub fn clear_secondary_cursors(&mut self) {
+        self.ui_state.collapse_to_primary();
+        self.ui_state.block_anchor = None;
+        self.ui_state.block_to_eol = false;
+        self.ui_state.block_append_column = None;
+    }
+
+    /// Clamp a range's rows to the provider and its columns to its rows.
+    pub(crate) fn clamp_range(
+        &self,
+        mut range: crate::canvas::state::SelectionRange,
+        field_count: usize,
+    ) -> crate::canvas::state::SelectionRange {
+        let last_row = field_count.saturating_sub(1);
+        let clamp = |pos: crate::canvas::state::Position| {
+            let row = pos.row.min(last_row);
+            let len = if row < field_count {
+                self.data_provider.field_value(row).chars().count()
+            } else {
+                0
+            };
+            crate::canvas::state::Position::new(row, pos.col.min(len))
+        };
+        range.anchor = clamp(range.anchor);
+        range.head = clamp(range.head);
+        if !range.active {
+            range.anchor = range.head;
+        }
+        range
     }
     #[cfg(feature = "suggestions")]
     pub fn is_suggestions_open(&self) -> bool {

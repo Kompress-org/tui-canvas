@@ -11,7 +11,7 @@ use ratatui::{
 #[cfg(feature = "gui")]
 use crate::canvas::AppMode;
 #[cfg(feature = "gui")]
-use crate::canvas::state::SelectionState;
+use crate::canvas::state::{SelectionRange, SelectionState};
 #[cfg(all(feature = "gui", feature = "commandline"))]
 use crate::commandline::CommandLine;
 #[cfg(feature = "gui")]
@@ -22,7 +22,6 @@ use crate::textarea::provider::{TextAreaDataProvider, TextAreaProvider};
 #[cfg(feature = "gui")]
 use crate::textarea::state::{
     TextAreaState, TextOverflowMode, continuation_prefix, continuation_prefix_width,
-    count_wrapped_rows_indented,
 };
 
 #[cfg(feature = "gui")]
@@ -36,6 +35,8 @@ pub struct TextArea<'a, P: TextAreaDataProvider = TextAreaProvider> {
     pub(crate) cursor_normal_style: Style,
     pub(crate) cursor_insert_style: Style,
     pub(crate) cursor_select_style: Style,
+    pub(crate) secondary_selection_style: Style,
+    pub(crate) secondary_cursor_style: Style,
     pub(crate) border_type: BorderType,
     pub(crate) _provider: std::marker::PhantomData<P>,
 }
@@ -53,6 +54,8 @@ impl<'a, P: TextAreaDataProvider> Default for TextArea<'a, P> {
             cursor_normal_style: Style::default().fg(Color::Black).bg(Color::White),
             cursor_insert_style: Style::default().fg(Color::Black).bg(Color::Green),
             cursor_select_style: Style::default().fg(Color::Black).bg(Color::Blue),
+            secondary_selection_style: default_secondary_selection_style(),
+            secondary_cursor_style: default_secondary_cursor_style(),
             border_type: BorderType::Rounded,
             _provider: std::marker::PhantomData,
         }
@@ -78,6 +81,13 @@ impl<'a, P: TextAreaDataProvider> TextArea<'a, P> {
         self
     }
 
+    /// Styles for the selections and cursors other than the primary one.
+    pub fn secondary_styles(mut self, selection: Style, cursor: Style) -> Self {
+        self.secondary_selection_style = selection;
+        self.secondary_cursor_style = cursor;
+        self
+    }
+
     pub fn border_type(mut self, ty: BorderType) -> Self {
         self.border_type = ty;
         if let Some(b) = &mut self.block {
@@ -97,11 +107,130 @@ fn cursor_style_for_mode(mode: AppMode, normal: Style, insert: Style, select: St
 }
 
 #[cfg(feature = "gui")]
-fn selection_style() -> Style {
+pub(crate) fn selection_style() -> Style {
     Style::default()
         .fg(Color::Yellow)
         .bg(Color::Blue)
         .add_modifier(Modifier::BOLD)
+}
+
+#[cfg(feature = "gui")]
+pub(crate) fn default_secondary_selection_style() -> Style {
+    Style::default().fg(Color::White).bg(Color::Blue)
+}
+
+#[cfg(feature = "gui")]
+pub(crate) fn default_secondary_cursor_style() -> Style {
+    Style::default().fg(Color::Black).bg(Color::Cyan)
+}
+
+/// The selections and cursors other than the primary one, painted as styled
+/// cells (the primary keeps the terminal cursor).
+#[cfg(feature = "gui")]
+pub(crate) struct SecondaryPaint {
+    ranges: Vec<SelectionRange>,
+    inclusive: bool,
+    pub(crate) selection: Style,
+    pub(crate) cursor: Style,
+}
+
+#[cfg(feature = "gui")]
+impl SecondaryPaint {
+    pub(crate) fn new<D: crate::DataProvider>(
+        core: &crate::editor::EditorCore<D>,
+        selection: Style,
+        cursor: Style,
+    ) -> Self {
+        let set = core.selections();
+        let ranges = if set.len() > 1 {
+            set.secondary().copied().collect()
+        } else {
+            Vec::new()
+        };
+        Self {
+            ranges,
+            inclusive: !core.ui_state.selection_half_open,
+            selection,
+            cursor,
+        }
+    }
+
+    /// The secondary ranges touching `line`.
+    pub(crate) fn line(&self, line: usize) -> LinePaint<'_> {
+        LinePaint {
+            paint: self,
+            line,
+            ranges: self
+                .ranges
+                .iter()
+                .filter(|range| range.start().row <= line && line <= range.end().row)
+                .collect(),
+        }
+    }
+}
+
+/// [`SecondaryPaint`] for one line.
+#[cfg(feature = "gui")]
+pub(crate) struct LinePaint<'a> {
+    paint: &'a SecondaryPaint,
+    line: usize,
+    ranges: Vec<&'a SelectionRange>,
+}
+
+#[cfg(feature = "gui")]
+impl LinePaint<'_> {
+    pub(crate) fn is_empty(&self) -> bool {
+        self.ranges.is_empty()
+    }
+
+    /// The style a secondary cursor or selection gives char `col`.
+    pub(crate) fn style_at(&self, col: usize) -> Option<Style> {
+        if self
+            .ranges
+            .iter()
+            .any(|range| range.head.row == self.line && range.head.col == col)
+        {
+            return Some(self.paint.cursor);
+        }
+        self.ranges
+            .iter()
+            .any(|range| self.covers(range, col))
+            .then_some(self.paint.selection)
+    }
+
+    fn covers(&self, range: &SelectionRange, col: usize) -> bool {
+        if range.linewise {
+            return true;
+        }
+        if !range.active {
+            return false;
+        }
+        let at = (self.line, col);
+        let start = range.start();
+        let end = range.end();
+        if at < (start.row, start.col) {
+            return false;
+        }
+        if self.paint.inclusive {
+            at <= (end.row, end.col)
+        } else {
+            at < (end.row, end.col)
+        }
+    }
+
+    /// The style of the cell just past the line's last char (`len`): a
+    /// secondary cursor there, or a selection running through the line break.
+    pub(crate) fn style_past_end(&self, len: usize) -> Option<Style> {
+        if self
+            .ranges
+            .iter()
+            .any(|range| range.head.row == self.line && range.head.col >= len)
+        {
+            return Some(self.paint.cursor);
+        }
+        (len == 0 && self.ranges.iter().any(|range| self.covers(range, 0)))
+            .then_some(self.paint.selection)
+    }
 }
 
 #[cfg(feature = "gui")]
@@ -118,7 +247,7 @@ fn active_search_match_style() -> Style {
 }
 
 #[cfg(feature = "gui")]
-fn char_selection_range<P: TextAreaDataProvider>(
+pub(crate) fn char_selection_range<P: TextAreaDataProvider>(
     state: &TextAreaState<P>,
     line_idx: usize,
     text_len: usize,
@@ -130,26 +259,31 @@ fn char_selection_range<P: TextAreaDataProvider>(
     let cursor = (state.current_field(), state.cursor_position());
     let start = anchor.min(cursor);
     let end = anchor.max(cursor);
+    let half_open = state.core.ui_state.selection_half_open;
 
-    if line_idx < start.0 || line_idx > end.0 {
+    if line_idx < start.0
+        || line_idx > end.0
+        || (half_open && (start == end || (line_idx == end.0 && end.1 == 0)))
+    {
         return None;
     }
 
+    let end_col = end.1.saturating_sub(usize::from(half_open)).min(text_len);
     if start.0 == end.0 {
-        return Some((start.1.min(text_len), end.1.min(text_len)));
+        return Some((start.1.min(text_len), end_col));
     }
 
     if line_idx == start.0 {
         Some((start.1.min(text_len), text_len.saturating_sub(1)))
     } else if line_idx == end.0 {
-        Some((0, end.1.min(text_len)))
+        Some((0, end_col))
     } else {
         Some((0, text_len.saturating_sub(1)))
     }
 }
 
 #[cfg(feature = "gui")]
-fn line_is_linewise_selected<P: TextAreaDataProvider>(
+pub(crate) fn line_is_linewise_selected<P: TextAreaDataProvider>(
     state: &TextAreaState<P>,
     line_idx: usize,
 ) -> bool {
@@ -168,6 +302,8 @@ fn styled_segment_line<'a, P: TextAreaDataProvider>(
     line_idx: usize,
     original_char_offset: usize,
     state: &TextAreaState<P>,
+    paint: &SecondaryPaint,
+    paint_end: bool,
     prefix: Option<String>,
     suffix: Option<String>,
 ) -> Line<'a> {
@@ -190,21 +326,24 @@ fn styled_segment_line<'a, P: TextAreaDataProvider>(
         };
         spans.push(Span::styled(selected_text, selected));
     } else {
-        let char_selection = char_selection_range(
-            state,
-            line_idx,
-            state
-                .core
-                .data_provider()
-                .field_value(line_idx)
-                .chars()
-                .count(),
-        );
+        let line_len = state
+            .core
+            .data_provider()
+            .field_value(line_idx)
+            .chars()
+            .count();
+        let char_selection = char_selection_range(state, line_idx, line_len);
         let search_matches = state.search_matches_in_line(line_idx);
         let active_match = state.active_search_match();
+        let secondary = paint.line(line_idx);
+        let reaches_end = paint_end
+            && suffix.is_none()
+            && original_char_offset + visible.chars().count() >= line_len;
 
         if visible.is_empty() {
-            if char_selection == Some((0, 0)) {
+            if let Some(style) = secondary.style_past_end(line_len).filter(|_| reaches_end) {
+                spans.push(Span::styled(" ", style));
+            } else if char_selection == Some((0, 0)) {
                 spans.push(Span::styled(" ", selected));
             } else {
                 spans.push(Span::styled(visible, normal));
@@ -215,7 +354,14 @@ fn styled_segment_line<'a, P: TextAreaDataProvider>(
 
             for (i, ch) in visible.chars().enumerate() {
                 let original_idx = original_char_offset + i;
-                let style = if char_selection
+                let secondary_style = if secondary.is_empty() {
+                    None
+                } else {
+                    secondary.style_at(original_idx)
+                };
+                let style = if let Some(style) = secondary_style {
+                    style
+                } else if char_selection
                     .map(|(start, end)| original_idx >= start && original_idx <= end)
                     .unwrap_or(false)
                 {
@@ -247,6 +393,13 @@ fn styled_segment_line<'a, P: TextAreaDataProvider>(
 
             if !current_text.is_empty() {
                 spans.push(Span::styled(current_text, current_style.unwrap_or(normal)));
+            }
+            if reaches_end
+                && let Some(style) = secondary
+                    .style_past_end(line_len)
+                    .filter(|style| *style == paint.cursor)
+            {
+                spans.push(Span::styled(" ", style));
             }
         }
     }
@@ -310,6 +463,7 @@ fn slice_by_display_cols_with_offset(s: &str, start_cols: u16, max_cols: u16) ->
         if !started {
             if next <= start_cols {
                 cols = next;
+                start_char = char_idx + 1;
                 continue;
             }
             started = true;
@@ -333,6 +487,7 @@ fn clipped_line_with_selection<'a, P: TextAreaDataProvider>(
     text: &str,
     line_idx: usize,
     state: &TextAreaState<P>,
+    paint: &SecondaryPaint,
     view_width: u16,
     indicator: char,
     start_cols: u16,
@@ -345,14 +500,11 @@ fn clipped_line_with_selection<'a, P: TextAreaDataProvider>(
     let total = display_width(text);
     let show_left = start_cols > 0;
     let left_cols: u16 = if show_left { 1 } else { 0 };
-    let cap_with_right = view_width.saturating_sub(left_cols + 1);
+    let cap_without_right = view_width.saturating_sub(left_cols);
+    let start_cols = crate::gui_utils::display_scroll_boundary(text.chars(), start_cols);
     let remaining = total.saturating_sub(start_cols);
-    let show_right = remaining > cap_with_right;
-    let max_visible = if show_right {
-        cap_with_right
-    } else {
-        view_width.saturating_sub(left_cols)
-    };
+    let show_right = remaining > cap_without_right;
+    let max_visible = cap_without_right.saturating_sub(u16::from(show_right));
 
     let (visible, char_offset) = slice_by_display_cols_with_offset(text, start_cols, max_visible);
 
@@ -375,6 +527,8 @@ fn clipped_line_with_selection<'a, P: TextAreaDataProvider>(
         line_idx,
         char_offset,
         state,
+        paint,
+        true,
         match (prefix, show_left) {
             (Some(mut prefix), true) => {
                 prefix.push(indicator);
@@ -390,7 +544,7 @@ fn clipped_line_with_selection<'a, P: TextAreaDataProvider>(
 
 // Map visual row offset to (logical line, intra segment)
 #[cfg(feature = "gui")]
-fn resolve_start_line_and_intra_indented(
+pub(crate) fn resolve_start_line_and_intra_indented(
     state: &TextAreaState<impl TextAreaDataProvider>,
     inner: Rect,
 ) -> (usize, u16) {
@@ -410,12 +564,12 @@ fn resolve_start_line_and_intra_indented(
         return (start, 0);
     }
 
-    let indent = state.wrap_indent_cols;
+    let eol = state.secondary_eol_rows();
 
     let mut acc: u16 = 0;
     for i in 0..total {
         let s = provider.field_value(i);
-        let rows = count_wrapped_rows_indented(s, width, indent);
+        let rows = state.wrapped_display_rows(s, width, eol.binary_search(&i).is_ok());
         if acc.saturating_add(rows) > target_vis {
             let intra = target_vis.saturating_sub(acc);
             return (i, intra);
@@ -453,6 +607,11 @@ impl<'a, P: TextAreaDataProvider> StatefulWidget for TextArea<'a, P> {
         let total = provider.line_count();
 
         let (start, intra) = resolve_start_line_and_intra_indented(state, content);
+        let paint = SecondaryPaint::new(
+            &state.core,
+            self.secondary_selection_style,
+            self.secondary_cursor_style,
+        );
 
         let mut display_lines: Vec<Line> = Vec::new();
 
@@ -472,18 +631,29 @@ impl<'a, P: TextAreaDataProvider> StatefulWidget for TextArea<'a, P> {
             let mut i = start;
             while i < total && rows_left > 0 {
                 let s = provider.field_value(i);
-                let segments = wrap_segments_with_offsets(s, content.width, indent);
+                let mut segments = wrap_segments_with_offsets(s, content.width, indent);
+                let len = s.chars().count();
+                let eol = paint.line(i).style_past_end(len) == Some(paint.cursor);
+                let reserve_row = eol
+                    && usize::from(state.wrapped_display_rows(s, content.width, true))
+                        > segments.len();
+                if reserve_row {
+                    segments.push((String::new(), len));
+                }
                 let skip = if i == start { intra as usize } else { 0 };
                 for (seg_idx, (seg, offset)) in segments.into_iter().enumerate().skip(skip) {
                     let mut prefix = state.line_number_prefix(i, seg_idx == 0);
                     if seg_idx > 0 {
                         prefix.push_str(&continuation_prefix(content.width, indent));
                     }
+                    let paint_end = !reserve_row || seg.is_empty();
                     display_lines.push(styled_segment_line(
                         seg,
                         i,
                         offset,
                         state,
+                        &paint,
+                        paint_end,
                         (!prefix.is_empty()).then_some(prefix),
                         None,
                     ));
@@ -528,6 +698,7 @@ impl<'a, P: TextAreaDataProvider> StatefulWidget for TextArea<'a, P> {
                             s,
                             i,
                             state,
+                            &paint,
                             content.width,
                             ch,
                             start_cols,
@@ -558,6 +729,22 @@ impl<'a, P: TextAreaDataProvider> StatefulWidget for TextArea<'a, P> {
             if commandline_active {
                 return;
             }
+        }
+
+        #[cfg(feature = "keybindings")]
+        if let Some(prompt) = state.pending_prompt() {
+            crate::gui_utils::render_prompt(
+                prompt,
+                content,
+                buf,
+                cursor_style_for_mode(
+                    AppMode::Ins,
+                    self.cursor_normal_style,
+                    self.cursor_insert_style,
+                    self.cursor_select_style,
+                ),
+            );
+            return;
         }
 
         let (cursor_x, cursor_y) = state.cursor(area, self.block.as_ref());

@@ -27,11 +27,13 @@ pub(super) fn render_canvas_fields_with_options<T: CanvasTheme, F1>(
     current_field_idx: &usize,
     inputs: &[String],
     field_selectable_positions: &[Option<Vec<bool>>],
+    secondary_paint: &[FieldSecondaryPaint],
     field_diagnostics: &[Vec<RenderDiagnostic>],
     logical_field_indices: &[usize],
     logical_field_count: usize,
     theme: &T,
     highlight_state: &HighlightState,
+    half_open_selection: bool,
     current_cursor_pos: usize,
     current_mode: AppMode,
     get_display_value: F1,
@@ -136,7 +138,13 @@ where
             current_cursor_pos,
             wrap_width,
         );
-        let cursor_row = cursor_placement.row;
+        let cursor_row = secondary_paint
+            .get(*current_field_idx)
+            .and_then(|paint| paint.cursors.iter().max())
+            .map_or(cursor_placement.row, |&index| {
+                let (row, _) = crate::gui_utils::wrapped_cursor_position(&text, index, wrap_width);
+                cursor_placement.row.max(row)
+            });
         let rows = content_rows.max(cursor_row + 1);
         let max_rows = (area.height.saturating_sub(active_diagnostic_rows) as usize)
             .saturating_sub(*current_field_idx)
@@ -266,7 +274,7 @@ where
                     highlight_state,
                     field_selectable_positions.get(i).and_then(Option::as_deref),
                     theme,
-                    is_active,
+                    half_open_selection,
                 ),
             };
             let lines = crate::gui_utils::wrap_line_by_display_cols(
@@ -279,6 +287,17 @@ where
                 .alignment(Alignment::Left);
             f.render_widget(paragraph, input_row);
             active_field_input_rect = Some(input_row);
+            if let Some(paint) = secondary_paint.get(i) {
+                paint_secondary_cells(
+                    f.buffer_mut(),
+                    input_row,
+                    &typed_text,
+                    paint,
+                    field_selectable_positions.get(i).and_then(Option::as_deref),
+                    FieldCellLayout::Wrapped,
+                    theme,
+                );
+            }
 
             let cursor_x = input_row.x.saturating_add(cursor_placement.column);
             let cursor_y = input_row.y.saturating_add(cursor_placement.row);
@@ -314,7 +333,7 @@ where
                     highlight_state,
                     field_selectable_positions.get(i).and_then(Option::as_deref),
                     theme,
-                    is_active,
+                    half_open_selection,
                 );
 
                 if is_active {
@@ -454,6 +473,31 @@ where
         }
 
         f.render_widget(p, input_row);
+
+        if let Some(paint) = secondary_paint.get(i) {
+            let layout = if is_active {
+                FieldCellLayout::Line {
+                    h_scroll: h_scroll_for_cursor,
+                    left_offset: left_offset_for_cursor,
+                    indicator: matches!(opts.overflow, OverflowMode::Indicator(_)),
+                }
+            } else {
+                FieldCellLayout::Line {
+                    h_scroll: 0,
+                    left_offset: 0,
+                    indicator: matches!(opts.overflow, OverflowMode::Indicator(_)),
+                }
+            };
+            paint_secondary_cells(
+                f.buffer_mut(),
+                input_row,
+                &typed_text,
+                paint,
+                field_selectable_positions.get(i).and_then(Option::as_deref),
+                layout,
+                theme,
+            );
+        }
 
         if is_active {
             active_field_input_rect = Some(input_row);

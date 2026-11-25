@@ -12,13 +12,22 @@ use super::state::TextAreaSyntaxState;
 
 use crate::data_provider::DataProvider;
 use crate::gui_utils::{compute_h_scroll_with_padding, display_cols_up_to, display_width};
-use crate::textarea::state::{TextOverflowMode, count_wrapped_rows_indented};
+use crate::textarea::state::TextOverflowMode;
+use crate::textarea::widget::{
+    SecondaryPaint, char_selection_range, default_secondary_cursor_style,
+    default_secondary_selection_style, line_is_linewise_selected,
+    resolve_start_line_and_intra_indented, selection_style,
+};
 
 #[derive(Debug, Clone)]
 pub struct TextAreaSyntax<'a> {
     pub block: Option<Block<'a>>,
     pub style: Style,
     pub border_type: BorderType,
+    /// Highlight of the selections other than the primary one.
+    pub secondary_selection_style: Style,
+    /// Cell under the cursors other than the primary one.
+    pub secondary_cursor_style: Style,
 }
 
 impl<'a> Default for TextAreaSyntax<'a> {
@@ -31,6 +40,8 @@ impl<'a> Default for TextAreaSyntax<'a> {
             ),
             style: Style::default(),
             border_type: BorderType::Rounded,
+            secondary_selection_style: default_secondary_selection_style(),
+            secondary_cursor_style: default_secondary_cursor_style(),
         }
     }
 }
@@ -44,6 +55,12 @@ impl<'a> TextAreaSyntax<'a> {
         self.style = style;
         self
     }
+    /// Styles for the selections and cursors other than the primary one.
+    pub fn secondary_styles(mut self, selection: Style, cursor: Style) -> Self {
+        self.secondary_selection_style = selection;
+        self.secondary_cursor_style = cursor;
+        self
+    }
     pub fn border_type(mut self, ty: BorderType) -> Self {
         self.border_type = ty;
         if let Some(b) = &mut self.block {
@@ -51,39 +68,6 @@ impl<'a> TextAreaSyntax<'a> {
         }
         self
     }
-}
-
-fn resolve_start_line_and_intra_indented(state: &TextAreaSyntaxState, inner: Rect) -> (usize, u16) {
-    let provider = state.textarea.core.data_provider();
-    let total = provider.line_count();
-
-    if total == 0 {
-        return (0, 0);
-    }
-
-    let wrap = matches!(state.textarea.overflow_mode, TextOverflowMode::Wrap);
-    let width = inner.width;
-    let target_vis = state.textarea.scroll_y;
-
-    if !wrap {
-        let start = (target_vis as usize).min(total);
-        return (start, 0);
-    }
-
-    let indent = state.textarea.wrap_indent_cols;
-
-    let mut acc: u16 = 0;
-    for i in 0..total {
-        let s = provider.field_value(i);
-        let rows = count_wrapped_rows_indented(s, width, indent);
-        if acc.saturating_add(rows) > target_vis {
-            let intra = target_vis.saturating_sub(acc);
-            return (i, intra);
-        }
-        acc = acc.saturating_add(rows);
-    }
-
-    (total.saturating_sub(1), 0)
 }
 
 fn prepend_line_prefix(mut line: Line<'static>, prefix: String) -> Line<'static> {
@@ -104,19 +88,28 @@ fn active_search_match_style() -> Style {
         .add_modifier(Modifier::BOLD)
 }
 
-fn chunks_with_search_highlights(
+/// Overlay search matches, the primary selection and the secondary
+/// selections/cursors on a highlighted line.
+fn chunks_with_overlays(
     chunks: &[StyledChunk],
     line_idx: usize,
     state: &TextAreaSyntaxState,
-) -> Vec<StyledChunk> {
-    let matches = state.textarea.search_matches_in_line(line_idx);
-    if matches.is_empty() {
-        return chunks.to_vec();
+    paint: &SecondaryPaint,
+) -> (Vec<StyledChunk>, Option<Style>) {
+    let textarea = &state.textarea;
+    let matches = textarea.search_matches_in_line(line_idx);
+    let line_len = chunks.iter().map(|chunk| chunk.text.chars().count()).sum();
+    let linewise = line_is_linewise_selected(textarea, line_idx);
+    let selection = char_selection_range(textarea, line_idx, line_len);
+    let secondary = paint.line(line_idx);
+    if matches.is_empty() && !linewise && selection.is_none() && secondary.is_empty() {
+        return (chunks.to_vec(), None);
     }
 
-    let active = state.textarea.active_search_match();
+    let active = textarea.active_search_match();
     let search_style = search_match_style();
     let active_style = active_search_match_style();
+    let selected = selection_style();
     let mut out = Vec::new();
     let mut char_idx = 0;
 
@@ -125,7 +118,13 @@ fn chunks_with_search_highlights(
         let mut current_style: Option<Style> = None;
 
         for ch in chunk.text.chars() {
-            let style = if active
+            let style = if let Some(style) = secondary.style_at(char_idx) {
+                style
+            } else if linewise
+                || selection.is_some_and(|(start, end)| char_idx >= start && char_idx <= end)
+            {
+                selected
+            } else if active
                 .map(|m| m.line == line_idx && char_idx >= m.start && char_idx < m.end)
                 .unwrap_or(false)
             {
@@ -162,7 +161,10 @@ fn chunks_with_search_highlights(
         }
     }
 
-    out
+    let past_end = secondary
+        .style_past_end(line_len)
+        .or_else(|| (line_len == 0 && (linewise || selection == Some((0, 0)))).then_some(selected));
+    (out, past_end)
 }
 
 impl<'a> StatefulWidget for TextAreaSyntax<'a> {
@@ -186,7 +188,12 @@ impl<'a> StatefulWidget for TextAreaSyntax<'a> {
         let provider = state.textarea.core.data_provider();
         let total = provider.line_count();
 
-        let (start, intra) = resolve_start_line_and_intra_indented(state, content);
+        let (start, intra) = resolve_start_line_and_intra_indented(&state.textarea, content);
+        let paint = SecondaryPaint::new(
+            &state.textarea.core,
+            self.secondary_selection_style,
+            self.secondary_cursor_style,
+        );
 
         let mut display_lines: Vec<Line> = Vec::new();
 
@@ -209,7 +216,13 @@ impl<'a> StatefulWidget for TextAreaSyntax<'a> {
                 let s = provider.field_value(i);
 
                 let chunks = state.engine.highlight_line_cached(i, s, provider);
-                let chunks = chunks_with_search_highlights(&chunks, i, state);
+                let (mut chunks, past_end) = chunks_with_overlays(&chunks, i, state, &paint);
+                if let Some(style) = past_end {
+                    chunks.push(StyledChunk {
+                        text: " ".into(),
+                        style,
+                    });
+                }
 
                 let lines = wrap_chunks_indented(&chunks, content.width, indent);
                 let skip = if i == start { intra as usize } else { 0 };
@@ -230,7 +243,7 @@ impl<'a> StatefulWidget for TextAreaSyntax<'a> {
                 let s = provider.field_value(i);
 
                 let chunks = state.engine.highlight_line_cached(i, s, provider);
-                let chunks = chunks_with_search_highlights(&chunks, i, state);
+                let (chunks, past_end) = chunks_with_overlays(&chunks, i, state, &paint);
 
                 let fits = display_width(s) <= content.width;
                 let start_cols = if i == state.textarea.current_field() {
@@ -250,15 +263,18 @@ impl<'a> StatefulWidget for TextAreaSyntax<'a> {
 
                 if let TextOverflowMode::Indicator { ch } = state.textarea.overflow_mode {
                     let prefix = state.textarea.line_number_prefix(i, true);
-                    display_lines.push(prepend_line_prefix(
-                        clip_chunks_window_with_indicator_padded(
-                            &chunks,
-                            content.width,
-                            ch,
-                            start_cols,
-                        ),
-                        prefix,
-                    ));
+                    let mut line = clip_chunks_window_with_indicator_padded(
+                        &chunks,
+                        content.width,
+                        ch,
+                        start_cols,
+                    );
+                    if let Some(style) = past_end
+                        && line.width() < usize::from(content.width)
+                    {
+                        line.spans.push(Span::styled(" ", style));
+                    }
+                    display_lines.push(prepend_line_prefix(line, prefix));
                 }
             }
         }
@@ -268,5 +284,15 @@ impl<'a> StatefulWidget for TextAreaSyntax<'a> {
             .style(self.style);
 
         p.render(inner, buf);
+
+        #[cfg(feature = "keybindings")]
+        if let Some(prompt) = state.textarea.pending_prompt() {
+            crate::gui_utils::render_prompt(
+                prompt,
+                content,
+                buf,
+                Style::default().fg(Color::Black).bg(Color::Green),
+            );
+        }
     }
 }

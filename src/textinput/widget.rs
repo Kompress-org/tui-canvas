@@ -33,6 +33,8 @@ pub struct TextInput<'a, P: TextInputDataProvider = TextInputProvider> {
     pub(crate) cursor_normal_style: Style,
     pub(crate) cursor_insert_style: Style,
     pub(crate) cursor_select_style: Style,
+    pub(crate) secondary_selection_style: Style,
+    pub(crate) secondary_cursor_style: Style,
     pub(crate) border_type: BorderType,
     #[cfg(feature = "field-wrap")]
     pub(crate) wrap: bool,
@@ -56,6 +58,8 @@ impl<'a, P: TextInputDataProvider> Default for TextInput<'a, P> {
             cursor_normal_style: Style::default().fg(Color::Black).bg(Color::White),
             cursor_insert_style: Style::default().fg(Color::Black).bg(Color::Green),
             cursor_select_style: Style::default().fg(Color::Black).bg(Color::Blue),
+            secondary_selection_style: Style::default().fg(Color::White).bg(Color::Blue),
+            secondary_cursor_style: Style::default().fg(Color::Black).bg(Color::Cyan),
             border_type: BorderType::Rounded,
             #[cfg(feature = "field-wrap")]
             wrap: false,
@@ -90,6 +94,13 @@ impl<'a, P: TextInputDataProvider> TextInput<'a, P> {
         self.cursor_normal_style = normal;
         self.cursor_insert_style = insert;
         self.cursor_select_style = select;
+        self
+    }
+
+    /// Styles for the selections and cursors other than the primary one.
+    pub fn secondary_styles(mut self, selection: Style, cursor: Style) -> Self {
+        self.secondary_selection_style = selection;
+        self.secondary_cursor_style = cursor;
         self
     }
 
@@ -143,27 +154,58 @@ impl<'a, P: TextInputDataProvider> StatefulWidget for TextInput<'a, P> {
         let _ = state.take_edited_flag();
         let text = state.current_display_text_for_render();
         let suggestion = state.suggestion_suffix();
+        let selection = match state.core().ui_state().selection_state() {
+            SelectionState::Characterwise { anchor } if suggestion.is_none() => Some(*anchor),
+            _ => None,
+        };
+        let fits = wrap || display_width(&text) <= inner.width;
+        let start_cols = if wrap || (fits && selection.is_some()) {
+            0
+        } else if fits {
+            state.h_scroll
+        } else {
+            let cursor_cols = display_cols_up_to(&text, state.display_cursor_position());
+            let (target_h, _) =
+                compute_h_scroll_with_padding(cursor_cols, display_width(&text), inner.width);
+            target_h.max(state.h_scroll)
+        };
 
         let line = if text.is_empty() && suggestion.is_none() {
             Line::from(Span::raw(state.placeholder.clone().unwrap_or_default()))
-        } else if suggestion.is_some()
-            || !matches!(
-                state.core().ui_state().selection_state(),
-                SelectionState::Characterwise { .. }
-            )
-        {
+        } else if let Some((_, anchor_char)) = selection {
+            let anchor_char = state.core().display_position_for_field(0, anchor_char);
+            let cursor_pos = state.display_cursor_position();
+            let text_len = text.chars().count();
+
+            let start = anchor_char.min(cursor_pos).min(text_len);
+            let inclusive = !state.core().ui_state.selection_half_open;
+            let end = anchor_char
+                .max(cursor_pos)
+                .saturating_add(usize::from(inclusive))
+                .min(text_len);
+
+            let before: String = text.chars().take(start).collect();
+            let highlighted: String = text.chars().skip(start).take(end - start).collect();
+            let after: String = text.chars().skip(end).collect();
+            let full_line = Line::from(vec![
+                Span::styled(before, self.style),
+                Span::styled(highlighted, self.highlight_style),
+                Span::styled(after, self.style),
+            ]);
+
+            if fits {
+                full_line
+            } else {
+                clip_line_with_indicator_padded(
+                    full_line,
+                    inner.width,
+                    state.overflow_indicator,
+                    start_cols,
+                )
+            }
+        } else {
             // Plain text rendering (with optional suggestion) when there is no
             // active characterwise selection.
-            let fits = wrap || display_width(&text) <= inner.width;
-            let start_cols = if fits {
-                state.h_scroll
-            } else {
-                let cursor_cols = display_cols_up_to(&text, state.display_cursor_position());
-                let (target_h, _) =
-                    compute_h_scroll_with_padding(cursor_cols, display_width(&text), inner.width);
-                target_h.max(state.h_scroll)
-            };
-
             if wrap {
                 let mut spans = vec![Span::styled(text.clone(), self.style)];
                 if let Some(suggestion) = suggestion {
@@ -188,66 +230,6 @@ impl<'a, P: TextInputDataProvider> StatefulWidget for TextInput<'a, P> {
                     start_cols,
                 )
             }
-        } else {
-            // Characterwise selection is active: render with highlighting.
-            let SelectionState::Characterwise { anchor } =
-                state.core().ui_state().selection_state()
-            else {
-                unreachable!()
-            };
-            let (_, anchor_char) = *anchor;
-            let cursor_pos = state.display_cursor_position();
-            let text_len = text.chars().count();
-
-            let start = anchor_char.min(cursor_pos).min(text_len);
-            let end = anchor_char.max(cursor_pos).min(text_len);
-
-            let fits = wrap || display_width(&text) <= inner.width;
-            let start_cols = if fits {
-                state.h_scroll
-            } else {
-                let cursor_cols = display_cols_up_to(&text, cursor_pos);
-                let (target_h, _) =
-                    compute_h_scroll_with_padding(cursor_cols, display_width(&text), inner.width);
-                target_h.max(state.h_scroll)
-            };
-
-            let full_line = if start == end {
-                // Single-char anchor at cursor (e.g. Helix primary selection):
-                // highlight just the cursor character.
-                let before: String = text.chars().take(start).collect();
-                let highlighted: String = text.chars().skip(start).take(1).collect();
-                let after: String = text.chars().skip(start + 1).collect();
-                Line::from(vec![
-                    Span::styled(before, self.style),
-                    Span::styled(highlighted, self.highlight_style),
-                    Span::styled(after, self.style),
-                ])
-            } else {
-                let before: String = text.chars().take(start).collect();
-                let highlighted: String = text
-                    .chars()
-                    .skip(start)
-                    .take(end.saturating_sub(start) + 1)
-                    .collect();
-                let after: String = text.chars().skip(end + 1).collect();
-                Line::from(vec![
-                    Span::styled(before, self.style),
-                    Span::styled(highlighted, self.highlight_style),
-                    Span::styled(after, self.style),
-                ])
-            };
-
-            if fits {
-                full_line
-            } else {
-                clip_line_with_indicator_padded(
-                    full_line,
-                    inner.width,
-                    state.overflow_indicator,
-                    start_cols,
-                )
-            }
         };
 
         #[cfg(feature = "field-wrap")]
@@ -264,6 +246,24 @@ impl<'a, P: TextInputDataProvider> StatefulWidget for TextInput<'a, P> {
             .style(self.style);
 
         p.render(inner, buf);
+
+        self.paint_secondaries(state, &text, inner, start_cols, wrap, buf);
+
+        #[cfg(feature = "keybindings")]
+        if let Some(prompt) = state.pending_prompt() {
+            crate::gui_utils::render_prompt(
+                prompt,
+                inner,
+                buf,
+                cursor_style_for_mode(
+                    AppMode::Ins,
+                    self.cursor_normal_style,
+                    self.cursor_insert_style,
+                    self.cursor_select_style,
+                ),
+            );
+            return;
+        }
 
         let (cursor_x, cursor_y) = if wrap {
             #[cfg(feature = "field-wrap")]
@@ -294,6 +294,66 @@ impl<'a, P: TextInputDataProvider> StatefulWidget for TextInput<'a, P> {
                     self.cursor_insert_style,
                     self.cursor_select_style,
                 ));
+            }
+        }
+    }
+}
+
+#[cfg(feature = "gui")]
+impl<'a, P: TextInputDataProvider> TextInput<'a, P> {
+    /// Paint the secondary selections and cursors over the rendered text,
+    /// using the same horizontal scroll as the primary cursor.
+    fn paint_secondaries(
+        &self,
+        state: &TextInputState<P>,
+        text: &str,
+        inner: Rect,
+        start_cols: u16,
+        wrap: bool,
+        buf: &mut Buffer,
+    ) {
+        let paints = crate::form::render::secondary_paint_for_fields(state.core(), &[0]);
+        let Some(paint) = paints.first().filter(|paint| !paint.is_empty()) else {
+            return;
+        };
+        if inner.width == 0 || inner.height == 0 {
+            return;
+        }
+        let left_cols = u16::from(start_cols > 0);
+        let len = text.chars().count();
+        let positions = if wrap {
+            Vec::new()
+        } else {
+            crate::gui_utils::clipped_char_positions(text, inner.width, start_cols, left_cols, true)
+        };
+        let cell = |index: usize| -> Option<(u16, u16)> {
+            #[cfg(feature = "field-wrap")]
+            if wrap {
+                let (row, col) =
+                    crate::gui_utils::wrapped_cursor_position(text, index, inner.width);
+                return (row < inner.height && col < inner.width)
+                    .then(|| (inner.x + col, inner.y + row));
+            }
+            let _ = wrap;
+            Some((inner.x + positions[index.min(len)]?, inner.y))
+        };
+        for &(from, to) in &paint.selected {
+            for index in from..to.min(len) {
+                if let Some(pos) = cell(index)
+                    && let Some(cell) = buf.cell_mut(pos)
+                {
+                    cell.set_style(self.secondary_selection_style);
+                }
+            }
+        }
+        for &index in &paint.cursors {
+            if let Some(pos) = cell(index)
+                && let Some(cell) = buf.cell_mut(pos)
+            {
+                if index >= len {
+                    cell.set_symbol(" ");
+                }
+                cell.set_style(self.secondary_cursor_style);
             }
         }
     }

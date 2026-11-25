@@ -99,6 +99,7 @@ impl<P: TextInputDataProvider> TextInputState<P> {
         self.form.ui_state.current_field = 0;
         let cursor = self.current_text().chars().count();
         self.form.set_cursor_raw(cursor);
+        self.form.clear_secondary_cursors();
         self.clear_suggestion_suffix();
         self.h_scroll = 0;
     }
@@ -230,13 +231,14 @@ impl<P: TextInputDataProvider> TextInputState<P> {
         }
     }
 
-    /// Text, cursor, and mode — what a key must change to count as an edit.
+    /// Text, cursors, and mode — what a key must change to count as an edit.
     #[cfg(feature = "keybindings")]
-    fn key_effect_snapshot(&self) -> (String, usize, AppMode) {
+    fn key_effect_snapshot(&self) -> (String, usize, AppMode, crate::SelectionSet) {
         (
             self.current_text().to_string(),
             self.cursor_position(),
             self.form.mode(),
+            self.form.selections(),
         )
     }
 
@@ -346,15 +348,21 @@ impl<P: TextInputDataProvider> TextInputState<P> {
         } else {
             area
         };
-        let cursor_cols = self.current_cursor_cols();
-        let total_cols = display_width(&self.current_display_text_for_render());
+        #[cfg(feature = "keybindings")]
+        if let Some(prompt) = self.pending_prompt() {
+            return crate::gui_utils::prompt_cursor_position(prompt, inner);
+        }
+        let text = self.current_display_text_for_render();
+        let cursor_cols = display_cols_up_to(&text, self.display_cursor_position());
+        let total_cols = display_width(&text);
         if total_cols <= inner.width {
             return (inner.x.saturating_add(cursor_cols), inner.y);
         }
         let left_cols = if self.h_scroll > 0 { 1 } else { 0 };
+        let h_scroll = crate::gui_utils::display_scroll_boundary(text.chars(), self.h_scroll);
 
         let mut x_off_visible = cursor_cols
-            .saturating_sub(self.h_scroll)
+            .saturating_sub(h_scroll)
             .saturating_add(left_cols);
 
         let limit = inner
@@ -374,6 +382,10 @@ impl<P: TextInputDataProvider> TextInputState<P> {
         } else {
             area
         };
+        #[cfg(feature = "keybindings")]
+        if let Some(prompt) = self.pending_prompt() {
+            return crate::gui_utils::prompt_cursor_position(prompt, inner);
+        }
         let text = self.current_display_text_for_render();
         let (row, column) = crate::gui_utils::wrapped_cursor_position(
             &text,
@@ -391,8 +403,12 @@ impl<P: TextInputDataProvider> TextInputState<P> {
             content.push_str(suggestion);
         }
         let content_rows = crate::gui_utils::wrapped_row_count(&content, width);
-        let (cursor_row, _) =
-            crate::gui_utils::wrapped_cursor_position(&text, self.display_cursor_position(), width);
+        let selections = self.core().selections();
+        let last_cursor = selections
+            .secondary()
+            .map(|range| self.core().display_position_for_field(0, range.head.col))
+            .fold(self.display_cursor_position(), usize::max);
+        let (cursor_row, _) = crate::gui_utils::wrapped_cursor_position(&text, last_cursor, width);
         content_rows.max(cursor_row.saturating_add(1))
     }
 

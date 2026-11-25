@@ -40,6 +40,7 @@ impl EditorSequence {
             || behavior.vim().has_count()
             || behavior.vim().has_pending_operator()
             || behavior.pending().is_waiting()
+            || behavior.prompt.is_some()
     }
 
     pub(crate) fn hints(
@@ -60,6 +61,7 @@ impl EditorSequence {
         behavior.vim_mut().reset_count();
         behavior.vim_mut().clear_pending_operator();
         behavior.pending_mut().cancel();
+        behavior.prompt = None;
     }
 }
 

@@ -31,6 +31,7 @@ use crate::DataProvider;
 use crate::canvas::modes::AppMode;
 use crate::editor::EditorCore;
 pub(crate) use crate::editor::rows::RowModel;
+pub(crate) use register::register_insert_text;
 pub(crate) use view::TextView;
 
 impl<D: DataProvider> EditorCore<D> {

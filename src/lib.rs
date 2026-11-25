@@ -116,7 +116,7 @@ pub use phone_number::{
 pub use textform::{TextFormEventOutcome, TextFormState};
 
 pub use canvas::modes::{AppMode, ParseAppModeError};
-pub use canvas::state::{CanvasStatus, EditorState};
+pub use canvas::state::{CanvasStatus, EditorState, Position, SelectionRange, SelectionSet};
 
 pub use canvas::actions::{ActionResult, CanvasAction};
 

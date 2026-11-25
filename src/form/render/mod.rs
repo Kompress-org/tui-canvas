@@ -20,6 +20,7 @@ use cursor::*;
 use diagnostics::*;
 use fields::*;
 use highlight::*;
+pub(crate) use highlight::{FieldSecondaryPaint, secondary_paint_for_fields};
 pub use options::{CanvasDisplayOptions, OverflowMode};
 use text::*;
 
@@ -104,7 +105,7 @@ fn render_canvas_with_options_inner<T: CanvasTheme, D: DataProvider>(
     #[cfg(not(feature = "suggestions"))]
     let active_completion: Option<String> = None;
 
-    render_canvas_with_highlight_and_options(
+    let rect = render_canvas_with_highlight_and_options(
         f,
         area,
         editor,
@@ -113,7 +114,16 @@ fn render_canvas_with_options_inner<T: CanvasTheme, D: DataProvider>(
         active_completion,
         opts,
         draw_cursor,
-    )
+    );
+
+    // The inline selection prompt (`s`, `S`, `K`, `Alt-K`) takes the last
+    // row while it is open.
+    #[cfg(feature = "keybindings")]
+    if let Some(prompt) = editor.pending_prompt() {
+        crate::gui_utils::render_prompt(prompt, area, f.buffer_mut(), theme.cursor_insert());
+    }
+
+    rect
 }
 
 fn render_canvas_with_highlight_and_options<T: CanvasTheme, D: DataProvider>(
@@ -163,6 +173,8 @@ fn render_canvas_with_highlight_and_options<T: CanvasTheme, D: DataProvider>(
         return None;
     }
 
+    let secondary_paint = secondary_paint_for_fields(editor, &visible_fields);
+
     #[cfg(feature = "validation-diagnostics")]
     let field_diagnostics = visible_fields
         .iter()
@@ -198,11 +210,13 @@ fn render_canvas_with_highlight_and_options<T: CanvasTheme, D: DataProvider>(
         &current_field_idx,
         &inputs,
         &field_selectable_positions,
+        &secondary_paint,
         &field_diagnostics,
         &visible_fields,
         field_count,
         theme,
         highlight_state,
+        ui_state.selection_half_open,
         editor.display_cursor_position(),
         editor.mode(),
         |field_idx| editor.display_text_for_field(visible_fields[field_idx]),

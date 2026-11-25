@@ -7,7 +7,8 @@
 # this preset under a modal `textmode-vim` build).
 #
 # Notes / limitations of the current engine (tracked for later phases):
-#   - Multi-cursor (Ctrl+D, Ctrl+Alt+Up/Down) is not implemented yet.
+#   - Multi-cursor: Ctrl+D selects the word / next occurrence, Ctrl+Alt+Up/Down
+#     add a cursor above / below, Esc drops the extra cursors.
 #   - IntelliSense accept (Tab/Enter while the popup is open) needs
 #     context-sensitive handling; only trigger + navigate are bound here.
 #
@@ -18,6 +19,10 @@
 
 [ins]
 mode = "ins"
+# Multiple cursors
+copy_selection_on_next_line = ["Ctrl+Alt+Down"]
+copy_selection_on_prev_line = ["Ctrl+Alt+Up"]
+select_next_occurrence = ["Ctrl+d"]
 
 # --- Caret movement ---
 move_left = ["Left"]
@@ -78,6 +83,10 @@ exit = ["esc"]
 
 [nor]
 mode = "nor"
+# Multiple cursors
+copy_selection_on_next_line = ["Ctrl+Alt+Down"]
+copy_selection_on_prev_line = ["Ctrl+Alt+Up"]
+select_next_occurrence = ["Ctrl+d"]
 move_left = ["Left", "h"]
 move_right = ["Right", "l"]
 move_up = ["Up", "k"]

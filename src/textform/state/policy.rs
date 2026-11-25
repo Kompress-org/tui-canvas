@@ -112,7 +112,25 @@ pub(super) fn textform_action_policy(action: &CanvasKeyAction) -> TextFormAction
         | MoveHalfPageUp
         | MoveHalfPageDown
         | MovePageUp
-        | MovePageDown => TextFormActionPolicy::ProductHandled,
+        | MovePageDown
+        // Multi-cursor commands, run on the whole selection set by
+        // `EditorCore::dispatch_multicursor_action`.
+        | CopySelectionOnNextLine
+        | CopySelectionOnPrevLine
+        | KeepPrimarySelection
+        | RemovePrimarySelection
+        | RotateSelectionPrev
+        | RotateSelectionNext
+        | RotateSelectionContentsBackward
+        | RotateSelectionContentsForward
+        | SplitSelectionOnNewlines
+        | AlignSelections
+        | SelectRegex
+        | SplitSelection
+        | KeepSelections
+        | RemoveSelections
+        | SelectNextOccurrence
+        | EnterHighlightModeBlockwise => TextFormActionPolicy::ProductHandled,
 
         JoinLineBelow | JoinLineBelowSelectSpace | AddNewlineAbove | AddNewlineBelow
         | ViewCenter | ViewTop | ViewBottom | ViewScrollDown | ViewScrollUp | MoveLineUp | MoveLineDown | DuplicateLineUp | DuplicateLineDown => {

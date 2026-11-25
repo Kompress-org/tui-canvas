@@ -135,6 +135,11 @@ impl<D: DataProvider> EditorCore<D> {
     /// Returns Some((field_index, query)) if suggestions can be triggered, None otherwise.
     #[cfg(feature = "suggestions")]
     pub fn trigger_suggestions(&mut self) -> Option<(usize, String)> {
+        // Suggestions complete one cursor's text; with several cursors there
+        // is no single query.
+        if self.has_multiple_cursors() {
+            return None;
+        }
         let idx = self.current_field();
         let query = self.current_suggestion_query()?;
         let query_text = query.query.clone();
@@ -199,6 +204,12 @@ impl<D: DataProvider> EditorCore<D> {
     /// This is called automatically when entering insert mode or changing text.
     #[cfg(feature = "suggestions")]
     pub fn check_suggestion_trigger(&mut self) {
+        if self.has_multiple_cursors() {
+            if self.is_suggestions_open() {
+                self.dismiss_suggestions();
+            }
+            return;
+        }
         let idx = self.current_field();
         if !self.field_supports_suggestions(idx) {
             if self.is_suggestions_open() {

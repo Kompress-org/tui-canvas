@@ -33,7 +33,10 @@ pub(crate) enum InsertOp {
     Char(char),
     Enter,
     Tab,
-    RegisterText(String),
+    RegisterText {
+        joined: String,
+        entries: Vec<String>,
+    },
 }
 
 impl InsertOp {
@@ -77,10 +80,6 @@ pub(crate) struct RepeatState {
 }
 
 impl RepeatState {
-    pub(crate) fn is_recording_insert(&self) -> bool {
-        self.insert.is_some()
-    }
-
     /// Whether an editing op in `mode` still needs a before/after text check.
     /// Once an insert session has already recorded a change, subsequent ops
     /// inside the same session do not need to diff the buffer again.

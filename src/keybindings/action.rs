@@ -171,9 +171,50 @@ canvas_key_actions! {
     SelectLineEnd => "select_line_end",
     SelectDocStart => "select_doc_start",
     SelectDocEnd => "select_doc_end",
+    // Multi-cursor: spawning, combining and reshaping selections.
+    CopySelectionOnNextLine => "copy_selection_on_next_line",
+    CopySelectionOnPrevLine => "copy_selection_on_prev_line",
+    KeepPrimarySelection => "keep_primary_selection",
+    RemovePrimarySelection => "remove_primary_selection",
+    RotateSelectionPrev => "rotate_selection_prev",
+    RotateSelectionNext => "rotate_selection_next",
+    RotateSelectionContentsBackward => "rotate_selection_contents_backward",
+    RotateSelectionContentsForward => "rotate_selection_contents_forward",
+    SplitSelectionOnNewlines => "split_selection_on_newlines",
+    AlignSelections => "align_selections",
+    SelectRegex => "select_regex",
+    SplitSelection => "split_selection",
+    KeepSelections => "keep_selections",
+    RemoveSelections => "remove_selections",
+    SelectNextOccurrence => "select_next_occurrence",
+    EnterHighlightModeBlockwise => "enter_highlight_mode_blockwise",
 }
 
 impl CanvasKeyAction {
+    /// Whether the action works on the whole selection set at once (spawning,
+    /// combining or reshaping cursors) instead of being run once per cursor.
+    pub fn is_multi_cursor_command(&self) -> bool {
+        matches!(
+            self,
+            Self::CopySelectionOnNextLine
+                | Self::CopySelectionOnPrevLine
+                | Self::KeepPrimarySelection
+                | Self::RemovePrimarySelection
+                | Self::RotateSelectionPrev
+                | Self::RotateSelectionNext
+                | Self::RotateSelectionContentsBackward
+                | Self::RotateSelectionContentsForward
+                | Self::SplitSelectionOnNewlines
+                | Self::AlignSelections
+                | Self::SelectRegex
+                | Self::SplitSelection
+                | Self::KeepSelections
+                | Self::RemoveSelections
+                | Self::SelectNextOccurrence
+                | Self::EnterHighlightModeBlockwise
+        )
+    }
+
     /// Human-readable text for this action, in the same terse lowercase style as
     /// [`CanvasAction::description`]. Actions that map to a `CanvasAction`
     /// delegate to it so the two cannot drift; the rest — the modal editing verbs
@@ -267,6 +308,22 @@ impl CanvasKeyAction {
             Self::UnindentSelection => "unindent selection",
             Self::YankLine => "yank line",
             Self::YankSelection => "yank selection",
+            Self::CopySelectionOnNextLine => "add cursor on next line",
+            Self::CopySelectionOnPrevLine => "add cursor on previous line",
+            Self::KeepPrimarySelection => "keep only the primary selection",
+            Self::RemovePrimarySelection => "remove the primary selection",
+            Self::RotateSelectionPrev => "make the previous selection primary",
+            Self::RotateSelectionNext => "make the next selection primary",
+            Self::RotateSelectionContentsBackward => "rotate selection contents backward",
+            Self::RotateSelectionContentsForward => "rotate selection contents forward",
+            Self::SplitSelectionOnNewlines => "split selections into lines",
+            Self::AlignSelections => "align selections",
+            Self::SelectRegex => "select regex matches in selections",
+            Self::SplitSelection => "split selections on regex",
+            Self::KeepSelections => "keep selections matching regex",
+            Self::RemoveSelections => "remove selections matching regex",
+            Self::SelectNextOccurrence => "add next occurrence to selections",
+            Self::EnterHighlightModeBlockwise => "visual block mode",
             // Everything else is a canvas action under another name, so it
             // borrows the prose that already exists there.
             other => other
@@ -327,7 +384,10 @@ impl CanvasKeyAction {
             | Self::MoveLineDown
             | Self::DuplicateLineUp
             | Self::DuplicateLineDown
-            | Self::CutLine => true,
+            | Self::CutLine
+            | Self::RotateSelectionContentsBackward
+            | Self::RotateSelectionContentsForward
+            | Self::AlignSelections => true,
 
             Self::MoveLeft
             | Self::MoveRight
@@ -403,7 +463,20 @@ impl CanvasKeyAction {
             | Self::ViewTop
             | Self::ViewBottom
             | Self::ViewScrollDown
-            | Self::ViewScrollUp => false,
+            | Self::ViewScrollUp
+            | Self::CopySelectionOnNextLine
+            | Self::CopySelectionOnPrevLine
+            | Self::KeepPrimarySelection
+            | Self::RemovePrimarySelection
+            | Self::RotateSelectionPrev
+            | Self::RotateSelectionNext
+            | Self::SplitSelectionOnNewlines
+            | Self::SelectRegex
+            | Self::SplitSelection
+            | Self::KeepSelections
+            | Self::RemoveSelections
+            | Self::SelectNextOccurrence
+            | Self::EnterHighlightModeBlockwise => false,
         }
     }
 
@@ -534,6 +607,22 @@ impl CanvasKeyAction {
             | Self::AddNewlineAbove
             | Self::AddNewlineBelow => return None,
             Self::EnterDecider => return None,
+            Self::CopySelectionOnNextLine
+            | Self::CopySelectionOnPrevLine
+            | Self::KeepPrimarySelection
+            | Self::RemovePrimarySelection
+            | Self::RotateSelectionPrev
+            | Self::RotateSelectionNext
+            | Self::RotateSelectionContentsBackward
+            | Self::RotateSelectionContentsForward
+            | Self::SplitSelectionOnNewlines
+            | Self::AlignSelections
+            | Self::SelectRegex
+            | Self::SplitSelection
+            | Self::KeepSelections
+            | Self::RemoveSelections
+            | Self::SelectNextOccurrence
+            | Self::EnterHighlightModeBlockwise => return None,
         })
     }
 }

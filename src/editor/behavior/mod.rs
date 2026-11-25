@@ -10,6 +10,7 @@ pub(crate) use paradigm::KeybindingParadigm;
 pub(crate) use pending::{
     CaseChange, CharFind, HelixFind, HelixPending, LiteralCommand, PendingCharState, VimPending,
 };
+pub use pending::{PendingPrompt, PromptKind};
 #[cfg(feature = "keybindings")]
 pub(crate) use repeat::{CountedAction, EditCommand, InsertOp, RepeatCommand};
 pub(crate) use vim::VimBehaviorState;
@@ -23,6 +24,7 @@ pub(crate) struct EditorBehaviorState {
     yank: YankBehaviorState,
     paradigm: KeybindingParadigm,
     pending: PendingCharState,
+    pub(crate) prompt: Option<PendingPrompt>,
     #[cfg(feature = "keybindings")]
     pub(crate) repeat: repeat::RepeatState,
 }

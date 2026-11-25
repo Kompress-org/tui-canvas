@@ -158,3 +158,36 @@ impl PendingCharState {
         self.vim_pending = None;
     }
 }
+
+/// What an inline [`PendingPrompt`] does with its pattern on `Enter`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PromptKind {
+    /// Helix `s`: select every regex match inside the selections.
+    SelectRegex,
+    /// Helix `S`: split the selections on regex matches.
+    SplitSelection,
+    /// Helix `K`: keep the selections that match the regex.
+    KeepSelections,
+    /// Helix `Alt-K`: remove the selections that match the regex.
+    RemoveSelections,
+}
+
+impl PromptKind {
+    /// The prompt label shown before the typed pattern.
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::SelectRegex => "select:",
+            Self::SplitSelection => "split:",
+            Self::KeepSelections => "keep:",
+            Self::RemoveSelections => "remove:",
+        }
+    }
+}
+
+/// A one-line prompt owned by the editor itself (no command line needed):
+/// typed chars append, `Backspace` deletes, `Enter` runs, `Esc` cancels.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PendingPrompt {
+    pub kind: PromptKind,
+    pub input: String,
+}

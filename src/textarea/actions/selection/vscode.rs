@@ -12,6 +12,7 @@
 #[cfg(feature = "keybindings")]
 use crate::{
     canvas::state::SelectionState,
+    editor::features::history::EditKind,
     textarea::{TextAreaDataProvider, TextAreaState},
 };
 
@@ -93,7 +94,7 @@ impl<P: TextAreaDataProvider> TextAreaState<P> {
 
     /// Delete the active selection (without yanking) and clear it. Returns
     /// `true` when something was deleted.
-    pub(crate) fn vscode_delete_selection(&mut self) -> bool {
+    pub(crate) fn vscode_delete_selection(&mut self, kind: EditKind) -> bool {
         let Some((start, end)) = self.vscode_region_endpoints() else {
             self.vscode_clear_selection();
             return false;
@@ -104,8 +105,7 @@ impl<P: TextAreaDataProvider> TextAreaState<P> {
             return false;
         }
 
-        self.core
-            .record_checkpoint(crate::editor::features::history::EditKind::Delete);
+        self.core.record_checkpoint(kind);
 
         if start.0 == end.0 {
             let new_line: String = content[start.0]
@@ -123,6 +123,7 @@ impl<P: TextAreaDataProvider> TextAreaState<P> {
 
         self.core.data_provider_mut().restore_content(&content);
         let _ = self.transition_to_field(start.0);
+        self.core.history_last_kind = self.core.history_enabled.then_some(kind);
         self.set_cursor_position(start.1);
         self.vscode_clear_selection();
         #[cfg(feature = "gui")]

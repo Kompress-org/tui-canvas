@@ -1,5 +1,6 @@
 [nor]
 mode = "nor"
+enter_highlight_mode_blockwise = ["Ctrl+v"]
 repeat_last_edit = ["."]
 view_center = ["z+z"]
 view_top = ["z+t"]
@@ -84,6 +85,10 @@ select = ["Enter"]
 
 [sel]
 mode = "sel"
+enter_highlight_mode_blockwise = ["Ctrl+v"]
+# Visual block: insert before / append after the block on every row.
+enter_edit_mode_line_start = ["I"]
+enter_edit_mode_line_end = ["A"]
 select_text_object_inner = ["i"]
 select_text_object_around = ["a"]
 exit = ["esc"]

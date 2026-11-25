@@ -22,6 +22,15 @@ pub trait CanvasTheme {
     fn input_active(&self) -> Style;
     /// Text selection highlight (characterwise and linewise).
     fn selection(&self) -> Style;
+    /// Highlight of every selection except the primary one.
+    fn secondary_selection(&self) -> Style {
+        Style::default().fg(Color::White).bg(Color::Blue)
+    }
+    /// Cell under every cursor except the primary one (the primary keeps the
+    /// terminal cursor).
+    fn secondary_cursor(&self) -> Style {
+        Style::default().fg(Color::Black).bg(Color::Cyan)
+    }
     /// Background for the row containing the primary cursor.
     fn cursorline(&self) -> Style;
     /// Inline completion / ghost text shown after the cursor.

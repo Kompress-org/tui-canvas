@@ -64,6 +64,7 @@ impl<D: DataProvider> EditorCore<D> {
             self.ui_state.ideal_cursor_column = preserved_column;
         }
         self.ui_state.selection = SelectionState::None;
+        self.clear_secondary_cursors();
 
         #[cfg(feature = "suggestions")]
         self.dismiss_suggestions();

@@ -8,6 +8,7 @@ use crate::{
         behavior::{
             CountedAction, EditCommand, InsertOp, KeybindingParadigm, RepeatCommand, VimOperator,
         },
+        multicursor,
         rows::RowModel,
         text_edit::pending::pending_literal,
     },
@@ -59,6 +60,12 @@ pub(crate) fn handle_product_key_event<P: KeybindingProduct>(
     product: &mut P,
     stroke: KeyStroke,
 ) -> KeyEventOutcome {
+    // The inline selection prompt (`s`, `S`, `K`, `Alt-K`) owns every key
+    // until it is confirmed or cancelled.
+    if product.core().behavior_state.prompt.is_some() {
+        return multicursor::prompt_key(product, &stroke);
+    }
+
     // A command waiting for a literal char (`f`, `t`, `r`, …) owns the
     // next key. Any non-char key (`Esc`) cancels it.
     if product.core().has_pending_char() {
@@ -195,6 +202,15 @@ pub(crate) fn handle_product_key_event<P: KeybindingProduct>(
     product.core_mut().behavior_state.vim_mut().reset_count();
     product.clear_unmatched_pending();
 
+    if mode == AppMode::Nor
+        && matches!(stroke.code, KeyCode::Esc)
+        && product.core().keybinding_paradigm() == KeybindingParadigm::Vim
+        && product.core().has_multiple_cursors()
+    {
+        product.core_mut().clear_secondary_cursors();
+        return KeyEventOutcome::Consumed(None);
+    }
+
     if mode == AppMode::Ins {
         match stroke.code {
             KeyCode::Tab => {
@@ -236,14 +252,17 @@ fn resolve_action<P: KeybindingProduct>(product: &P, binding: CountedAction) -> 
                 motion: binding,
             }
         }
-    } else if core.mode() == AppMode::Ins
-        && core.behavior_state.repeat.is_recording_insert()
-        && binding.action == CanvasKeyAction::InsertRegister
-    {
-        let text = core
-            .yank_register_insert_text(product.row_model())
-            .unwrap_or_default();
-        return InsertOp::RegisterText(text);
+    } else if core.mode() == AppMode::Ins && binding.action == CanvasKeyAction::InsertRegister {
+        let model = product.row_model();
+        let register = core.behavior_state.yank();
+        return InsertOp::RegisterText {
+            joined: core.yank_register_insert_text(model).unwrap_or_default(),
+            entries: register
+                .entries()
+                .iter()
+                .map(|entry| crate::editor::text_edit::register_insert_text(entry, model))
+                .collect(),
+        };
     } else {
         EditCommand::Action(binding)
     };
@@ -316,16 +335,32 @@ impl TextBeforeEdit {
     }
 }
 
+/// Run `op` for every cursor: once when there is a single cursor, once per
+/// cursor through the multi-cursor engine otherwise.
 #[cfg(feature = "keybindings")]
 fn execute_op<P: KeybindingProduct>(product: &mut P, op: &InsertOp) -> KeyEventOutcome {
+    if let Some(outcome) = multicursor::intercept(product, op, execute_op_single) {
+        return outcome;
+    }
+    if product.core().has_multiple_cursors()
+        || product.core().ui_state.block_append_column.is_some()
+    {
+        return multicursor::execute_batched(product, op, execute_op_single);
+    }
+    execute_op_single(product, op)
+}
+
+/// Run `op` for the single loaded cursor.
+#[cfg(feature = "keybindings")]
+fn execute_op_single<P: KeybindingProduct>(product: &mut P, op: &InsertOp) -> KeyEventOutcome {
     match op {
         InsertOp::Command(command) => execute_command(product, command),
         InsertOp::Char(ch) => product.handle_plain_insert_char(*ch),
         InsertOp::Enter => product.handle_insert_enter(),
         InsertOp::Tab => product.handle_insert_tab(),
-        InsertOp::RegisterText(text) => {
+        InsertOp::RegisterText { joined, .. } => {
             let model = product.row_model();
-            if product.core_mut().insert_register_text(text, model) {
+            if product.core_mut().insert_register_text(joined, model) {
                 product.note_text_edited();
             }
             KeyEventOutcome::Consumed(None)
@@ -404,7 +439,10 @@ fn dispatch_action<P: KeybindingProduct>(
                 binding.action,
                 CanvasKeyAction::OpenLineAbove | CanvasKeyAction::OpenLineBelow
             ));
-    if edits_current_field && product.core().current_field_is_computed() {
+    if edits_current_field
+        && !binding.action.is_multi_cursor_command()
+        && product.core().current_field_is_computed()
+    {
         product.clear_unmatched_pending();
         return KeyEventOutcome::Consumed(None);
     }
@@ -436,12 +474,12 @@ fn repeat_last_edit<P: KeybindingProduct>(product: &mut P, count: usize) -> KeyE
         }
         match &command {
             RepeatCommand::Edit(command) if core.mode() == AppMode::Nor => {
-                execute_command(product, command);
+                execute_op(product, &InsertOp::Command(command.clone()));
             }
             RepeatCommand::Insert(session)
                 if core.mode() == AppMode::Nor || core.mode() == session.start_mode =>
             {
-                execute_command(product, &session.entry);
+                execute_op(product, &InsertOp::Command(session.entry.clone()));
                 for op in &session.ops {
                     if product.core().mode() != AppMode::Ins {
                         break 'repeat;
@@ -449,7 +487,9 @@ fn repeat_last_edit<P: KeybindingProduct>(product: &mut P, count: usize) -> KeyE
                     execute_op(product, op);
                 }
                 if product.core().mode() == AppMode::Ins {
-                    let _ = product.core_mut().exit_edit_mode();
+                    product.core_mut().for_each_cursor(|core| {
+                        let _ = core.exit_edit_mode();
+                    });
                 }
                 if product.core().mode() != AppMode::Nor {
                     break;
