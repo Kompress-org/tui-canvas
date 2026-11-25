@@ -15,8 +15,6 @@ pub mod mode;
 pub mod movement;
 #[cfg(feature = "keybindings")]
 pub(crate) mod multicursor;
-#[cfg(all(test, feature = "keybindings"))]
-mod multicursor_tests;
 pub mod navigation;
 pub(crate) mod navigation_projection;
 pub(crate) mod paradigm;

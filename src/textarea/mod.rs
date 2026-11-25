@@ -9,6 +9,8 @@ pub mod provider;
 pub mod state;
 
 #[cfg(feature = "gui")]
+pub(crate) mod secondary;
+#[cfg(feature = "gui")]
 pub mod widget;
 
 #[cfg(feature = "syntect")]

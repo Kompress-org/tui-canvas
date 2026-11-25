@@ -10,6 +10,7 @@ mod diagnostics;
 mod fields;
 mod highlight;
 mod options;
+mod secondary;
 mod text;
 
 #[cfg(test)]
@@ -20,8 +21,9 @@ use cursor::*;
 use diagnostics::*;
 use fields::*;
 use highlight::*;
-pub(crate) use highlight::{FieldSecondaryPaint, secondary_paint_for_fields};
 pub use options::{CanvasDisplayOptions, OverflowMode};
+use secondary::*;
+pub(crate) use secondary::{FieldSecondaryPaint, secondary_paint_for_fields};
 use text::*;
 
 use ratatui::{Frame, layout::Rect, widgets::Block};

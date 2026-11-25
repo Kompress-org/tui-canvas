@@ -6,6 +6,7 @@
 
 pub mod actions;
 pub mod modes;
+pub mod selection;
 pub mod state;
 
 #[cfg(feature = "gui")]

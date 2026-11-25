@@ -12,11 +12,13 @@ use super::state::TextAreaSyntaxState;
 
 use crate::data_provider::DataProvider;
 use crate::gui_utils::{compute_h_scroll_with_padding, display_cols_up_to, display_width};
+use crate::textarea::secondary::{
+    SecondaryPaint, default_secondary_cursor_style, default_secondary_selection_style,
+};
 use crate::textarea::state::TextOverflowMode;
 use crate::textarea::widget::{
-    SecondaryPaint, char_selection_range, default_secondary_cursor_style,
-    default_secondary_selection_style, line_is_linewise_selected,
-    resolve_start_line_and_intra_indented, selection_style,
+    char_selection_range, line_is_linewise_selected, resolve_start_line_and_intra_indented,
+    selection_style,
 };
 
 #[derive(Debug, Clone)]
