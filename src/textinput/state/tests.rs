@@ -324,7 +324,7 @@ mod tier_one {
     use crate::keybindings::BuiltinCanvasKeybindingPreset::{self, Helix, Vim};
     use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 
-    fn editor(
+    pub(super) fn editor(
         text: &str,
         preset: BuiltinCanvasKeybindingPreset,
     ) -> TextInputState<TextInputProvider> {
@@ -333,7 +333,7 @@ mod tier_one {
         editor
     }
 
-    fn press(editor: &mut TextInputState<TextInputProvider>, keys: &str) {
+    pub(super) fn press(editor: &mut TextInputState<TextInputProvider>, keys: &str) {
         for ch in keys.chars() {
             editor.handle_key_event(KeyEvent::new(KeyCode::Char(ch), KeyModifiers::NONE));
         }
@@ -520,5 +520,76 @@ mod tier_one {
         assert_eq!(modeless.input(plain(KeyCode::Char('i'))), Handled);
         assert_eq!(modeless.text(), "i");
         assert_eq!(modeless.input(plain(KeyCode::Enter)), Submitted);
+    }
+}
+
+#[cfg(all(feature = "keybindings", feature = "crossterm"))]
+mod tier_two {
+    use super::{
+        TextInputProvider, TextInputState,
+        tier_one::{editor, press},
+    };
+    use crate::keybindings::BuiltinCanvasKeybindingPreset::{Helix, Vim};
+
+    fn tier_two_text(state: &TextInputState<TextInputProvider>) -> String {
+        state.text()
+    }
+
+    mod shared {
+        include!("../../editor/text_edit/parity_tests.rs");
+    }
+
+    use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
+
+    #[test]
+    fn helix_normal_escape_is_consumed() {
+        let mut state = editor("abc", Helix);
+        let outcome = state.handle_key_event(KeyEvent::new(KeyCode::Esc, KeyModifiers::NONE));
+        assert!(matches!(
+            outcome,
+            crate::keybindings::KeyEventOutcome::Consumed(None)
+        ));
+    }
+
+    #[test]
+    fn helix_find_without_a_match_stays_in_input() {
+        for keys in ["fz", "tz"] {
+            let mut state = editor("abc", Helix);
+            press(&mut state, keys);
+            assert_eq!((state.current_field(), state.cursor_position()), (0, 0));
+            assert!(!state.is_sequence_pending());
+        }
+    }
+
+    #[test]
+    fn replace_enter_preserves_fixed_rows() {
+        for preset in [Helix, Vim] {
+            let mut state = editor("abc", preset);
+            state.set_cursor_position(1);
+            press(&mut state, "r");
+            state.handle_key_event(KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE));
+            assert_eq!(tier_two_text(&state), "abc", "{preset:?}");
+            assert!(!state.is_sequence_pending());
+        }
+    }
+
+    #[test]
+    fn insert_delete_stops_at_field_boundaries() {
+        use KeyModifiers as Mod;
+        for (preset, keys, key, modifiers) in [
+            (Helix, "i", KeyCode::Char('w'), Mod::CONTROL),
+            (Helix, "i", KeyCode::Char('u'), Mod::CONTROL),
+            (Helix, "i", KeyCode::Backspace, Mod::ALT),
+            (Helix, "A", KeyCode::Char('k'), Mod::CONTROL),
+            (Helix, "A", KeyCode::Char('d'), Mod::ALT),
+            (Helix, "A", KeyCode::Delete, Mod::ALT),
+            (Vim, "i", KeyCode::Char('w'), Mod::CONTROL),
+            (Vim, "i", KeyCode::Char('u'), Mod::CONTROL),
+        ] {
+            let mut state = editor("abc", preset);
+            press(&mut state, keys);
+            state.handle_key_event(KeyEvent::new(key, modifiers));
+            assert_eq!(tier_two_text(&state), "abc", "{preset:?} {key:?}");
+        }
     }
 }

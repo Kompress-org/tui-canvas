@@ -3,7 +3,6 @@
 use crate::{
     canvas::modes::AppMode,
     keybindings::{CanvasKeyAction, KeyEventOutcome},
-    textarea::actions::selection::helix::{HelixCase, HelixPending},
     textarea::{TextAreaDataProvider, TextAreaState},
 };
 
@@ -19,6 +18,10 @@ impl<P: TextAreaDataProvider> TextAreaState<P> {
         if matches!(action, CanvasKeyAction::JoinLineBelow) {
             self.join_lines_below_helix(count);
             return KeyEventOutcome::Consumed(None);
+        }
+
+        if let Some(outcome) = self.dispatch_pure_edit_action(action, count) {
+            return outcome;
         }
 
         if let Some(outcome) = self.dispatch_shared_textarea_key_action(action, count) {
@@ -87,44 +90,8 @@ impl<P: TextAreaDataProvider> TextAreaState<P> {
                 self.search_prev_helix(count);
                 KeyEventOutcome::Consumed(None)
             }
-            CanvasKeyAction::SelectAll => {
-                self.select_all_helix();
-                KeyEventOutcome::Consumed(None)
-            }
-            CanvasKeyAction::FlipSelections => {
-                self.core.flip_selection_helix();
-                KeyEventOutcome::Consumed(None)
-            }
-            CanvasKeyAction::SwitchCase => {
-                self.switch_case_selection_helix(HelixCase::Toggle);
-                KeyEventOutcome::Consumed(None)
-            }
-            CanvasKeyAction::SwitchToLowercase => {
-                self.switch_case_selection_helix(HelixCase::Lower);
-                KeyEventOutcome::Consumed(None)
-            }
-            CanvasKeyAction::SwitchToUppercase => {
-                self.switch_case_selection_helix(HelixCase::Upper);
-                KeyEventOutcome::Consumed(None)
-            }
-            CanvasKeyAction::TrimSelections => {
-                self.trim_selection_helix();
-                KeyEventOutcome::Consumed(None)
-            }
-            CanvasKeyAction::GotoFirstNonWhitespace => {
-                self.goto_first_nonwhitespace_helix();
-                KeyEventOutcome::Consumed(None)
-            }
             CanvasKeyAction::SearchSelection => {
                 self.search_selection_helix();
-                KeyEventOutcome::Consumed(None)
-            }
-            CanvasKeyAction::EnsureSelectionForward => {
-                self.ensure_selection_forward_helix();
-                KeyEventOutcome::Consumed(None)
-            }
-            CanvasKeyAction::MatchBrackets => {
-                self.match_brackets_helix();
                 KeyEventOutcome::Consumed(None)
             }
             CanvasKeyAction::IndentSelection => {
@@ -133,74 +100,6 @@ impl<P: TextAreaDataProvider> TextAreaState<P> {
             }
             CanvasKeyAction::UnindentSelection => {
                 self.unindent_selection_helix(count);
-                KeyEventOutcome::Consumed(None)
-            }
-            CanvasKeyAction::IncrementNumber => {
-                self.change_number_helix(1, count);
-                KeyEventOutcome::Consumed(None)
-            }
-            CanvasKeyAction::DecrementNumber => {
-                self.change_number_helix(-1, count);
-                KeyEventOutcome::Consumed(None)
-            }
-            CanvasKeyAction::FindNextChar => {
-                self.set_helix_pending(HelixPending::Find {
-                    till: false,
-                    forward: true,
-                });
-                KeyEventOutcome::Consumed(None)
-            }
-            CanvasKeyAction::FindPrevChar => {
-                self.set_helix_pending(HelixPending::Find {
-                    till: false,
-                    forward: false,
-                });
-                KeyEventOutcome::Consumed(None)
-            }
-            CanvasKeyAction::TillNextChar => {
-                self.set_helix_pending(HelixPending::Find {
-                    till: true,
-                    forward: true,
-                });
-                KeyEventOutcome::Consumed(None)
-            }
-            CanvasKeyAction::TillPrevChar => {
-                self.set_helix_pending(HelixPending::Find {
-                    till: true,
-                    forward: false,
-                });
-                KeyEventOutcome::Consumed(None)
-            }
-            CanvasKeyAction::ReplaceChar => {
-                self.set_helix_pending(HelixPending::Replace);
-                KeyEventOutcome::Consumed(None)
-            }
-            CanvasKeyAction::RepeatLastFind => {
-                self.repeat_last_find_helix();
-                KeyEventOutcome::Consumed(None)
-            }
-            CanvasKeyAction::SurroundAdd => {
-                self.set_helix_pending(HelixPending::SurroundAdd);
-                KeyEventOutcome::Consumed(None)
-            }
-            CanvasKeyAction::SurroundDelete => {
-                self.set_helix_pending(HelixPending::SurroundDelete);
-                KeyEventOutcome::Consumed(None)
-            }
-            CanvasKeyAction::SurroundReplace => {
-                self.set_helix_pending(HelixPending::SurroundReplaceFrom);
-                KeyEventOutcome::Consumed(None)
-            }
-            CanvasKeyAction::DeleteWordBackward => {
-                self.delete_word_backward_helix();
-                KeyEventOutcome::Consumed(None)
-            }
-            CanvasKeyAction::DeleteToLineStart => {
-                self.delete_to_line_start_helix();
-                KeyEventOutcome::Consumed(None)
-            }
-            CanvasKeyAction::DeleteWordForward => {
-                self.delete_word_forward_helix();
                 KeyEventOutcome::Consumed(None)
             }
             CanvasKeyAction::ClearSearch => {

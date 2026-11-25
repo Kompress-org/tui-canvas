@@ -48,7 +48,33 @@ pub(super) fn textform_action_policy(action: &CanvasKeyAction) -> TextFormAction
         | ExitEditMode
         | EnterHighlightMode
         | EnterHighlightModeLinewise
-        | ExitHighlightMode => TextFormActionPolicy::SharedCore,
+        | ExitHighlightMode
+        // Pure text edits shared with the text area through
+        // `EditorCore::dispatch_pure_edit_action`, scoped to the current field.
+        | SelectAll
+        | FlipSelections
+        | SwitchCase
+        | SwitchToLowercase
+        | SwitchToUppercase
+        | TrimSelections
+        | GotoFirstNonWhitespace
+        | EnsureSelectionForward
+        | MatchBrackets
+        | IncrementNumber
+        | DecrementNumber
+        | FindNextChar
+        | FindPrevChar
+        | TillNextChar
+        | TillPrevChar
+        | ReplaceChar
+        | RepeatLastFind
+        | RepeatLastFindReverse
+        | SurroundAdd
+        | SurroundDelete
+        | SurroundReplace
+        | DeleteWordBackward
+        | DeleteToLineStart
+        | DeleteWordForward => TextFormActionPolicy::SharedCore,
 
         NextField
         | PrevField
@@ -74,13 +100,13 @@ pub(super) fn textform_action_policy(action: &CanvasKeyAction) -> TextFormAction
         | ChangeSelectionNoYank
         | YankSelection
         | CollapseSelection
-        | FlipSelections
         | ExtendLineBelow
         | ExtendToLineBounds
         | MoveHalfPageUp
         | MoveHalfPageDown
         | MovePageUp
-        | MovePageDown => TextFormActionPolicy::ProductHandled,
+        | MovePageDown
+        | ClearSearch => TextFormActionPolicy::ProductHandled,
 
         JoinLineBelow | MoveLineUp | MoveLineDown | DuplicateLineUp | DuplicateLineDown => {
             TextFormActionPolicy::StructuralNoOp
@@ -89,33 +115,9 @@ pub(super) fn textform_action_policy(action: &CanvasKeyAction) -> TextFormAction
         EnterDecider
         | SearchNext
         | SearchPrev
-        | SelectAll
-        | SwitchCase
-        | SwitchToLowercase
-        | SwitchToUppercase
-        | TrimSelections
-        | GotoFirstNonWhitespace
         | SearchSelection
-        | EnsureSelectionForward
-        | MatchBrackets
         | IndentSelection
         | UnindentSelection
-        | IncrementNumber
-        | DecrementNumber
-        | FindNextChar
-        | FindPrevChar
-        | TillNextChar
-        | TillPrevChar
-        | ReplaceChar
-        | RepeatLastFind
-        | RepeatLastFindReverse
-        | SurroundAdd
-        | SurroundDelete
-        | SurroundReplace
-        | DeleteWordBackward
-        | DeleteToLineStart
-        | DeleteWordForward
-        | ClearSearch
         | SelectLeft
         | SelectRight
         | SelectUp

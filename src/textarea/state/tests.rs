@@ -1971,7 +1971,7 @@ mod tier_one {
     use crate::keybindings::BuiltinCanvasKeybindingPreset::{self, Helix, Vim};
     use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 
-    fn editor(
+    pub(super) fn editor(
         text: &str,
         preset: BuiltinCanvasKeybindingPreset,
     ) -> TextAreaState<TextAreaProvider> {
@@ -1980,7 +1980,7 @@ mod tier_one {
         editor
     }
 
-    fn press(editor: &mut TextAreaState<TextAreaProvider>, keys: &str) {
+    pub(super) fn press(editor: &mut TextAreaState<TextAreaProvider>, keys: &str) {
         for ch in keys.chars() {
             editor.handle_key_event(KeyEvent::new(KeyCode::Char(ch), KeyModifiers::NONE));
         }
@@ -2166,6 +2166,145 @@ mod tier_one {
                     assert_eq!(editor.text().lines().count(), text.lines().count());
                 }
             }
+        }
+    }
+}
+
+#[cfg(all(feature = "keybindings", feature = "crossterm"))]
+mod tier_two {
+    use super::{
+        TextAreaProvider, TextAreaState,
+        tier_one::{editor, press},
+    };
+    use crate::canvas::modes::AppMode;
+    use crate::keybindings::BuiltinCanvasKeybindingPreset::{Helix, Vim};
+
+    fn tier_two_text(state: &TextAreaState<TextAreaProvider>) -> String {
+        state.text()
+    }
+
+    mod shared {
+        include!("../../editor/text_edit/parity_tests.rs");
+    }
+
+    use crate::canvas::state::SelectionState;
+    use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
+
+    #[test]
+    fn helix_find_crosses_lines_and_accepts_enter() {
+        for (keys, column) in [("fz", 2), ("tz", 1)] {
+            let mut state = editor("abc\nxxz", Helix);
+            press(&mut state, keys);
+            assert_eq!(
+                (state.current_field(), state.cursor_position()),
+                (1, column),
+                "{keys}"
+            );
+        }
+
+        for (keys, column) in [("vxfz", 2), ("vxtz", 1)] {
+            let mut state = editor("abc\nxxz", Helix);
+            state.set_cursor_position(1);
+            press(&mut state, keys);
+            assert_eq!(
+                (state.current_field(), state.cursor_position()),
+                (1, column),
+                "{keys}"
+            );
+            assert!(matches!(
+                state.selection_state(),
+                SelectionState::Characterwise { anchor: (0, 0) }
+            ));
+        }
+
+        let mut state = editor("abc\nxxz\nend", Helix);
+        press(&mut state, "f");
+        state.handle_key_event(KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE));
+        assert_eq!((state.current_field(), state.cursor_position()), (0, 2));
+        state.handle_key_event(KeyEvent::new(KeyCode::Char('.'), KeyModifiers::ALT));
+        assert_eq!((state.current_field(), state.cursor_position()), (1, 2));
+        assert!(!state.is_sequence_pending());
+    }
+
+    #[cfg(feature = "commandline")]
+    #[test]
+    fn pending_find_takes_colon_before_command_line() {
+        let mut state = editor("a:b", Helix);
+        state.use_default_commandline();
+        press(&mut state, "f:");
+        assert_eq!(state.cursor_position(), 1);
+        assert!(!state.is_sequence_pending());
+        assert_eq!(state.mode(), AppMode::Nor);
+        assert!(!state.commandline().unwrap().state().is_active());
+    }
+
+    #[test]
+    fn helix_document_selection_and_multiline_replacement() {
+        let mut state = editor("ab\ncde", Helix);
+        press(&mut state, "%");
+        assert_eq!((state.current_field(), state.cursor_position()), (1, 2));
+        assert!(matches!(
+            state.selection_state(),
+            SelectionState::Characterwise { anchor: (0, 0) }
+        ));
+        press(&mut state, "rx");
+        assert_eq!(state.text(), "xx\nxxx");
+    }
+
+    #[test]
+    fn replace_enter_splits_textarea_line() {
+        for preset in [Helix, Vim] {
+            let mut state = editor("abc", preset);
+            state.set_cursor_position(1);
+            press(&mut state, "r");
+            state.handle_key_event(KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE));
+            assert_eq!(state.text(), "a\nc", "{preset:?}");
+            assert!(!state.is_sequence_pending());
+        }
+    }
+
+    #[test]
+    fn helix_trim_multiline_backward_selection() {
+        let mut state = editor(" \n  abc\n def  \n ", Helix);
+        press(&mut state, "%");
+        state.handle_key_event(KeyEvent::new(KeyCode::Char(';'), KeyModifiers::ALT));
+        press(&mut state, "_");
+        assert_eq!((state.current_field(), state.cursor_position()), (1, 2));
+        assert!(matches!(
+            state.selection_state(),
+            SelectionState::Characterwise { anchor: (2, 3) }
+        ));
+        assert_eq!(state.text(), " \n  abc\n def  \n ");
+    }
+
+    #[test]
+    fn helix_surround_finds_outer_pair_across_lines() {
+        for (keys, expected) in [("md(", "a\n (b)\n c"), ("mr({", "{a\n (b)\n c}")] {
+            let mut state = editor("(a\n (b)\n c)", Helix);
+            state.move_down();
+            state.move_down();
+            state.set_cursor_position(1);
+            press(&mut state, keys);
+            assert_eq!(state.text(), expected, "{keys}");
+        }
+    }
+
+    #[test]
+    fn helix_insert_delete_joins_neighboring_lines() {
+        use KeyModifiers as Mod;
+        for (keys, key, modifiers) in [
+            ("ji", KeyCode::Char('w'), Mod::CONTROL),
+            ("ji", KeyCode::Char('u'), Mod::CONTROL),
+            ("ji", KeyCode::Backspace, Mod::ALT),
+            ("A", KeyCode::Char('k'), Mod::CONTROL),
+            ("A", KeyCode::Char('d'), Mod::ALT),
+            ("A", KeyCode::Delete, Mod::ALT),
+        ] {
+            let mut state = editor("abc\ndef", Helix);
+            press(&mut state, keys);
+            state.handle_key_event(KeyEvent::new(key, modifiers));
+            assert_eq!(state.text(), "abcdef", "{keys} {key:?}");
+            assert_eq!((state.current_field(), state.cursor_position()), (0, 3));
         }
     }
 }

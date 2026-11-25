@@ -3,9 +3,9 @@
 use crate::{
     canvas::modes::AppMode,
     canvas::state::SelectionState,
-    editor::behavior::{VimOperator, VimPendingOperator},
+    editor::behavior::{VimOperator, VimPending, VimPendingOperator},
+    editor::{product::KeybindingProduct, rows::RowModel},
     keybindings::{CanvasKeyAction, KeyEventOutcome},
-    textarea::actions::selection::vim::VimPending,
     textarea::{TextAreaDataProvider, TextAreaState},
 };
 
@@ -58,22 +58,6 @@ impl<P: TextAreaDataProvider> TextAreaState<P> {
             });
     }
 
-    fn field_len_vim(&self, field: usize) -> usize {
-        self.core.data_provider().field_value(field).chars().count()
-    }
-
-    /// The position one character before `pos`, crossing into the previous
-    /// field's last character when at a line start. `None` at the very start.
-    fn dec_position_vim(&self, pos: (usize, usize)) -> Option<(usize, usize)> {
-        if pos.1 > 0 {
-            Some((pos.0, pos.1 - 1))
-        } else if pos.0 > 0 {
-            Some((pos.0 - 1, self.field_len_vim(pos.0 - 1).saturating_sub(1)))
-        } else {
-            None
-        }
-    }
-
     /// A motion key arrived while an operator was pending. Resolve the operated
     /// range and apply the operator, or cancel on an invalid key.
     pub(crate) fn apply_operator_motion_vim(
@@ -104,7 +88,7 @@ impl<P: TextAreaDataProvider> TextAreaState<P> {
         }
 
         // `f`/`t`/`F`/`T` need a character: re-arm the pending char and keep the
-        // operator armed. The capture in `handle_key_event` finishes the operator
+        // operator armed. The shared literal capture finishes the operator
         // once the character moves the cursor.
         let pending_find = match action {
             CanvasKeyAction::FindNextChar => Some((false, true)),
@@ -114,7 +98,7 @@ impl<P: TextAreaDataProvider> TextAreaState<P> {
             _ => None,
         };
         if let Some((till, forward)) = pending_find {
-            self.set_vim_pending(VimPending::Find {
+            self.core.arm_vim_pending(VimPending::Find {
                 till,
                 forward,
                 count: total,
@@ -127,10 +111,8 @@ impl<P: TextAreaDataProvider> TextAreaState<P> {
             CanvasKeyAction::RepeatLastFind | CanvasKeyAction::RepeatLastFindReverse
         ) {
             self.core.behavior_state.vim_mut().clear_pending_operator();
-            if let Some(find) = self.vim_last_find {
-                let reverse = matches!(action, CanvasKeyAction::RepeatLastFindReverse);
-                let forward = if reverse { !find.forward } else { find.forward };
-                self.repeat_last_find_vim(reverse, total);
+            let reverse = matches!(action, CanvasKeyAction::RepeatLastFindReverse);
+            if let Some(forward) = self.core.repeat_last_find_vim(reverse, total) {
                 self.finish_operator_charwise_vim(pending.operator, pending.anchor, forward);
             }
             return KeyEventOutcome::Consumed(None);
@@ -194,7 +176,7 @@ impl<P: TextAreaDataProvider> TextAreaState<P> {
                 // of the current line in Vim.
                 if forward_word && stalled {
                     let field = self.current_field();
-                    let len = self.field_len_vim(field);
+                    let len = self.core.row_len(field);
                     if len > 0 {
                         self.core.ui_state.set_cursor(len - 1, len, false);
                         inclusive = true;
@@ -202,7 +184,9 @@ impl<P: TextAreaDataProvider> TextAreaState<P> {
                 }
 
                 self.core.behavior_state.vim_mut().clear_pending_operator();
-                self.finish_operator_charwise_vim(pending.operator, pending.anchor, inclusive);
+                if self.core.cursor_pair() != pending.anchor {
+                    self.finish_operator_charwise_vim(pending.operator, pending.anchor, inclusive);
+                }
                 KeyEventOutcome::Consumed(None)
             }
             MotionKind::Unsupported => {
@@ -213,52 +197,18 @@ impl<P: TextAreaDataProvider> TextAreaState<P> {
     }
 
     /// Apply the operator to the characterwise span between `anchor` and the
-    /// current cursor. `inclusive` controls whether the character at the far end
-    /// is part of the range.
+    /// cursor, via the shared editor implementation.
     pub(crate) fn finish_operator_charwise_vim(
         &mut self,
         operator: VimOperator,
         anchor: (usize, usize),
         inclusive: bool,
     ) {
-        let cursor = (self.current_field(), self.cursor_position());
-        if cursor == anchor {
-            return; // the motion didn't move — nothing to operate on
-        }
-
-        let (lo, mut hi) = if anchor <= cursor {
-            (anchor, cursor)
-        } else {
-            (cursor, anchor)
-        };
-        if !inclusive {
-            match self.dec_position_vim(hi) {
-                Some(p) if p >= lo => hi = p,
-                _ => return, // exclusive range collapsed to nothing
-            }
-        }
-
-        self.core.ui_state.selection = SelectionState::Characterwise { anchor: lo };
-        let _ = self.transition_to_field(hi.0);
-        let len = self.field_len_vim(hi.0);
-        self.core.ui_state.set_cursor(hi.1, len, false);
-
-        match operator {
-            VimOperator::Delete => {
-                self.delete_selection_once(true);
-                self.core.ui_state.selection = SelectionState::None;
-            }
-            VimOperator::Yank => {
-                self.yank_selection();
-                let _ = self.transition_to_field(lo.0);
-                self.set_cursor_position(lo.1);
-                self.core.ui_state.selection = SelectionState::None;
-            }
-            VimOperator::Change => {
-                self.delete_selection_once(true);
-                self.core.ui_state.selection = SelectionState::None;
-                self.enter_edit_mode_vim();
-            }
+        if self
+            .core
+            .finish_operator_charwise_vim(operator, anchor, inclusive, RowModel::Dynamic)
+        {
+            self.note_text_edited();
         }
     }
 

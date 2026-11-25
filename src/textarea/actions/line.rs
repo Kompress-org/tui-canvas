@@ -22,6 +22,14 @@ impl<P: TextAreaDataProvider> TextAreaState<P> {
         let line_len = current.chars().count();
 
         if cursor >= line_len {
+            // Insert-mode `Ctrl-k` at the end of a line joins the next one.
+            #[cfg(feature = "keybindings")]
+            if self.mode() == AppMode::Ins && self.core.join_rows_dynamic(line_idx) {
+                #[cfg(feature = "gui")]
+                {
+                    self.edited_this_frame = true;
+                }
+            }
             return;
         }
 

@@ -1,16 +1,18 @@
 // src/textarea/actions/dispatch.rs
 #[cfg(feature = "keybindings")]
-use crossterm::event::{KeyCode, KeyEvent, KeyEventKind, KeyModifiers};
+use crossterm::event::KeyEvent;
 
 #[cfg(all(feature = "keybindings", feature = "commandline"))]
 use crate::commandline::CommandLineEventOutcome;
 
+#[cfg(all(feature = "keybindings", feature = "commandline"))]
+use crate::canvas::modes::AppMode;
 #[cfg(feature = "keybindings")]
 use crate::{
-    canvas::modes::AppMode,
     editor::{
         behavior::KeybindingParadigm,
         product::{KeybindingProduct, handle_product_key_event},
+        rows::RowModel,
     },
     keybindings::{CanvasKeyAction, KeyEventOutcome},
     textarea::{TextAreaDataProvider, TextAreaState},
@@ -19,73 +21,19 @@ use crate::{
 #[cfg(feature = "keybindings")]
 impl<P: TextAreaDataProvider> TextAreaState<P> {
     pub fn handle_key_event(&mut self, evt: KeyEvent) -> KeyEventOutcome {
-        // A Helix command (`f`, `t`, `r`, …) waiting for a literal character
-        // captures the next key before anything else routes it.
-        if self.core.keybinding_paradigm().is_helix() {
-            if let Some(pending) = self.helix_pending {
-                if evt.kind != KeyEventKind::Press {
-                    return KeyEventOutcome::Consumed(None);
-                }
-                self.helix_pending = None;
-                if let KeyCode::Char(ch) = evt.code {
-                    if !evt.modifiers.contains(KeyModifiers::CONTROL)
-                        && !evt.modifiers.contains(KeyModifiers::ALT)
-                    {
-                        self.resolve_helix_pending(pending, ch);
-                    }
-                }
-                // Esc or any non-character key simply cancels.
-                return KeyEventOutcome::Consumed(None);
-            }
-        }
-
-        // Vim's `f`/`t`/`r` likewise capture the next literal character.
-        if self.core.keybinding_paradigm() == KeybindingParadigm::Vim {
-            if let Some(pending) = self.vim_pending {
-                if evt.kind != KeyEventKind::Press {
-                    return KeyEventOutcome::Consumed(None);
-                }
-                self.vim_pending = None;
-                let mut resolved = false;
-                if let KeyCode::Char(ch) = evt.code {
-                    if !evt.modifiers.contains(KeyModifiers::CONTROL)
-                        && !evt.modifiers.contains(KeyModifiers::ALT)
-                    {
-                        self.resolve_vim_pending(pending, ch);
-                        resolved = true;
-                    }
-                }
-
-                // If the pending char was a find motion delimiting an operator
-                // (`dfx`, `dtx`), apply the operator now that the cursor moved;
-                // `f`/`t` are inclusive, `F`/`T` exclusive (inclusive == forward).
-                if let Some(op) = self.core.behavior_state.vim().pending_operator() {
-                    self.core.behavior_state.vim_mut().clear_pending_operator();
-                    if resolved {
-                        if let crate::textarea::actions::selection::vim::VimPending::Find {
-                            forward,
-                            ..
-                        } = pending
-                        {
-                            self.finish_operator_charwise_vim(op.operator, op.anchor, forward);
-                        }
-                    }
-                }
-                // Esc or any non-character key simply cancels.
-                return KeyEventOutcome::Consumed(None);
-            }
-        }
-
         #[cfg(feature = "commandline")]
         {
-            let should_route_commandline = self
-                .commandline
-                .as_ref()
-                .map(|commandline| {
-                    commandline.state().is_active()
-                        || matches!(self.mode(), AppMode::Nor | AppMode::Sel)
-                })
-                .unwrap_or(false);
+            // A command waiting for a literal char (`f`, `r`, …) owns the next
+            // key, so `:` or `/` there is a literal, not a command line.
+            let should_route_commandline = !self.core.has_pending_char()
+                && self
+                    .commandline
+                    .as_ref()
+                    .map(|commandline| {
+                        commandline.state().is_active()
+                            || matches!(self.mode(), AppMode::Nor | AppMode::Sel)
+                    })
+                    .unwrap_or(false);
 
             if should_route_commandline {
                 let outcome = self
@@ -114,6 +62,22 @@ impl<P: TextAreaDataProvider> TextAreaState<P> {
         }
     }
 
+    /// Run `action` through the pure-editing commands shared with forms and
+    /// inputs. `None` when the text area must handle it itself.
+    pub(crate) fn dispatch_pure_edit_action(
+        &mut self,
+        action: &CanvasKeyAction,
+        count: usize,
+    ) -> Option<KeyEventOutcome> {
+        let edited = self
+            .core
+            .dispatch_pure_edit_action(action, count, RowModel::Dynamic)?;
+        if edited {
+            self.note_text_edited();
+        }
+        Some(KeyEventOutcome::Consumed(None))
+    }
+
     fn dispatch_textarea_key_action(
         &mut self,
         action: &CanvasKeyAction,
@@ -138,6 +102,17 @@ impl<P: TextAreaDataProvider> KeybindingProduct for TextAreaState<P> {
 
     fn core_mut(&mut self) -> &mut crate::editor::EditorCore<Self::Provider> {
         &mut self.core
+    }
+
+    fn row_model(&self) -> RowModel {
+        RowModel::Dynamic
+    }
+
+    fn note_text_edited(&mut self) {
+        #[cfg(feature = "gui")]
+        {
+            self.edited_this_frame = true;
+        }
     }
 
     fn handle_insert_enter(&mut self) -> KeyEventOutcome {

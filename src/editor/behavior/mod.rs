@@ -1,9 +1,11 @@
 // src/editor/behavior/mod.rs
 mod paradigm;
+mod pending;
 mod vim;
 mod yank;
 
 pub(crate) use paradigm::KeybindingParadigm;
+pub(crate) use pending::{CaseChange, CharFind, HelixPending, PendingCharState, VimPending};
 pub(crate) use vim::VimBehaviorState;
 #[allow(unused_imports)]
 pub(crate) use vim::{VimOperator, VimPendingOperator};
@@ -14,6 +16,7 @@ pub(crate) struct EditorBehaviorState {
     vim: VimBehaviorState,
     yank: YankBehaviorState,
     paradigm: KeybindingParadigm,
+    pending: PendingCharState,
 }
 
 impl EditorBehaviorState {
@@ -31,6 +34,14 @@ impl EditorBehaviorState {
 
     pub(crate) fn yank_mut(&mut self) -> &mut YankBehaviorState {
         &mut self.yank
+    }
+
+    pub(crate) fn pending(&self) -> &PendingCharState {
+        &self.pending
+    }
+
+    pub(crate) fn pending_mut(&mut self) -> &mut PendingCharState {
+        &mut self.pending
     }
 
     pub(crate) fn paradigm(&self) -> KeybindingParadigm {

@@ -12,6 +12,7 @@ use crate::{
         behavior::{KeybindingParadigm, VimOperator},
         paradigm::helix_word::HelixWordTarget,
         product::KeybindingProduct,
+        rows::RowModel,
     },
     keybindings::{CanvasKeyAction, KeyEventOutcome},
 };
@@ -43,6 +44,10 @@ impl<D: DataProvider> KeybindingProduct for TextFormState<D> {
 
     fn core_mut(&mut self) -> &mut EditorCore<Self::Provider> {
         &mut self.core
+    }
+
+    fn row_model(&self) -> RowModel {
+        RowModel::Fixed
     }
 
     fn handle_insert_enter(&mut self) -> KeyEventOutcome {
@@ -146,6 +151,17 @@ impl<D: DataProvider> TextFormState<D> {
 
         if self.core.behavior_state.vim().has_pending_operator() {
             return self.apply_operator_motion_vim(action, count);
+        }
+
+        // Pure text edits (finds, `r`, case, numbers, trim, surround, word
+        // deletes, …) share one implementation with the text area; a form
+        // keeps them inside the current field.
+        if self
+            .core
+            .dispatch_pure_edit_action(action, count, RowModel::Fixed)
+            .is_some()
+        {
+            return KeyEventOutcome::Consumed(None);
         }
 
         if self.core.keybinding_paradigm() == KeybindingParadigm::Helix {
@@ -333,6 +349,9 @@ impl<D: DataProvider> TextFormState<D> {
                 self.core.flip_selection_helix();
                 KeyEventOutcome::Consumed(None)
             }
+            // Normal-mode `Esc`: a form has no search highlight to clear, but
+            // the key is still the editor's.
+            CanvasKeyAction::ClearSearch => KeyEventOutcome::Consumed(None),
             CanvasKeyAction::PasteAfter => {
                 self.paste_register_helix(true, count);
                 KeyEventOutcome::Consumed(None)

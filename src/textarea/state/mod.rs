@@ -73,14 +73,6 @@ pub struct TextAreaState<P: TextAreaDataProvider = TextAreaProvider> {
     pub(crate) h_scroll: u16,
     pub(crate) search_query: Option<String>,
     pub(crate) active_search_match: Option<TextAreaSearchMatch>,
-    /// A Helix command waiting for the next literal character (`f`, `t`, `r`, …).
-    pub(crate) helix_pending: Option<crate::textarea::actions::selection::helix::HelixPending>,
-    /// The last `f`/`t`/`F`/`T` for `Alt-.` to repeat.
-    pub(crate) helix_last_find: Option<crate::textarea::actions::selection::helix::HelixFind>,
-    /// A Vim command waiting for the next literal character (`f`, `t`, `r`, …).
-    pub(crate) vim_pending: Option<crate::textarea::actions::selection::vim::VimPending>,
-    /// The last `f`/`t`/`F`/`T` for `;`/`,` to repeat.
-    pub(crate) vim_last_find: Option<crate::textarea::actions::selection::vim::VimFind>,
     #[cfg(feature = "gui")]
     pub(crate) line_number_mode: TextAreaLineNumberMode,
     #[cfg(feature = "gui")]
@@ -105,10 +97,6 @@ impl<P: TextAreaDataProvider + Default> Default for TextAreaState<P> {
             h_scroll: 0,
             search_query: None,
             active_search_match: None,
-            helix_pending: None,
-            helix_last_find: None,
-            vim_pending: None,
-            vim_last_find: None,
             #[cfg(feature = "gui")]
             line_number_mode: TextAreaLineNumberMode::None,
             #[cfg(feature = "gui")]

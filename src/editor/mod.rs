@@ -25,6 +25,8 @@ pub(crate) mod selection;
 pub(crate) mod semantic;
 #[cfg(feature = "keybindings")]
 pub(crate) mod sequence;
+#[cfg(feature = "keybindings")]
+pub(crate) mod text_edit;
 pub(crate) mod visibility;
 
 pub use core::EditorCore;

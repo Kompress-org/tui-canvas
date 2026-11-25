@@ -3,7 +3,10 @@
 use crate::{
     DataProvider, InteractionIntent, InteractionMovement,
     canvas::modes::AppMode,
-    editor::{EditorCore, behavior::KeybindingParadigm},
+    editor::{
+        EditorCore, behavior::KeybindingParadigm, rows::RowModel,
+        text_edit::pending::pending_literal,
+    },
     keybindings::{CanvasKeyAction, KeyCode, KeyEventOutcome, KeyModifiers, KeyStroke},
 };
 
@@ -14,6 +17,13 @@ pub(crate) trait KeybindingProduct {
     fn core(&self) -> &EditorCore<Self::Provider>;
 
     fn core_mut(&mut self) -> &mut EditorCore<Self::Provider>;
+
+    /// The row structure the shared pure-editing commands operate under.
+    fn row_model(&self) -> RowModel;
+
+    /// Called after a shared command changed the text, so a surface can track
+    /// its own redraw state.
+    fn note_text_edited(&mut self) {}
 
     fn handle_insert_enter(&mut self) -> KeyEventOutcome;
 
@@ -45,6 +55,20 @@ pub(crate) fn handle_product_key_event<P: KeybindingProduct>(
     product: &mut P,
     stroke: KeyStroke,
 ) -> KeyEventOutcome {
+    // A command waiting for a literal char (`f`, `t`, `r`, `ms`, …) takes the
+    // next key before counts or keymap lookup see it; any non-char key (`Esc`)
+    // cancels it.
+    if product.core().has_pending_char() {
+        let model = product.row_model();
+        if product
+            .core_mut()
+            .resolve_pending_char(pending_literal(&stroke), model)
+        {
+            product.note_text_edited();
+        }
+        return KeyEventOutcome::Consumed(None);
+    }
+
     let mode = product.core().ui_state.mode();
 
     // Enter in insert mode has inherently composite behavior:

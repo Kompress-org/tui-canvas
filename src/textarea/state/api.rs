@@ -29,10 +29,6 @@ impl<P: TextAreaDataProvider> TextAreaState<P> {
             h_scroll: 0,
             search_query: None,
             active_search_match: None,
-            helix_pending: None,
-            helix_last_find: None,
-            vim_pending: None,
-            vim_last_find: None,
             #[cfg(feature = "gui")]
             line_number_mode: TextAreaLineNumberMode::None,
             #[cfg(feature = "gui")]

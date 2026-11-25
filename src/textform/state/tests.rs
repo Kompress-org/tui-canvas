@@ -1319,7 +1319,10 @@ mod tier_one {
     use crate::keybindings::BuiltinCanvasKeybindingPreset::{self, Helix, Vim};
     use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 
-    fn editor(text: &str, preset: BuiltinCanvasKeybindingPreset) -> TextFormState<VecProvider> {
+    pub(super) fn editor(
+        text: &str,
+        preset: BuiltinCanvasKeybindingPreset,
+    ) -> TextFormState<VecProvider> {
         let mut editor = TextFormState::new(VecProvider {
             fields: text.lines().map(str::to_owned).collect(),
         });
@@ -1327,7 +1330,7 @@ mod tier_one {
         editor
     }
 
-    fn press(editor: &mut TextFormState<VecProvider>, keys: &str) {
+    pub(super) fn press(editor: &mut TextFormState<VecProvider>, keys: &str) {
         for ch in keys.chars() {
             editor.handle_key_event(KeyEvent::new(KeyCode::Char(ch), KeyModifiers::NONE));
         }
@@ -1535,6 +1538,91 @@ mod tier_one {
                     );
                 }
             }
+        }
+    }
+}
+
+#[cfg(all(feature = "keybindings", feature = "crossterm"))]
+mod tier_two {
+    use super::{
+        TextFormState, VecProvider,
+        tier_one::{editor, press},
+    };
+    use crate::DataProvider;
+    use crate::keybindings::BuiltinCanvasKeybindingPreset::{Helix, Vim};
+
+    fn tier_two_text(state: &TextFormState<VecProvider>) -> String {
+        state.data_provider().field_value(0).to_owned()
+    }
+
+    mod shared {
+        include!("../../editor/text_edit/parity_tests.rs");
+    }
+
+    use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
+
+    #[test]
+    fn helix_normal_escape_is_consumed() {
+        let mut state = editor("abc", Helix);
+        let outcome = state.handle_key_event(KeyEvent::new(KeyCode::Esc, KeyModifiers::NONE));
+        assert!(matches!(
+            outcome,
+            crate::keybindings::KeyEventOutcome::Consumed(None)
+        ));
+    }
+
+    #[test]
+    fn replace_enter_preserves_fixed_rows() {
+        for preset in [Helix, Vim] {
+            let mut state = editor("abc\nxyz", preset);
+            state.set_cursor_position(1);
+            press(&mut state, "r");
+            state.handle_key_event(KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE));
+            assert_eq!(tier_two_text(&state), "abc", "{preset:?}");
+            assert!(!state.is_sequence_pending());
+            assert_eq!(state.data_provider().field_value(1), "xyz");
+        }
+    }
+
+    #[test]
+    fn insert_delete_stops_at_field_boundaries() {
+        use KeyModifiers as Mod;
+        for (preset, keys, key, modifiers) in [
+            (Helix, "i", KeyCode::Char('w'), Mod::CONTROL),
+            (Helix, "i", KeyCode::Char('u'), Mod::CONTROL),
+            (Helix, "i", KeyCode::Backspace, Mod::ALT),
+            (Helix, "A", KeyCode::Char('k'), Mod::CONTROL),
+            (Helix, "A", KeyCode::Char('d'), Mod::ALT),
+            (Helix, "A", KeyCode::Delete, Mod::ALT),
+            (Vim, "i", KeyCode::Char('w'), Mod::CONTROL),
+            (Vim, "i", KeyCode::Char('u'), Mod::CONTROL),
+        ] {
+            let mut state = editor("abc\nxyz", preset);
+            if keys == "i" {
+                press(&mut state, "j");
+            }
+            let field = state.current_field();
+            assert_eq!(field, usize::from(keys == "i"));
+            press(&mut state, keys);
+            state.handle_key_event(KeyEvent::new(key, modifiers));
+            assert_eq!(state.current_field(), field);
+            assert_eq!(tier_two_text(&state), "abc", "{preset:?} {key:?}");
+            assert_eq!(state.data_provider().field_value(1), "xyz");
+        }
+    }
+
+    #[test]
+    fn helix_find_and_select_all_stay_in_current_field() {
+        for keys in ["fz", "tz"] {
+            let mut state = editor("abc\nxyz", Helix);
+            press(&mut state, keys);
+            assert_eq!((state.current_field(), state.cursor_position()), (0, 0));
+        }
+        for (keys, expected) in [("%r!", ["!!!", "xyz"]), ("j%r!", ["abc", "!!!"])] {
+            let mut state = editor("abc\nxyz", Helix);
+            press(&mut state, keys);
+            assert_eq!(state.data_provider().field_value(0), expected[0]);
+            assert_eq!(state.data_provider().field_value(1), expected[1]);
         }
     }
 }

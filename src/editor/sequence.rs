@@ -39,6 +39,7 @@ impl EditorSequence {
         !self.prefix.is_empty()
             || behavior.vim().has_count()
             || behavior.vim().has_pending_operator()
+            || behavior.pending().is_waiting()
     }
 
     pub(crate) fn hints(
@@ -58,27 +59,37 @@ impl EditorSequence {
         self.reset();
         behavior.vim_mut().reset_count();
         behavior.vim_mut().clear_pending_operator();
+        behavior.pending_mut().cancel();
     }
 }
 
 impl<D: DataProvider> EditorCore<D> {
-    /// Whether a key sequence, count, or operator is waiting for more input.
+    /// Whether a key sequence, count, operator, or literal-character capture
+    /// is waiting for more input.
     pub(crate) fn is_sequence_pending(&self) -> bool {
         self.sequence.is_pending(&self.behavior_state)
     }
 
-    /// The fixed key prefix currently waiting.
+    /// The fixed key prefix currently waiting. Literal-character captures are
+    /// not enumerable and therefore report an empty prefix.
     pub(crate) fn pending_sequence(&self) -> &[KeyStroke] {
+        if self.behavior_state.pending().is_waiting() {
+            return &[];
+        }
         self.sequence.prefix()
     }
 
     /// Immediate key continuations for the current fixed prefix.
     pub(crate) fn sequence_hints(&self) -> Vec<(KeyStroke, CanvasKeyAction)> {
+        if self.behavior_state.pending().is_waiting() {
+            return Vec::new();
+        }
         self.sequence
             .hints(self.keybindings.as_ref(), self.ui_state.mode())
     }
 
-    /// Drop the sequence, count, and pending operator without executing them.
+    /// Drop the sequence, count, pending operator, and literal-character
+    /// capture without executing them.
     pub(crate) fn abandon_sequence(&mut self) {
         self.sequence.abandon(&mut self.behavior_state);
     }
