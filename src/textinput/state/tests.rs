@@ -557,13 +557,20 @@ mod tier_two {
     use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 
     #[test]
-    fn helix_normal_escape_is_consumed() {
-        let mut state = editor("abc", Helix);
-        let outcome = state.handle_key_event(KeyEvent::new(KeyCode::Esc, KeyModifiers::NONE));
-        assert!(matches!(
-            outcome,
-            crate::keybindings::KeyEventOutcome::Consumed(None)
-        ));
+    fn idle_normal_escape_bubbles_in_both_presets() {
+        for preset in [Helix, Vim] {
+            let mut state = editor("abc", preset);
+            let outcome = state.handle_key_event(KeyEvent::new(KeyCode::Esc, KeyModifiers::NONE));
+            assert!(
+                matches!(outcome, crate::keybindings::KeyEventOutcome::NotMatched),
+                "{preset:?}: expected NotMatched, got {outcome:?}"
+            );
+            assert_eq!(
+                state.input(KeyEvent::new(KeyCode::Esc, KeyModifiers::NONE)),
+                crate::textinput::TextInputEventOutcome::Ignored,
+                "{preset:?}"
+            );
+        }
     }
 
     #[test]

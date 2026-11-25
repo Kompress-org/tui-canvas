@@ -348,9 +348,6 @@ impl<D: DataProvider> TextFormState<D> {
                 self.core.flip_selection_helix();
                 KeyEventOutcome::Consumed(None)
             }
-            // Normal-mode `Esc`: a form has no search highlight to clear, but
-            // the key is still the editor's.
-            CanvasKeyAction::ClearSearch => KeyEventOutcome::Consumed(None),
             CanvasKeyAction::PasteAfter => {
                 self.paste_register_helix(true, count);
                 KeyEventOutcome::Consumed(None)

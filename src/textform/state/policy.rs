@@ -112,8 +112,7 @@ pub(super) fn textform_action_policy(action: &CanvasKeyAction) -> TextFormAction
         | MoveHalfPageUp
         | MoveHalfPageDown
         | MovePageUp
-        | MovePageDown
-        | ClearSearch => TextFormActionPolicy::ProductHandled,
+        | MovePageDown => TextFormActionPolicy::ProductHandled,
 
         JoinLineBelow | JoinLineBelowSelectSpace | AddNewlineAbove | AddNewlineBelow
         | ViewCenter | ViewTop | ViewBottom | ViewScrollDown | ViewScrollUp | MoveLineUp | MoveLineDown | DuplicateLineUp | DuplicateLineDown => {
@@ -121,6 +120,7 @@ pub(super) fn textform_action_policy(action: &CanvasKeyAction) -> TextFormAction
         }
 
         EnterDecider
+        | ClearSearch
         | SearchNext
         | SearchPrev
         | SearchSelection
