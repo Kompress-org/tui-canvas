@@ -1,6 +1,6 @@
 use ropey::RopeSlice;
 
-use super::surround::{find_enclosing_pair, surround_pair};
+use super::surround::{find_enclosing_pair_nth, surround_pair};
 use super::{RowModel, TextView};
 use crate::DataProvider;
 use crate::canvas::{modes::AppMode, state::SelectionState};
@@ -14,9 +14,11 @@ impl<D: DataProvider> EditorCore<D> {
         &mut self,
         object: char,
         inner: bool,
+        count: usize,
         model: RowModel,
         operator: Option<VimOperator>,
     ) -> bool {
+        let count = count.max(1);
         let scope = match object {
             'p' | '(' | ')' | '[' | ']' | '{' | '}' | '<' | '>' | 'm' => model,
             _ => RowModel::Fixed,
@@ -30,7 +32,7 @@ impl<D: DataProvider> EditorCore<D> {
             let text = view.slice();
             let cursor = view.index(self.cursor_pair());
             let range = match object {
-                'w' | 'W' => word_bounds(text, cursor, object == 'W', inner),
+                'w' | 'W' => word_bounds(text, cursor, object == 'W', inner, count),
                 'p' if model == RowModel::Fixed => Some((0, view.len_chars())),
                 'p' => {
                     let mut first = self.current_field();
@@ -49,13 +51,32 @@ impl<D: DataProvider> EditorCore<D> {
                             last += 1;
                         }
                     }
+                    for _ in 1..count {
+                        if last >= *rows.end() {
+                            break;
+                        }
+                        if inner {
+                            let next_blank = blank(last + 1);
+                            while last < *rows.end() && blank(last + 1) == next_blank {
+                                last += 1;
+                            }
+                        } else {
+                            while last < *rows.end() && !blank(last + 1) {
+                                last += 1;
+                            }
+                            while last < *rows.end() && blank(last + 1) {
+                                last += 1;
+                            }
+                        }
+                    }
                     Some((
                         view.index((first, 0)),
                         view.index((last, view.row_len(last))),
                     ))
                 }
                 '(' | ')' | '[' | ']' | '{' | '}' | '<' | '>' | '"' | '\'' | '`' | 'm' => {
-                    let pair = |(open, close)| find_enclosing_pair(text, cursor, open, close);
+                    let pair =
+                        |(open, close)| find_enclosing_pair_nth(text, cursor, open, close, count);
                     let matched = if object == 'm' {
                         [('(', ')'), ('[', ']'), ('{', '}'), ('<', '>')]
                             .into_iter()
@@ -196,6 +217,7 @@ fn word_bounds(
     cursor: usize,
     big: bool,
     inner: bool,
+    count: usize,
 ) -> Option<(usize, usize)> {
     let class = |ch: char| {
         if ch.is_whitespace() {
@@ -241,6 +263,16 @@ fn word_bounds(
             forward(&mut end, &char::is_whitespace);
         } else {
             back(&mut start, &char::is_whitespace);
+        }
+    }
+    for _ in 1..count.max(1) {
+        let Some(next) = text.get_char(end) else {
+            break;
+        };
+        let next_class = class(next);
+        forward(&mut end, &|ch| class(ch) == next_class);
+        if !inner && next_class != 0 {
+            forward(&mut end, &char::is_whitespace);
         }
     }
     Some((start, end))

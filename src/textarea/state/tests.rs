@@ -2219,6 +2219,34 @@ mod tier_two {
     }
 
     #[test]
+    fn vim_d_dollar_on_empty_line_is_a_noop_and_does_not_join() {
+        let mut state = editor("\nnext", Vim);
+        press(&mut state, "d$");
+        assert_eq!(state.text(), "\nnext");
+    }
+
+    #[test]
+    fn handle_event_routes_through_keybindings_when_installed() {
+        let mut state = editor("base", Vim);
+        state.handle_event(crossterm::event::Event::Key(KeyEvent::new(
+            KeyCode::Char('O'),
+            KeyModifiers::NONE,
+        )));
+        assert_eq!(state.mode(), AppMode::Ins);
+        assert_eq!(state.text(), "\nbase");
+    }
+
+    #[test]
+    fn open_line_and_typed_text_undo_in_one_step() {
+        let mut state = editor("base", Vim);
+        press(&mut state, "Ohello");
+        state.handle_key_event(KeyEvent::new(KeyCode::Esc, KeyModifiers::NONE));
+        assert_eq!(state.text(), "hello\nbase");
+        assert!(state.undo());
+        assert_eq!(state.text(), "base");
+    }
+
+    #[test]
     fn dot_replays_open_line_above_after_direct_exit_edit_mode() {
         for preset in [Helix, Vim] {
             let mut state = editor("base", preset);

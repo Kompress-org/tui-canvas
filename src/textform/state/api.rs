@@ -310,6 +310,30 @@ impl<D: DataProvider> TextFormState<D> {
         self.clear_current_and_following_fields(count);
     }
 
+    fn clear_field_indices(&mut self, fields: &[usize]) {
+        if self.fixed_field_count == 0 || fields.is_empty() {
+            return;
+        }
+        let editable: Vec<usize> = fields
+            .iter()
+            .copied()
+            .filter(|&i| i < self.fixed_field_count && self.core.field_is_editable(i))
+            .collect();
+        if editable.is_empty() {
+            return;
+        }
+
+        self.core
+            .record_checkpoint(crate::editor::features::history::EditKind::Other);
+        let current = self.core.current_field();
+        for field_index in editable {
+            self.core.replace_field_value(field_index, String::new());
+            if field_index == current {
+                self.core.set_cursor_raw(0);
+            }
+        }
+    }
+
     fn clear_field_range(&mut self, start: usize, end: usize) {
         if self.fixed_field_count == 0 {
             return;
@@ -321,9 +345,10 @@ impl<D: DataProvider> TextFormState<D> {
             return;
         }
 
-        for field_index in start..=end {
-            self.core.set_field_value(field_index, String::new());
-        }
+        let fields: Vec<usize> = (start..=end)
+            .filter(|&i| self.core.field_is_visible(i))
+            .collect();
+        self.clear_field_indices(&fields);
     }
 
     #[cfg(feature = "keybindings")]
@@ -394,7 +419,6 @@ impl<D: DataProvider> TextFormState<D> {
                 if !self.core.keybinding_paradigm().is_helix() {
                     let at = self.core.current_field();
                     self.core.paste_lines_fixed(at, after, count, lines);
-                    self.core.ensure_helix_primary_selection();
                     return;
                 }
                 let (start, end) = self.core.selection_endpoints();
@@ -422,7 +446,6 @@ impl<D: DataProvider> TextFormState<D> {
                 } else {
                     let _ = self.core.transition_to_field(pasted_end.0);
                     self.core.set_cursor_position(pasted_end.1);
-                    self.core.ensure_helix_primary_selection();
                 }
             }
         }
@@ -558,75 +581,98 @@ impl<D: DataProvider> TextFormState<D> {
 
         self.core.behavior_state.vim_mut().clear_pending_operator();
 
-        if matches!(
-            action,
-            CanvasKeyAction::OperatorDelete
-                | CanvasKeyAction::OperatorChange
-                | CanvasKeyAction::OperatorYank
-        ) {
-            let start = pending.anchor.0;
-            let end = start.saturating_add(total).saturating_sub(1);
-            match pending.operator {
-                VimOperator::Delete => self.clear_field_range(start, end),
-                VimOperator::Change => {
-                    self.clear_field_range(start, end);
-                    self.core.enter_edit_mode();
-                }
-                VimOperator::Yank => {
-                    let lines = self.selected_fixed_field_values(start, end);
-                    if !lines.is_empty() {
-                        self.core.behavior_state.yank_mut().set_line_register(lines);
-                    }
-                }
+        // Doubled operator (`dd`, `cc`, `yy`) → linewise on `total` visible
+        // fields from the anchor. Mismatched pairs (`dy`, `cd`, `yd`) cancel.
+        if pending.operator.matches_action(action) {
+            let visible = self.core.visible_field_indices();
+            if let Some(pos) = visible.iter().position(|&i| i == pending.anchor.0) {
+                let end_pos = pos
+                    .saturating_add(total)
+                    .saturating_sub(1)
+                    .min(visible.len() - 1);
+                let fields = &visible[pos..=end_pos];
+                self.apply_linewise_operator_on_fields(pending.operator, fields);
             }
             return KeyEventOutcome::Consumed(None);
         }
 
-        let linewise_target = match action {
-            CanvasKeyAction::MoveUp => Some(pending.anchor.0.saturating_sub(total)),
-            CanvasKeyAction::MoveDown => Some(
-                pending
-                    .anchor
-                    .0
-                    .saturating_add(total)
-                    .min(self.fixed_field_count.saturating_sub(1)),
-            ),
-            CanvasKeyAction::MoveFirstLine => Some(
-                self.core
-                    .counted_goto_line()
-                    .unwrap_or(0)
-                    .min(self.fixed_field_count.saturating_sub(1)),
-            ),
-            CanvasKeyAction::MoveLastLine => Some(
-                self.core
-                    .counted_goto_line()
-                    .unwrap_or(usize::MAX)
-                    .min(self.fixed_field_count.saturating_sub(1)),
-            ),
-            _ => None,
+        let visible = self.core.visible_field_indices();
+        let linewise_span = if let Some(anchor_pos) =
+            visible.iter().position(|&i| i == pending.anchor.0)
+        {
+            match action {
+                CanvasKeyAction::MoveUp => {
+                    // Relative: abort if already at the first visible field.
+                    (anchor_pos > 0).then(|| anchor_pos.saturating_sub(total)..=anchor_pos)
+                }
+                CanvasKeyAction::MoveDown => {
+                    // Relative: abort if already at the last visible field.
+                    let last = visible.len().saturating_sub(1);
+                    (anchor_pos < last)
+                        .then(|| anchor_pos..=anchor_pos.saturating_add(total).min(last))
+                }
+                CanvasKeyAction::MoveFirstLine => {
+                    let target_field = self
+                        .core
+                        .counted_goto_line()
+                        .unwrap_or(0)
+                        .min(self.fixed_field_count.saturating_sub(1));
+                    let target_pos = visible.iter().position(|&i| i >= target_field).unwrap_or(0);
+                    Some(anchor_pos.min(target_pos)..=anchor_pos.max(target_pos))
+                }
+                CanvasKeyAction::MoveLastLine => {
+                    let last = visible.len().saturating_sub(1);
+                    let target_pos = match self.core.counted_goto_line() {
+                        Some(target_field) => visible
+                            .iter()
+                            .position(|&i| i >= target_field)
+                            .unwrap_or(last),
+                        None => last,
+                    };
+                    Some(anchor_pos.min(target_pos)..=anchor_pos.max(target_pos))
+                }
+                _ => None,
+            }
+        } else {
+            None
         };
 
-        if let Some(target) = linewise_target {
-            let start = pending.anchor.0.min(target);
-            let end = pending.anchor.0.max(target);
-            match pending.operator {
-                VimOperator::Delete => self.clear_field_range(start, end),
-                VimOperator::Change => {
-                    self.clear_field_range(start, end);
-                    self.core.enter_edit_mode();
-                }
-                VimOperator::Yank => {
-                    let lines = self.selected_fixed_field_values(start, end);
-                    if !lines.is_empty() {
-                        self.core.behavior_state.yank_mut().set_line_register(lines);
-                    }
-                }
-            }
+        if let Some(span) = linewise_span {
+            self.apply_linewise_operator_on_fields(pending.operator, &visible[span]);
+            return KeyEventOutcome::Consumed(None);
+        }
+
+        if matches!(action, CanvasKeyAction::MoveUp | CanvasKeyAction::MoveDown) {
             return KeyEventOutcome::Consumed(None);
         }
 
         self.core
             .apply_fixed_operator_motion_vim(pending, action, total);
         KeyEventOutcome::Consumed(None)
+    }
+
+    #[cfg(feature = "keybindings")]
+    fn apply_linewise_operator_on_fields(&mut self, operator: VimOperator, fields: &[usize]) {
+        if fields.is_empty() {
+            return;
+        }
+        let lines: Vec<String> = fields
+            .iter()
+            .map(|&field_index| {
+                self.core
+                    .data_provider()
+                    .field_value(field_index)
+                    .to_string()
+            })
+            .collect();
+        self.core.behavior_state.yank_mut().set_line_register(lines);
+        match operator {
+            VimOperator::Delete => self.clear_field_indices(fields),
+            VimOperator::Change => {
+                self.clear_field_indices(fields);
+                self.core.enter_edit_mode();
+            }
+            VimOperator::Yank => {}
+        }
     }
 }

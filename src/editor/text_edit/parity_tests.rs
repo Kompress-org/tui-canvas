@@ -546,6 +546,73 @@ fn helix_counted_find_and_till() {
 }
 
 #[test]
+fn audit_fixes_shifted_punctuation_modifiers_operators_and_counts() {
+    use crate::canvas::modes::AppMode;
+    use crate::keybindings::{CanvasKeyAction, CanvasKeyBindings};
+
+    // Shifted punctuation (`Char('$') + SHIFT`, `Char('~') + SHIFT`) matches
+    // preset bindings just like unshifted punctuation.
+    let mut state = editor("abc", Vim);
+    state.handle_key_event(KeyEvent::new(KeyCode::Char('$'), KeyModifiers::SHIFT));
+    assert_eq!(state.cursor_position(), 2);
+    state.handle_key_event(KeyEvent::new(KeyCode::Char('~'), KeyModifiers::SHIFT));
+    assert_eq!(super::tier_two_text(&state), "abC");
+
+    // Modified digits (`Ctrl+2`) never start a count prefix.
+    let mut state = editor("abcdef", Vim);
+    state.handle_key_event(KeyEvent::new(KeyCode::Char('2'), KeyModifiers::CONTROL));
+    assert!(!state.is_sequence_pending());
+    press(&mut state, "x");
+    assert_eq!(super::tier_two_text(&state), "bcdef");
+
+    // Mismatched operator pairs (`dy`, `cd`, `yd`) cancel cleanly.
+    for keys in ["dy", "cd", "yd"] {
+        let mut state = editor("abc", Vim);
+        press(&mut state, keys);
+        assert_eq!(super::tier_two_text(&state), "abc", "{keys}");
+        assert_eq!(state.mode(), AppMode::Nor, "{keys}");
+        assert!(!state.is_sequence_pending(), "{keys}");
+    }
+
+    // `C` and `d$` on the last character match across TextInput, TextForm, and TextArea.
+    let mut state = editor("abc", Vim);
+    state.set_cursor_position(2);
+    press(&mut state, "CZ");
+    assert_eq!(super::tier_two_text(&state), "abZ");
+
+    let mut state = editor("abc", Vim);
+    state.set_cursor_position(2);
+    press(&mut state, "d$");
+    assert_eq!(super::tier_two_text(&state), "ab");
+
+    // Counted text objects (`d2aw`, `d2iw`, `d2i(`) preserve their count and replay with `.`.
+    let mut state = editor("one two three four", Vim);
+    press(&mut state, "d2aw");
+    assert_eq!(super::tier_two_text(&state), "three four");
+    press(&mut state, ".");
+    assert_eq!(super::tier_two_text(&state), "");
+
+    let mut state = editor("((inner))", Vim);
+    state.set_cursor_position(3);
+    press(&mut state, "d2i(");
+    assert_eq!(super::tier_two_text(&state), "()");
+
+    // Multi-key remaps of `select_text_object_inner` work while an operator is pending.
+    let mut state = editor("one two", Vim);
+    let mut bindings = CanvasKeyBindings::vim_defaults();
+    bindings
+        .remap_action(
+            AppMode::Sel,
+            CanvasKeyAction::SelectTextObjectInner,
+            vec!["m+i".into()],
+        )
+        .unwrap();
+    state.set_keybindings(bindings);
+    press(&mut state, "dmiw");
+    assert_eq!(super::tier_two_text(&state), " two");
+}
+
+#[test]
 fn vim_operator_text_objects_follow_remapped_bindings() {
     let mut bindings = crate::keybindings::CanvasKeyBindings::vim_defaults();
     bindings

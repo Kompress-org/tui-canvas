@@ -7,6 +7,21 @@ pub(crate) enum VimOperator {
     Yank,
 }
 
+#[cfg(feature = "keybindings")]
+impl VimOperator {
+    /// Whether `action` is the matching operator key for a doubled linewise
+    /// invocation (`dd`, `cc`, `yy`), rejecting mismatched pairs (`dy`, `cd`).
+    pub(crate) fn matches_action(self, action: &crate::keybindings::CanvasKeyAction) -> bool {
+        use crate::keybindings::CanvasKeyAction::*;
+        matches!(
+            (self, action),
+            (Self::Delete, OperatorDelete)
+                | (Self::Change, OperatorChange)
+                | (Self::Yank, OperatorYank)
+        )
+    }
+}
+
 /// A Vim operator captured and waiting for the motion that delimits its range.
 ///
 /// `anchor` is the cursor position at the moment the operator key was pressed;

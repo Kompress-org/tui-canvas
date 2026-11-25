@@ -30,7 +30,30 @@ impl<P: TextAreaDataProvider> TextAreaState<P> {
 impl<P: TextAreaDataProvider> TextAreaState<P> {
     pub fn handle_event(&mut self, event: Event) -> TextAreaEventOutcome {
         match event {
-            Event::Key(key) => self.input(key),
+            Event::Key(key) => {
+                #[cfg(feature = "keybindings")]
+                {
+                    let route_keybindings = self.core.has_keybindings() || {
+                        #[cfg(feature = "commandline")]
+                        {
+                            self.commandline.is_some()
+                        }
+                        #[cfg(not(feature = "commandline"))]
+                        {
+                            false
+                        }
+                    };
+                    if route_keybindings {
+                        return match self.handle_key_event(key) {
+                            crate::keybindings::KeyEventOutcome::NotMatched => {
+                                TextAreaEventOutcome::Ignored
+                            }
+                            _ => TextAreaEventOutcome::Handled,
+                        };
+                    }
+                }
+                self.input(key)
+            }
             Event::Paste(text) => self.paste(&text),
             _ => TextAreaEventOutcome::Ignored,
         }

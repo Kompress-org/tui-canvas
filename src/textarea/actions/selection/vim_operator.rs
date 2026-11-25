@@ -58,12 +58,8 @@ impl<P: TextAreaDataProvider> TextAreaState<P> {
         let total = pending.count.saturating_mul(motion_count.max(1)).max(1);
 
         // Doubled operator (`dd`, `cc`, `yy`) → linewise on the current line(s).
-        if matches!(
-            action,
-            CanvasKeyAction::OperatorDelete
-                | CanvasKeyAction::OperatorChange
-                | CanvasKeyAction::OperatorYank
-        ) {
+        // Mismatched pairs (`dy`, `cd`, `yd`) cancel below as Unsupported.
+        if pending.operator.matches_action(action) {
             self.core.behavior_state.vim_mut().clear_pending_operator();
             let start = pending.anchor.0;
             self.apply_operator_linewise_vim(
@@ -146,7 +142,8 @@ impl<P: TextAreaDataProvider> TextAreaState<P> {
                 }
 
                 self.core.behavior_state.vim_mut().clear_pending_operator();
-                if self.core.cursor_pair() != pending.anchor {
+                let non_empty_inclusive = inclusive && self.core.row_len(pending.anchor.0) > 0;
+                if self.core.cursor_pair() != pending.anchor || non_empty_inclusive {
                     self.finish_operator_charwise_vim(pending.operator, pending.anchor, inclusive);
                 }
                 KeyEventOutcome::Consumed(None)

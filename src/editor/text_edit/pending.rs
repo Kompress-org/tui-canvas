@@ -66,8 +66,11 @@ impl<D: DataProvider> EditorCore<D> {
                 forward: false,
                 count,
             },
-            CanvasKeyAction::SelectTextObjectInner => VimPending::TextObject { inner: true },
-            CanvasKeyAction::SelectTextObjectAround => VimPending::TextObject { inner: false },
+            CanvasKeyAction::SelectTextObjectInner => VimPending::TextObject { inner: true, count },
+            CanvasKeyAction::SelectTextObjectAround => VimPending::TextObject {
+                inner: false,
+                count,
+            },
             _ => return false,
         };
         self.arm_vim_pending(pending);
@@ -91,9 +94,10 @@ impl<D: DataProvider> EditorCore<D> {
             .pending_operator()
             .map(|op| op.operator);
         Some(match pending {
-            VimPending::TextObject { inner } => LiteralCommand::VimTextObject {
+            VimPending::TextObject { inner, count } => LiteralCommand::VimTextObject {
                 operator,
                 inner,
+                count,
                 ch,
             },
             VimPending::Find {
@@ -143,8 +147,9 @@ impl<D: DataProvider> EditorCore<D> {
             LiteralCommand::VimTextObject {
                 operator,
                 inner,
+                count,
                 ch,
-            } => self.apply_text_object(ch, inner, model, operator),
+            } => self.apply_text_object(ch, inner, count, model, operator),
             LiteralCommand::VimFind {
                 operator,
                 find,
@@ -190,7 +195,7 @@ impl<D: DataProvider> EditorCore<D> {
                 self.find_char_helix(find, model);
                 false
             }
-            HelixPending::TextObject { inner } => self.apply_text_object(ch, inner, model, None),
+            HelixPending::TextObject { inner } => self.apply_text_object(ch, inner, 1, model, None),
             HelixPending::Replace => self.replace_selection_with_char(ch, model),
             HelixPending::SurroundAdd => self.surround_add(ch),
             HelixPending::SurroundDelete => self.surround_delete(ch, model),

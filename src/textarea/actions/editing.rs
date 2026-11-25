@@ -113,7 +113,7 @@ impl<P: TextAreaDataProvider> TextAreaState<P> {
         }
 
         self.core
-            .record_checkpoint(crate::editor::features::history::EditKind::Other);
+            .record_checkpoint(crate::editor::features::history::EditKind::Insert);
 
         let indent: String = self
             .current_text()
@@ -129,6 +129,9 @@ impl<P: TextAreaDataProvider> TextAreaState<P> {
         let _ = self.transition_to_field(new_idx);
         self.move_line_start();
         self.set_mode(crate::canvas::modes::AppMode::Ins);
+        // Keep the opened line coalesced with the insert run that follows it,
+        // so `o` + text + `Esc` + `u` (and `3o`) undoes in one step.
+        self.core.history_last_kind = Some(crate::editor::features::history::EditKind::Insert);
         let column = indent.chars().count();
         self.core.replace_field_value(new_idx, indent);
         self.set_cursor_position(column);
@@ -141,7 +144,7 @@ impl<P: TextAreaDataProvider> TextAreaState<P> {
         }
 
         self.core
-            .record_checkpoint(crate::editor::features::history::EditKind::Other);
+            .record_checkpoint(crate::editor::features::history::EditKind::Insert);
 
         let indent: String = self
             .current_text()
@@ -157,6 +160,7 @@ impl<P: TextAreaDataProvider> TextAreaState<P> {
         let _ = self.transition_to_field(new_idx);
         self.move_line_start();
         self.set_mode(crate::canvas::modes::AppMode::Ins);
+        self.core.history_last_kind = Some(crate::editor::features::history::EditKind::Insert);
         let column = indent.chars().count();
         self.core.replace_field_value(new_idx, indent);
         self.set_cursor_position(column);

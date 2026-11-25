@@ -157,6 +157,7 @@ impl<D: DataProvider> EditorCore<D> {
             SelectTextObjectInner | SelectTextObjectAround => {
                 self.arm_vim(VimPending::TextObject {
                     inner: *action == SelectTextObjectInner,
+                    count,
                 })
             }
             ChangeSelection if self.mode() == AppMode::Nor => {

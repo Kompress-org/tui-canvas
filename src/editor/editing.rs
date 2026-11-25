@@ -25,7 +25,9 @@ impl<D: DataProvider> EditorCore<D> {
         if field_count == 0 {
             return Ok(());
         }
-        let next_field = (self.ui_state.current_field + 1).min(field_count.saturating_sub(1));
+        let next_field = self
+            .next_navigable_field(self.ui_state.current_field)
+            .unwrap_or(self.ui_state.current_field);
         self.transition_to_field(next_field)?;
         self.set_cursor_raw(0);
         self.enter_edit_mode();
@@ -34,7 +36,9 @@ impl<D: DataProvider> EditorCore<D> {
 
     /// Open new line above (vim O)
     pub fn open_line_above(&mut self) -> anyhow::Result<()> {
-        let prev_field = self.ui_state.current_field.saturating_sub(1);
+        let prev_field = self
+            .previous_navigable_field(self.ui_state.current_field)
+            .unwrap_or(self.ui_state.current_field);
         self.transition_to_field(prev_field)?;
         self.set_cursor_raw(0);
         self.enter_edit_mode();

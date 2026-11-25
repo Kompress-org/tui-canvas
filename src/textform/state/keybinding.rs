@@ -233,11 +233,13 @@ impl<D: DataProvider> TextFormState<D> {
             }
             CanvasKeyAction::OpenLineBelow => {
                 self.move_next_field_count(count);
+                self.core.collapse_selection_to_cursor();
                 self.core.enter_edit_mode();
                 KeyEventOutcome::Consumed(None)
             }
             CanvasKeyAction::OpenLineAbove => {
                 self.move_prev_field_count(count);
+                self.core.collapse_selection_to_cursor();
                 self.core.enter_edit_mode();
                 KeyEventOutcome::Consumed(None)
             }
@@ -265,8 +267,10 @@ impl<D: DataProvider> TextFormState<D> {
                 KeyEventOutcome::Consumed(None)
             }
             CanvasKeyAction::ChangeToLineEnd => {
+                let cursor = self.core.cursor_position();
                 self.delete_to_field_end();
                 self.core.enter_edit_mode();
+                self.core.set_cursor_position(cursor);
                 KeyEventOutcome::Consumed(None)
             }
             CanvasKeyAction::YankLine | CanvasKeyAction::CopyLine => {
@@ -294,10 +298,17 @@ impl<D: DataProvider> TextFormState<D> {
                 KeyEventOutcome::Consumed(None)
             }
             CanvasKeyAction::DeleteSelection | CanvasKeyAction::DeleteSelectionNoYank => {
-                self.delete_selection_helix(
-                    matches!(action, CanvasKeyAction::DeleteSelection),
-                    count,
-                );
+                let yank = matches!(action, CanvasKeyAction::DeleteSelection);
+                if self.core.keybinding_paradigm() == KeybindingParadigm::Vim {
+                    for _ in 0..count.max(1) {
+                        if !self.core.delete_selection_once_fixed(yank) {
+                            break;
+                        }
+                    }
+                    self.core.exit_highlight_mode_vim();
+                } else {
+                    self.delete_selection_helix(yank, count);
+                }
                 KeyEventOutcome::Consumed(None)
             }
             CanvasKeyAction::ChangeSelection | CanvasKeyAction::ChangeSelectionNoYank => {

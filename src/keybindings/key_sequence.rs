@@ -203,9 +203,16 @@ pub(crate) fn normalize_stroke(mut stroke: KeyStroke) -> KeyStroke {
     }
 
     if let KeyCode::Char(ch) = stroke.code {
-        if stroke.modifiers.contains(KeyModifiers::SHIFT) && ch.is_ascii_alphabetic() {
-            stroke.code = KeyCode::Char(ch.to_ascii_uppercase());
-            stroke.modifiers.remove(KeyModifiers::SHIFT);
+        if stroke.modifiers.contains(KeyModifiers::SHIFT) {
+            if ch.is_ascii_alphabetic() {
+                stroke.code = KeyCode::Char(ch.to_ascii_uppercase());
+                stroke.modifiers.remove(KeyModifiers::SHIFT);
+            } else if !ch.is_whitespace() && !ch.is_ascii_alphanumeric() {
+                // Terminals frequently attach SHIFT to shifted punctuation
+                // (`$`, `~`, `%`, `_`, `>`, `<`, …), while presets bind them
+                // without SHIFT.
+                stroke.modifiers.remove(KeyModifiers::SHIFT);
+            }
         }
     }
 

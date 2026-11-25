@@ -1339,6 +1339,87 @@ fn pasted_lines_skip_a_computed_field() {
     assert_eq!(values(&form), ["a", "b", "a"]);
 }
 
+#[cfg(all(feature = "keybindings", feature = "computed"))]
+#[test]
+fn open_line_can_leave_a_computed_field_for_an_editable_neighbor() {
+    use crate::AppMode;
+
+    let mut form = form_with_computed_second(&["abc", "def", "ghi"]);
+    press(&mut form, "j");
+    assert_eq!(form.current_field(), 1);
+
+    press(&mut form, "o");
+    assert_eq!(form.current_field(), 2);
+    assert_eq!(form.mode(), AppMode::Ins);
+}
+
+#[cfg(all(feature = "keybindings", feature = "crossterm"))]
+#[test]
+fn vim_form_visual_delete_and_paste_do_not_leave_helix_selection() {
+    use crate::canvas::state::SelectionState;
+    use crate::keybindings::CanvasKeyBindings;
+
+    let mut form = TextFormState::new(VecProvider {
+        fields: vec!["abcdef".into(), "xyz".into()],
+    });
+    form.set_keybindings(CanvasKeyBindings::vim_defaults());
+
+    tier_one::press(&mut form, "vld");
+    assert_eq!(form.data_provider().fields[0], "cdef");
+    assert!(matches!(form.selection_state(), SelectionState::None));
+
+    tier_one::press(&mut form, "p");
+    assert_eq!(form.data_provider().fields[0], "cabdef");
+    assert!(matches!(form.selection_state(), SelectionState::None));
+}
+
+#[cfg(all(feature = "keybindings", feature = "crossterm"))]
+#[test]
+fn vim_form_linewise_operators_yank_abort_at_boundary_and_coalesce_undo() {
+    use crate::keybindings::CanvasKeyBindings;
+
+    // `dd` yanks before clearing so `ddp` pastes it back.
+    let mut form = TextFormState::new(VecProvider {
+        fields: vec!["first".into(), "second".into()],
+    });
+    form.set_keybindings(CanvasKeyBindings::vim_defaults());
+    tier_one::press(&mut form, "ddp");
+    assert_eq!(form.data_provider().fields, ["", "first"]);
+
+    // `dk` at field 0 and `dj` at the last field abort cleanly.
+    let mut form = TextFormState::new(VecProvider {
+        fields: vec!["top".into(), "bottom".into()],
+    });
+    form.set_keybindings(CanvasKeyBindings::vim_defaults());
+    tier_one::press(&mut form, "dk");
+    assert_eq!(form.data_provider().fields, ["top", "bottom"]);
+    tier_one::press(&mut form, "jdj");
+    assert_eq!(form.data_provider().fields, ["top", "bottom"]);
+
+    // `2dd` records a single undo checkpoint restoring both fields at once.
+    let mut form = TextFormState::new(VecProvider {
+        fields: vec!["one".into(), "two".into(), "three".into()],
+    });
+    form.set_keybindings(CanvasKeyBindings::vim_defaults());
+    tier_one::press(&mut form, "2dd");
+    assert_eq!(form.data_provider().fields, ["", "", "three"]);
+    assert!(form.undo());
+    assert_eq!(form.data_provider().fields, ["one", "two", "three"]);
+}
+
+#[cfg(all(feature = "keybindings", feature = "crossterm"))]
+#[test]
+fn handle_key_event_without_keybindings_does_not_leak_pending_sequence() {
+    let mut form = TextFormState::new(VecProvider {
+        fields: vec!["abc".into()],
+    });
+    form.handle_key_event(crossterm::event::KeyEvent::new(
+        crossterm::event::KeyCode::Char('g'),
+        crossterm::event::KeyModifiers::NONE,
+    ));
+    assert!(!form.is_sequence_pending());
+}
+
 #[cfg(all(feature = "keybindings", feature = "crossterm"))]
 mod tier_one {
     use super::{TextFormState, VecProvider};

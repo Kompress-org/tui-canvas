@@ -60,6 +60,7 @@ pub(crate) enum HelixPending {
 pub(crate) enum VimPending {
     TextObject {
         inner: bool,
+        count: usize,
     },
     /// `f`/`F`/`t`/`T`: move to (or up to) the `count`-th typed char on the line.
     Find {
@@ -96,6 +97,7 @@ pub(crate) enum LiteralCommand {
     VimTextObject {
         operator: Option<super::VimOperator>,
         inner: bool,
+        count: usize,
         ch: char,
     },
     VimFind {

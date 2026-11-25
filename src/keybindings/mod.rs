@@ -190,6 +190,36 @@ impl CanvasKeyBindings {
         (None, false)
     }
 
+    /// Look up only `SelectTextObjectInner` / `SelectTextObjectAround` bindings
+    /// in `AppMode::Sel`, supporting both single-key (`i`/`a`) and multi-key
+    /// remaps while a Vim operator is pending.
+    pub(crate) fn lookup_sel_text_object(
+        &self,
+        seq: &[KeyStroke],
+    ) -> (Option<&CanvasKeyAction>, bool) {
+        if seq.is_empty() {
+            return (None, false);
+        }
+
+        let mut is_prefix = false;
+        for binding in &self.hl {
+            if !matches!(
+                binding.action,
+                CanvasKeyAction::SelectTextObjectInner | CanvasKeyAction::SelectTextObjectAround
+            ) {
+                continue;
+            }
+            if binding.sequence == seq {
+                return (Some(&binding.action), false);
+            }
+            if seq.len() < binding.sequence.len() && binding.sequence.starts_with(seq) {
+                is_prefix = true;
+            }
+        }
+
+        (None, is_prefix)
+    }
+
     pub fn lookup(&self, mode: AppMode, seq: &[KeyStroke]) -> (Option<&str>, bool) {
         let (action, is_prefix) = self.lookup_action(mode, seq);
         (action.map(|action| action.as_str()), is_prefix)

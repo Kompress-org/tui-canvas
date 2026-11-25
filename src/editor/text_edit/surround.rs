@@ -133,6 +133,28 @@ pub(crate) fn find_enclosing_pair(
     (close_idx >= cursor).then_some((open_idx, close_idx))
 }
 
+/// Like [`find_enclosing_pair`], but walks outward `count` enclosing levels
+/// for nested bracket pairs (`d2i(`). Quotes cannot nest, so `count` resolves
+/// to the enclosing quote pair.
+pub(super) fn find_enclosing_pair_nth(
+    text: RopeSlice<'_>,
+    cursor: usize,
+    open: char,
+    close: char,
+    count: usize,
+) -> Option<(usize, usize)> {
+    let mut pair = find_enclosing_pair(text, cursor, open, close)?;
+    if open == close {
+        return Some(pair);
+    }
+    for _ in 1..count.max(1) {
+        let open_idx = unmatched_open_before(text, pair.0, open, close)?;
+        let close_idx = matching_close(text, open_idx, open, close)?;
+        pair = (open_idx, close_idx);
+    }
+    Some(pair)
+}
+
 /// Where a position lands once the chars at `open` and `close` (with
 /// `open < close`) are deleted: on the open char it lands on the first inner
 /// char, on the close char on the last inner char, and elsewhere it follows

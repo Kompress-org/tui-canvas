@@ -92,9 +92,11 @@ pub(crate) fn handle_product_key_event<P: KeybindingProduct>(
         return record_op(product, InsertOp::Enter);
     }
 
-    // Count prefixes: Vim and Helix accumulate digits in normal and select
-    // modes. A leading `0` is a motion (line start), not a count digit.
+    // Count prefixes: Vim and Helix accumulate plain digits in normal and
+    // select modes. A leading `0` is a motion (line start), not a count digit,
+    // and modified digits (`Ctrl+2`, `Alt+2`) are never counts.
     if mode != AppMode::Ins
+        && stroke.modifiers.is_empty()
         && matches!(
             product.core().keybinding_paradigm(),
             KeybindingParadigm::Vim | KeybindingParadigm::Helix
@@ -116,38 +118,38 @@ pub(crate) fn handle_product_key_event<P: KeybindingProduct>(
         && matches!(stroke.code, KeyCode::Enter)
         && product.core().is_suggestions_open();
 
+    if product.core().keybindings.is_none() {
+        #[cfg(feature = "suggestions")]
+        if active_suggestion_enter {
+            product.core_mut().sequence.reset();
+            product.core_mut().behavior_state.vim_mut().reset_count();
+            product.clear_unmatched_pending();
+            return record_op(product, InsertOp::Enter);
+        }
+
+        return KeyEventOutcome::NotMatched;
+    }
+
     product.core_mut().sequence.add_key(stroke.clone());
 
     let (matched, is_prefix) = {
         let core = product.core();
-        let Some(keybindings) = core.keybindings.as_ref() else {
-            #[cfg(feature = "suggestions")]
-            if active_suggestion_enter {
-                product.core_mut().sequence.reset();
-                product.core_mut().behavior_state.vim_mut().reset_count();
-                product.clear_unmatched_pending();
-                return record_op(product, InsertOp::Enter);
-            }
-
-            return KeyEventOutcome::NotMatched;
-        };
+        let keybindings = core
+            .keybindings
+            .as_ref()
+            .expect("checked keybindings presence");
         let prefix = core.sequence.prefix();
         // While a Vim operator (`d`/`c`/`y`) is pending, honor the selection
         // keymap's text-object prefix bindings (`select_text_object_inner` /
-        // `select_text_object_around`) so `diw`/`ca(` follow user remaps
-        // instead of hardcoding `i`/`a`.
+        // `select_text_object_around`) — including multi-key remaps — instead
+        // of hardcoding `i`/`a`.
         let (matched, is_prefix) = if core.behavior_state.vim().has_pending_operator() {
-            let (sel_match, sel_prefix) = keybindings.lookup_action(AppMode::Sel, prefix);
-            if matches!(
-                sel_match,
-                Some(
-                    CanvasKeyAction::SelectTextObjectInner
-                        | CanvasKeyAction::SelectTextObjectAround
-                )
-            ) {
-                (sel_match, sel_prefix)
+            let (sel_match, sel_prefix) = keybindings.lookup_sel_text_object(prefix);
+            if sel_match.is_some() {
+                (sel_match, false)
             } else {
-                keybindings.lookup_action(mode, prefix)
+                let (mode_match, mode_prefix) = keybindings.lookup_action(mode, prefix);
+                (mode_match, mode_prefix || sel_prefix)
             }
         } else {
             keybindings.lookup_action(mode, prefix)
@@ -392,8 +394,17 @@ fn dispatch_action<P: KeybindingProduct>(
             KeyEventOutcome::NotMatched
         };
     }
-    // A computed field the cursor may stop on stays read-only.
-    if binding.action.edits_text() && product.core().current_field_is_computed() {
+    // A computed field the cursor may stop on stays read-only. In fixed-row
+    // forms, `o`/`O` navigate to an adjacent field before entering insert mode,
+    // so they are allowed to move off a computed field (while `enter_edit_mode`
+    // still refuses to enter insert mode if the target field is computed).
+    let edits_current_field = binding.action.edits_text()
+        && !(product.row_model() == RowModel::Fixed
+            && matches!(
+                binding.action,
+                CanvasKeyAction::OpenLineAbove | CanvasKeyAction::OpenLineBelow
+            ));
+    if edits_current_field && product.core().current_field_is_computed() {
         product.clear_unmatched_pending();
         return KeyEventOutcome::Consumed(None);
     }
