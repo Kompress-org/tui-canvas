@@ -671,28 +671,42 @@ impl<P: TextAreaDataProvider> TextAreaState<P> {
         let height = usize::from(self.viewport_height.max(1));
         #[cfg(not(feature = "gui"))]
         let height = 10;
-        let mut rows = Vec::new();
-        for row in 0..self.core.data_provider().field_count() {
-            #[cfg(feature = "gui")]
-            if matches!(self.overflow_mode, TextOverflowMode::Wrap) && self.viewport_width > 0 {
-                let text = self.core.data_provider().field_value(row);
-                let segments =
-                    wrap_segment_ranges(text, self.viewport_width, self.wrap_indent_cols);
-                if !segments.is_empty() {
-                    rows.extend(segments.into_iter().map(|(start, _)| (row, start)));
-                    continue;
-                }
-            }
-            rows.push((row, 0));
-        }
-        if rows.is_empty() {
+        let total_lines = self.core.data_provider().field_count();
+        if total_lines == 0 {
             return;
         }
-
         let cursor = self.core.cursor_pair();
-        let visual = rows
-            .partition_point(|&position| position <= cursor)
-            .saturating_sub(1);
+
+        #[cfg(feature = "gui")]
+        let wrapping =
+            matches!(self.overflow_mode, TextOverflowMode::Wrap) && self.viewport_width > 0;
+        #[cfg(not(feature = "gui"))]
+        let wrapping = false;
+
+        let (visual, total_visual, wrapped_rows) = if wrapping {
+            let mut rows = Vec::new();
+            for row in 0..total_lines {
+                #[cfg(feature = "gui")]
+                {
+                    let text = self.core.data_provider().field_value(row);
+                    let segments =
+                        wrap_segment_ranges(text, self.viewport_width, self.wrap_indent_cols);
+                    if !segments.is_empty() {
+                        rows.extend(segments.into_iter().map(|(start, _)| (row, start)));
+                        continue;
+                    }
+                }
+                rows.push((row, 0));
+            }
+            let visual = rows
+                .partition_point(|&position| position <= cursor)
+                .saturating_sub(1);
+            let len = rows.len();
+            (visual, len, Some(rows))
+        } else {
+            (cursor.0.min(total_lines - 1), total_lines, None)
+        };
+
         let current = usize::from(self.scroll_y);
         let top = match action {
             ViewCenter => visual.saturating_sub(height / 2),
@@ -702,18 +716,24 @@ impl<P: TextAreaDataProvider> TextAreaState<P> {
             ViewScrollUp => current.saturating_sub(count),
             _ => return,
         }
-        .min(rows.len().saturating_sub(height))
+        .min(total_visual.saturating_sub(height))
         .min(usize::from(u16::MAX));
         self.scroll_y = top as u16;
-        let visible = visual.clamp(top, (top + height - 1).min(rows.len() - 1));
+        let visible = visual.clamp(top, (top + height - 1).min(total_visual - 1));
         if visible != visual {
-            let (row, start) = rows[visible];
-            let col = if rows.get(visible + 1).is_some_and(|next| next.0 == row)
-                || (visible > 0 && rows[visible - 1].0 == row)
-            {
-                start
-            } else {
-                cursor.1
+            let (row, col) = match wrapped_rows {
+                Some(rows) => {
+                    let (row, start) = rows[visible];
+                    let col = if rows.get(visible + 1).is_some_and(|next| next.0 == row)
+                        || (visible > 0 && rows[visible - 1].0 == row)
+                    {
+                        start
+                    } else {
+                        cursor.1
+                    };
+                    (row, col)
+                }
+                None => (visible, cursor.1),
             };
             self.core.move_cursor_to((row, col));
             if self.mode() == crate::canvas::modes::AppMode::Nor

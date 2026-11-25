@@ -55,13 +55,7 @@ impl<D: DataProvider> EditorCore<D> {
                     ))
                 }
                 '(' | ')' | '[' | ']' | '{' | '}' | '<' | '>' | '"' | '\'' | '`' | 'm' => {
-                    let pair = |(open, close)| {
-                        if open == close {
-                            enclosing_quotes(text, cursor, open)
-                        } else {
-                            find_enclosing_pair(text, cursor, open, close)
-                        }
-                    };
+                    let pair = |(open, close)| find_enclosing_pair(text, cursor, open, close);
                     let matched = if object == 'm' {
                         [('(', ')'), ('[', ']'), ('{', '}'), ('<', '>')]
                             .into_iter()
@@ -250,26 +244,4 @@ fn word_bounds(
         }
     }
     Some((start, end))
-}
-
-/// The quote pair for `quote` enclosing `cursor`, pairing quotes in order from
-/// the start of `text` and skipping backslash-escaped ones.
-fn enclosing_quotes(text: RopeSlice<'_>, cursor: usize, quote: char) -> Option<(usize, usize)> {
-    let mut escaped = false;
-    let mut open = None;
-    for (index, ch) in text.chars().enumerate() {
-        if escaped {
-            escaped = false;
-        } else if ch == '\\' {
-            escaped = true;
-        } else if ch == quote {
-            match open.take() {
-                Some(start) if start <= cursor && cursor <= index => return Some((start, index)),
-                Some(_) => {}
-                None if index > cursor => return None,
-                None => open = Some(index),
-            }
-        }
-    }
-    None
 }

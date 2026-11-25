@@ -155,9 +155,15 @@ impl<P: TextAreaDataProvider> TextAreaState<P> {
         let mut joined = content[first].trim_end().to_owned();
         let mut space = joined.chars().count();
         for line in &content[first + 1..=first + joins] {
+            let trimmed = line.trim_start();
+            if trimmed.is_empty() {
+                continue;
+            }
             space = joined.chars().count();
-            joined.push(' ');
-            joined.push_str(line.trim_start());
+            if !joined.is_empty() {
+                joined.push(' ');
+            }
+            joined.push_str(trimmed);
         }
         content.splice(first..=first + joins, [joined]);
         self.core.data_provider_mut().restore_content(&content);

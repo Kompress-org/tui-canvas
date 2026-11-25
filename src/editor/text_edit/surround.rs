@@ -102,16 +102,20 @@ pub(crate) fn find_enclosing_pair(
     let cursor = cursor.min(len - 1);
 
     if open == close {
+        let mut escaped = false;
         let mut pending = None;
         for (i, c) in text.chars().enumerate() {
-            if c != open {
-                continue;
-            }
-            match pending.take() {
-                None if i > cursor => return None,
-                None => pending = Some(i),
-                Some(o) if cursor <= i => return Some((o, i)),
-                Some(_) => {}
+            if escaped {
+                escaped = false;
+            } else if c == '\\' {
+                escaped = true;
+            } else if c == open {
+                match pending.take() {
+                    None if i > cursor => return None,
+                    None => pending = Some(i),
+                    Some(o) if cursor <= i => return Some((o, i)),
+                    Some(_) => {}
+                }
             }
         }
         return None;

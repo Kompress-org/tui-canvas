@@ -2321,6 +2321,8 @@ mod tier_two {
             (Helix, "mr(["),
             (Helix, "x_"),
             (Helix, "mi(~"),
+            (Helix, "zz"),
+            (Helix, "2zj"),
             (Vim, "fa;,"),
             (Vim, "di("),
             (Vim, "ciwZ"),
@@ -2620,5 +2622,20 @@ mod tier_three {
             state.selection_state(),
             SelectionState::Characterwise { anchor: (0, 0) }
         ));
+    }
+
+    #[test]
+    fn helix_join_skips_trailing_space_on_empty_lines() {
+        let mut state = TextAreaState::from_text("foo\n\nbar");
+        state.use_keybinding_preset(Helix);
+        press(&mut state, "J");
+        assert_eq!(state.text(), "foo\nbar");
+        press(&mut state, "J");
+        assert_eq!(state.text(), "foo bar");
+
+        let mut state = TextAreaState::from_text("\n  bar");
+        state.use_keybinding_preset(Helix);
+        press(&mut state, "J");
+        assert_eq!(state.text(), "bar");
     }
 }

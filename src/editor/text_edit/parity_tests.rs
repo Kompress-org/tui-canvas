@@ -391,3 +391,13 @@ fn vim_operator_text_objects_follow_remapped_bindings() {
     press(&mut state, "diw");
     assert_eq!(super::tier_two_text(&state), "one two three");
 }
+
+#[test]
+fn helix_surround_quotes_skip_escaped_quotes() {
+    let mut state = editor(r#"say "hi \"there\"!" ok"#, Helix);
+    state.set_cursor_position(10);
+    press(&mut state, "mr\"'");
+    assert_eq!(super::tier_two_text(&state), r#"say 'hi \"there\"!' ok"#);
+    press(&mut state, "md'");
+    assert_eq!(super::tier_two_text(&state), r#"say hi \"there\"! ok"#);
+}
