@@ -6,7 +6,7 @@ use crate::{
     editor::{
         EditorCore,
         behavior::{
-            CountedAction, EditCommand, InsertOp, KeybindingParadigm, RepeatCommand, VimOperator,
+            CountedAction, EditCommand, KeybindingParadigm, RecordedOp, RepeatCommand, VimOperator,
         },
         rows::RowModel,
         text_edit::pending::pending_literal,
@@ -66,7 +66,7 @@ pub(crate) fn handle_product_key_event<P: KeybindingProduct>(
             .core_mut()
             .take_pending_literal(pending_literal(&stroke));
         return match command {
-            Some(command) => record_op(product, InsertOp::Command(EditCommand::Literal(command))),
+            Some(command) => record_op(product, RecordedOp::Command(EditCommand::Literal(command))),
             None => KeyEventOutcome::Consumed(None),
         };
     }
@@ -85,11 +85,11 @@ pub(crate) fn handle_product_key_event<P: KeybindingProduct>(
         #[cfg(feature = "suggestions")]
         {
             if !product.core().is_suggestions_open() {
-                return record_op(product, InsertOp::Enter);
+                return record_op(product, RecordedOp::Enter);
             }
         }
         #[cfg(not(feature = "suggestions"))]
-        return record_op(product, InsertOp::Enter);
+        return record_op(product, RecordedOp::Enter);
     }
 
     // Count prefixes: Vim and Helix accumulate plain digits in normal and
@@ -124,7 +124,7 @@ pub(crate) fn handle_product_key_event<P: KeybindingProduct>(
             product.core_mut().sequence.reset();
             product.core_mut().behavior_state.vim_mut().reset_count();
             product.clear_unmatched_pending();
-            return record_op(product, InsertOp::Enter);
+            return record_op(product, RecordedOp::Enter);
         }
 
         return KeyEventOutcome::NotMatched;
@@ -163,7 +163,7 @@ pub(crate) fn handle_product_key_event<P: KeybindingProduct>(
             product.core_mut().sequence.reset();
             product.core_mut().behavior_state.vim_mut().reset_count();
             product.clear_unmatched_pending();
-            return record_op(product, InsertOp::Enter);
+            return record_op(product, RecordedOp::Enter);
         }
 
         let binding = CountedAction {
@@ -184,7 +184,7 @@ pub(crate) fn handle_product_key_event<P: KeybindingProduct>(
         product.core_mut().sequence.reset();
         product.core_mut().behavior_state.vim_mut().reset_count();
         product.clear_unmatched_pending();
-        return record_op(product, InsertOp::Enter);
+        return record_op(product, RecordedOp::Enter);
     }
 
     if is_prefix {
@@ -198,13 +198,13 @@ pub(crate) fn handle_product_key_event<P: KeybindingProduct>(
     if mode == AppMode::Ins {
         match stroke.code {
             KeyCode::Tab => {
-                return record_op(product, InsertOp::Tab);
+                return record_op(product, RecordedOp::Tab);
             }
             KeyCode::Char(c) => {
                 let m = stroke.modifiers;
                 let is_plain = m.is_empty() || m == KeyModifiers::SHIFT;
                 if is_plain {
-                    return record_op(product, InsertOp::Char(c));
+                    return record_op(product, RecordedOp::Char(c));
                 }
             }
             _ => {}
@@ -215,26 +215,15 @@ pub(crate) fn handle_product_key_event<P: KeybindingProduct>(
 }
 
 #[cfg(feature = "keybindings")]
-fn resolve_action<P: KeybindingProduct>(product: &P, binding: CountedAction) -> InsertOp {
+fn resolve_action<P: KeybindingProduct>(product: &P, binding: CountedAction) -> RecordedOp {
     let core = product.core();
     let command = if let Some(pending) = core.behavior_state.vim().pending_operator()
         && interaction_intent(&binding.action).is_none()
     {
-        if matches!(
-            binding.action,
-            CanvasKeyAction::RepeatLastFind | CanvasKeyAction::RepeatLastFindReverse
-        ) && let Some(command) = core.resolve_operator_repeat_find(
-            pending.operator,
-            pending.count.saturating_mul(binding.count()),
-            binding.action == CanvasKeyAction::RepeatLastFindReverse,
-        ) {
-            EditCommand::Literal(command)
-        } else {
-            EditCommand::VimOperator {
-                operator: pending.operator,
-                count: pending.count,
-                motion: binding,
-            }
+        EditCommand::VimOperator {
+            operator: pending.operator,
+            count: pending.count,
+            motion: binding,
         }
     } else if core.mode() == AppMode::Ins
         && core.behavior_state.repeat.is_recording_insert()
@@ -243,31 +232,30 @@ fn resolve_action<P: KeybindingProduct>(product: &P, binding: CountedAction) -> 
         let text = core
             .yank_register_insert_text(product.row_model())
             .unwrap_or_default();
-        return InsertOp::RegisterText(text);
+        return RecordedOp::RegisterText(text);
     } else {
         EditCommand::Action(binding)
     };
-    InsertOp::Command(command)
+    RecordedOp::Command(command)
 }
 
 #[cfg(feature = "keybindings")]
-fn record_op<P: KeybindingProduct>(product: &mut P, op: InsertOp) -> KeyEventOutcome {
+fn record_op<P: KeybindingProduct>(product: &mut P, op: RecordedOp) -> KeyEventOutcome {
     let core = product.core();
     let paradigm = core.keybinding_paradigm();
     if !matches!(
         paradigm,
         KeybindingParadigm::Vim | KeybindingParadigm::Helix
     ) {
-        return execute_op(product, &op);
+        return execute_op(product, &op, false);
     }
     let mode = core.mode();
-    let capture = core.behavior_state.repeat.needs_change_check(mode) && op.edits_text();
-    let before = capture.then(|| TextBeforeEdit::capture(core.data_provider()));
-    let outcome = execute_op(product, &op);
+    let revision = core.behavior_state.repeat.edit_revision;
+    let outcome = execute_op(product, &op, false);
 
     let core = product.core_mut();
     if !core.is_sequence_pending() {
-        let changed = before.is_some_and(|before| before.changed(core.data_provider()));
+        let changed = core.behavior_state.repeat.edit_revision != revision;
         let next_mode = core.mode();
         if changed || next_mode != mode || outcome != KeyEventOutcome::NotMatched {
             core.behavior_state.repeat.record(
@@ -282,48 +270,18 @@ fn record_op<P: KeybindingProduct>(product: &mut P, op: InsertOp) -> KeyEventOut
     outcome
 }
 
-// Use the provider's copy-on-write rope when available. `Rope::clone` and
-// `Rope::is_instance` are O(1), avoiding per-keystroke scans and line-cache
-// materialization on large text areas.
 #[cfg(feature = "keybindings")]
-enum TextBeforeEdit {
-    Rope(ropey::Rope),
-    Fields(Vec<String>),
-}
-
-#[cfg(feature = "keybindings")]
-impl TextBeforeEdit {
-    fn capture(provider: &impl DataProvider) -> Self {
-        match provider.rope() {
-            Some(rope) => Self::Rope(rope.clone()),
-            None => Self::Fields(provider.capture_content()),
-        }
-    }
-
-    fn changed(self, provider: &impl DataProvider) -> bool {
-        match self {
-            Self::Rope(before) => provider
-                .rope()
-                .is_none_or(|after| !before.is_instance(after)),
-            Self::Fields(before) => {
-                before.len() != provider.field_count()
-                    || before
-                        .iter()
-                        .enumerate()
-                        .any(|(i, text)| text != provider.field_value(i))
-            }
-        }
-    }
-}
-
-#[cfg(feature = "keybindings")]
-fn execute_op<P: KeybindingProduct>(product: &mut P, op: &InsertOp) -> KeyEventOutcome {
+fn execute_op<P: KeybindingProduct>(
+    product: &mut P,
+    op: &RecordedOp,
+    replaying: bool,
+) -> KeyEventOutcome {
     match op {
-        InsertOp::Command(command) => execute_command(product, command),
-        InsertOp::Char(ch) => product.handle_plain_insert_char(*ch),
-        InsertOp::Enter => product.handle_insert_enter(),
-        InsertOp::Tab => product.handle_insert_tab(),
-        InsertOp::RegisterText(text) => {
+        RecordedOp::Command(command) => execute_command(product, command, replaying),
+        RecordedOp::Char(ch) => product.handle_plain_insert_char(*ch),
+        RecordedOp::Enter => product.handle_insert_enter(),
+        RecordedOp::Tab => product.handle_insert_tab(),
+        RecordedOp::RegisterText(text) => {
             let model = product.row_model();
             if product.core_mut().insert_register_text(text, model) {
                 product.note_text_edited();
@@ -337,6 +295,7 @@ fn execute_op<P: KeybindingProduct>(product: &mut P, op: &InsertOp) -> KeyEventO
 fn execute_command<P: KeybindingProduct>(
     product: &mut P,
     command: &EditCommand,
+    replaying: bool,
 ) -> KeyEventOutcome {
     match command {
         EditCommand::Action(binding) => dispatch_action(product, binding),
@@ -350,6 +309,27 @@ fn execute_command<P: KeybindingProduct>(
                 core.behavior_state.vim_mut().clear_pending_operator();
                 return KeyEventOutcome::Consumed(None);
             }
+            if matches!(
+                motion.action,
+                CanvasKeyAction::RepeatLastFind | CanvasKeyAction::RepeatLastFindReverse
+            ) {
+                let anchor = core
+                    .behavior_state
+                    .vim()
+                    .pending_operator()
+                    .map_or_else(|| core.cursor_pair(), |op| op.anchor);
+                core.behavior_state.vim_mut().clear_pending_operator();
+                let total = count.saturating_mul(motion.count()).max(1);
+                let reverse = motion.action == CanvasKeyAction::RepeatLastFindReverse;
+                let model = product.row_model();
+                let core = product.core_mut();
+                if let Some(forward) = core.repeat_last_find_vim(reverse, total)
+                    && core.finish_operator_charwise_vim(*operator, anchor, forward, model)
+                {
+                    product.note_text_edited();
+                }
+                return KeyEventOutcome::Consumed(None);
+            }
             if !core.behavior_state.vim().has_pending_operator() {
                 core.begin_operator_vim(*operator, *count);
             }
@@ -360,7 +340,10 @@ fn execute_command<P: KeybindingProduct>(
                 product.clear_unmatched_pending();
             } else {
                 let model = product.row_model();
-                if product.core_mut().apply_literal_command(*command, model) {
+                if product
+                    .core_mut()
+                    .apply_literal_command(*command, model, !replaying)
+                {
                     product.note_text_edited();
                 }
             }
@@ -436,17 +419,17 @@ fn repeat_last_edit<P: KeybindingProduct>(product: &mut P, count: usize) -> KeyE
         }
         match &command {
             RepeatCommand::Edit(command) if core.mode() == AppMode::Nor => {
-                execute_command(product, command);
+                execute_command(product, command, true);
             }
             RepeatCommand::Insert(session)
                 if core.mode() == AppMode::Nor || core.mode() == session.start_mode =>
             {
-                execute_command(product, &session.entry);
+                execute_command(product, &session.entry, true);
                 for op in &session.ops {
                     if product.core().mode() != AppMode::Ins {
                         break 'repeat;
                     }
-                    execute_op(product, op);
+                    execute_op(product, op, true);
                 }
                 if product.core().mode() == AppMode::Ins {
                     let _ = product.core_mut().exit_edit_mode();

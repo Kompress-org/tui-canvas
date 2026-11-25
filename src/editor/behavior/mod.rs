@@ -11,7 +11,7 @@ pub(crate) use pending::{
     CaseChange, CharFind, HelixFind, HelixPending, LiteralCommand, PendingCharState, VimPending,
 };
 #[cfg(feature = "keybindings")]
-pub(crate) use repeat::{CountedAction, EditCommand, InsertOp, RepeatCommand};
+pub(crate) use repeat::{CountedAction, EditCommand, RecordedOp, RepeatCommand};
 pub(crate) use vim::VimBehaviorState;
 #[allow(unused_imports)]
 pub(crate) use vim::{VimOperator, VimPendingOperator};

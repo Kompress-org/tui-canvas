@@ -90,21 +90,10 @@ pub(crate) enum LiteralCommand {
         pending: HelixPending,
         ch: char,
     },
-    VimReplace {
-        count: usize,
-        ch: char,
-    },
-    VimTextObject {
+    Vim {
+        pending: VimPending,
         operator: Option<super::VimOperator>,
-        inner: bool,
-        count: usize,
         ch: char,
-    },
-    VimFind {
-        operator: Option<super::VimOperator>,
-        find: CharFind,
-        count: usize,
-        repeated: bool,
     },
 }
 
@@ -113,16 +102,17 @@ impl LiteralCommand {
         use super::VimOperator::{Change, Delete};
 
         match self {
-            Self::VimFind { operator, .. } | Self::VimTextObject { operator, .. } => {
-                matches!(operator, Some(Change | Delete))
-            }
             Self::Helix { pending, .. } => !matches!(
                 pending,
                 HelixPending::Find { .. }
                     | HelixPending::TextObject { .. }
                     | HelixPending::SurroundReplaceFrom
             ),
-            Self::VimReplace { .. } => true,
+            Self::Vim {
+                pending: VimPending::Replace { .. },
+                ..
+            } => true,
+            Self::Vim { operator, .. } => matches!(operator, Some(Change | Delete)),
         }
     }
 }

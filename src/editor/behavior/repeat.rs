@@ -28,7 +28,7 @@ pub(crate) enum EditCommand {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub(crate) enum InsertOp {
+pub(crate) enum RecordedOp {
     Command(EditCommand),
     Char(char),
     Enter,
@@ -36,26 +36,11 @@ pub(crate) enum InsertOp {
     RegisterText(String),
 }
 
-impl InsertOp {
-    pub(crate) fn edits_text(&self) -> bool {
-        match self {
-            Self::Command(EditCommand::Action(binding)) => {
-                binding.action.edits_text() || binding.action == CanvasKeyAction::Select
-            }
-            Self::Command(EditCommand::VimOperator { operator, .. }) => {
-                *operator != VimOperator::Yank
-            }
-            Self::Command(EditCommand::Literal(command)) => command.edits_text(),
-            _ => true,
-        }
-    }
-}
-
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct InsertSession {
     pub(crate) start_mode: AppMode,
     pub(crate) entry: EditCommand,
-    pub(crate) ops: Vec<InsertOp>,
+    pub(crate) ops: Vec<RecordedOp>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -64,16 +49,12 @@ pub(crate) enum RepeatCommand {
     Insert(InsertSession),
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
-struct InsertRecording {
-    session: InsertSession,
-    changed: bool,
-}
-
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub(crate) struct RepeatState {
-    insert: Option<InsertRecording>,
+    insert: Option<InsertSession>,
+    insert_changed: bool,
     pub(crate) last: Option<RepeatCommand>,
+    pub(crate) edit_revision: usize,
 }
 
 impl RepeatState {
@@ -81,30 +62,20 @@ impl RepeatState {
         self.insert.is_some()
     }
 
-    /// Whether an editing op in `mode` still needs a before/after text check.
-    /// Once an insert session has already recorded a change, subsequent ops
-    /// inside the same session do not need to diff the buffer again.
-    pub(crate) fn needs_change_check(&self, mode: AppMode) -> bool {
-        if mode == AppMode::Ins {
-            self.insert.as_ref().is_some_and(|r| !r.changed)
-        } else {
-            true
-        }
-    }
-
     /// Commit an active insert session when leaving Insert mode, including when
     /// a host exits insert mode directly via `exit_edit_mode()` / `set_mode()`.
     pub(crate) fn finish_insert(&mut self) {
-        if let Some(recording) = self.insert.take() {
-            if recording.changed {
-                self.last = Some(RepeatCommand::Insert(recording.session));
+        let changed = std::mem::take(&mut self.insert_changed);
+        if let Some(session) = self.insert.take() {
+            if changed {
+                self.last = Some(RepeatCommand::Insert(session));
             }
         }
     }
 
     pub(crate) fn record(
         &mut self,
-        op: InsertOp,
+        op: RecordedOp,
         mode: AppMode,
         next_mode: AppMode,
         changed: bool,
@@ -113,15 +84,15 @@ impl RepeatState {
         if mode == AppMode::Ins {
             let is_exit = matches!(
                 op,
-                InsertOp::Command(EditCommand::Action(CountedAction {
+                RecordedOp::Command(EditCommand::Action(CountedAction {
                     action: CanvasKeyAction::Exit,
                     ..
                 }))
             );
             if !is_exit {
-                if let Some(recording) = &mut self.insert {
-                    recording.session.ops.push(op);
-                    recording.changed |= changed;
+                if let Some(session) = &mut self.insert {
+                    session.ops.push(op);
+                    self.insert_changed |= changed;
                 }
             }
             if next_mode != AppMode::Ins {
@@ -131,18 +102,17 @@ impl RepeatState {
         }
 
         self.insert = None;
-        let InsertOp::Command(entry) = op else {
+        self.insert_changed = false;
+        let RecordedOp::Command(entry) = op else {
             return;
         };
         if next_mode == AppMode::Ins {
-            self.insert = Some(InsertRecording {
-                session: InsertSession {
-                    start_mode: mode,
-                    entry,
-                    ops: Vec::new(),
-                },
-                changed,
+            self.insert = Some(InsertSession {
+                start_mode: mode,
+                entry,
+                ops: Vec::new(),
             });
+            self.insert_changed = changed;
         } else if mode == AppMode::Nor && repeat_normal_edits && changed {
             self.last = Some(RepeatCommand::Edit(entry));
         }

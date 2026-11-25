@@ -410,13 +410,19 @@ fn dot_replays_counted_motions_and_literal_operator_targets() {
         ("one two three four five", "d2w.", "five"),
         ("abxcdxef", "dfx.", "ef"),
         ("ab) cd)", "dt)w.", ") )"),
-        ("abx cdxy ef", "fx0d;fy0.", "y ef"),
+        ("abx cdxy ef", "fx0d;fy0.", " ef"),
     ] {
         let mut state = editor(text, Vim);
         press(&mut state, keys);
         assert_eq!(super::tier_two_text(&state), expected, "{keys}");
         assert!(!state.is_sequence_pending(), "{keys}");
     }
+
+    // Replaying `dfx` via `.` does not overwrite the last find used by `;`.
+    let mut state = editor("ax by ax by", Vim);
+    press(&mut state, "dfxfyw.;");
+    assert_eq!(super::tier_two_text(&state), " by  by");
+    assert_eq!(state.cursor_position(), 6);
 }
 
 #[test]
