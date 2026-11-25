@@ -23,6 +23,11 @@ pub(crate) struct VimPendingOperator {
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub(crate) struct VimBehaviorState {
     count: Option<usize>,
+    /// The count the user typed for the action currently being dispatched,
+    /// `None` when the action runs without one. Set for the duration of a
+    /// single keybinding dispatch so count-aware goto motions (`<n>G`,
+    /// `<n>gg`) can tell an explicit `1` from no count at all.
+    dispatch_count: Option<usize>,
     pending_operator: Option<VimPendingOperator>,
 }
 
@@ -36,8 +41,18 @@ impl VimBehaviorState {
         self.count = Some(current.saturating_mul(10).saturating_add(digit));
     }
 
-    pub(crate) fn take_count_or_one(&mut self) -> usize {
-        self.count.take().unwrap_or(1).max(1)
+    /// Take the typed count, if any, leaving no count pending.
+    pub(crate) fn take_count(&mut self) -> Option<usize> {
+        self.count.take()
+    }
+
+    pub(crate) fn set_dispatch_count(&mut self, count: Option<usize>) {
+        self.dispatch_count = count;
+    }
+
+    /// The explicit count supplied for the action being dispatched.
+    pub(crate) fn dispatch_count(&self) -> Option<usize> {
+        self.dispatch_count
     }
 
     pub(crate) fn reset_count(&mut self) {

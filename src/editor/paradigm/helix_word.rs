@@ -32,6 +32,14 @@ impl<D: DataProvider> EditorCore<D> {
     /// head. Projected motions choose a selectable span for that head because
     /// virtual mask cells cannot hold a cursor or selection endpoint.
     pub(crate) fn select_word_motion_helix(&mut self, count: usize, target: HelixWordTarget) {
+        if self.mode() == AppMode::Ins {
+            // Insert mode (`Alt-f`/`Alt-b`) moves the bar cursor without making
+            // a selection, and may land past the last char of a line.
+            for _ in 0..count.max(1) {
+                self.insert_word_motion_step_helix(target);
+            }
+            return;
+        }
         let extend = self.mode() != AppMode::Nor;
         for _ in 0..count.max(1) {
             self.select_word_motion_step_helix(target, extend);
@@ -129,6 +137,84 @@ impl<D: DataProvider> EditorCore<D> {
 
         // Extend keeps the pinned anchor; replace adopts the motion's anchor.
         self.ui_state.selection = SelectionState::Characterwise { anchor };
+    }
+
+    /// One insert-mode word motion: the cursor is a gap, so the target is
+    /// Helix's exclusive head with no block-cursor adjustment and no selection.
+    fn insert_word_motion_step_helix(&mut self, target: HelixWordTarget) {
+        let fields = self.navigable_fields().collect::<Vec<_>>();
+        if fields.is_empty() {
+            return;
+        }
+
+        if fields
+            .iter()
+            .any(|field| self.navigation_projection(*field).has_virtual_cells())
+        {
+            // Masked input: fall back to the projected (mask-aware) word moves,
+            // which already respect insert-mode cursor bounds.
+            match target {
+                HelixWordTarget::NextWordStart => self.move_word_next(),
+                HelixWordTarget::NextWordEnd => self.move_word_end(),
+                HelixWordTarget::PrevWordStart => self.move_word_prev(),
+                HelixWordTarget::PrevWordEnd => self.move_word_end_prev(),
+                HelixWordTarget::NextLongWordStart => self.move_big_word_next(),
+                HelixWordTarget::NextLongWordEnd => self.move_big_word_end(),
+                HelixWordTarget::PrevLongWordStart => self.move_big_word_prev(),
+                HelixWordTarget::PrevLongWordEnd => self.move_big_word_end_prev(),
+            }
+            self.ui_state.selection = SelectionState::None;
+            return;
+        }
+
+        let mut chars: Vec<char> = Vec::new();
+        let mut field_starts: Vec<usize> = Vec::with_capacity(fields.len());
+        for (position, &f) in fields.iter().enumerate() {
+            field_starts.push(chars.len());
+            chars.extend(self.data_provider().field_value(f).chars());
+            if position + 1 < fields.len() {
+                chars.push('\n');
+            }
+        }
+
+        let field = self.current_field();
+        let Some(position) = fields.iter().position(|f| *f == field) else {
+            return;
+        };
+        let flat_cursor = (field_starts[position] + self.cursor_position()).min(chars.len());
+
+        let new_flat = if !target.is_prev()
+            && chars
+                .get(flat_cursor)
+                .copied()
+                .is_some_and(char_is_line_ending)
+        {
+            // At end of line: step onto the start of the next line.
+            flat_cursor + 1
+        } else {
+            range_to_target(
+                &chars,
+                target,
+                HelixRange {
+                    anchor: flat_cursor,
+                    head: flat_cursor,
+                },
+            )
+            .head
+            .min(chars.len())
+        };
+
+        // Map the gap back to (field, col); a gap on a `\n` is end-of-line.
+        let index = field_starts
+            .iter()
+            .rposition(|&start| start <= new_flat)
+            .unwrap_or(0);
+        let target_pos = (fields[index], new_flat - field_starts[index]);
+
+        let _ = self.transition_to_field(target_pos.0);
+        let field_len = self.current_text().chars().count();
+        self.ui_state.set_cursor(target_pos.1, field_len, true);
+        self.ui_state.selection = SelectionState::None;
     }
 
     fn select_projected_word_motion_helix(&mut self, target: HelixWordTarget, extend: bool) {

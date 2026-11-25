@@ -52,7 +52,7 @@ impl<P: TextAreaDataProvider> TextAreaState<P> {
                 } else {
                     self.cursor_position()
                 };
-                let (target_field, target_col) = self.insert_text_at(field, col, &text);
+                let (_, (target_field, target_col)) = self.insert_text_at(field, col, &text);
                 let _ = self.transition_to_field(target_field);
                 self.set_cursor_position(target_col);
                 self.set_mode(AppMode::Nor);
@@ -72,7 +72,7 @@ impl<P: TextAreaDataProvider> TextAreaState<P> {
         match register {
             YankRegister::Lines(lines) => self.paste_lines_helix(after, count, lines),
             YankRegister::Text(lines) => {
-                let text = repeated_text(&lines, count);
+                let text = lines.join("\n").repeat(count.max(1));
                 if text.is_empty() {
                     return;
                 }
@@ -82,11 +82,8 @@ impl<P: TextAreaDataProvider> TextAreaState<P> {
                 } else {
                     start
                 };
-                let (target_field, target_col) = self.insert_text_at(field, col, &text);
-                let _ = self.transition_to_field(target_field);
-                self.set_cursor_position(target_col);
-                self.core.ui_state.current_mode = AppMode::Nor;
-                self.ensure_helix_primary_selection();
+                let (pasted_start, pasted_end) = self.insert_text_at(field, col, &text);
+                self.core.select_pasted_text_helix(pasted_start, pasted_end);
                 #[cfg(feature = "gui")]
                 {
                     self.edited_this_frame = true;
@@ -110,7 +107,7 @@ impl<P: TextAreaDataProvider> TextAreaState<P> {
                 if self.mode() == AppMode::Sel {
                     self.exit_highlight_mode_emacs();
                 }
-                let (target_field, target_col) =
+                let (_, (target_field, target_col)) =
                     self.insert_text_at(self.current_field(), self.cursor_position(), &text);
                 let _ = self.transition_to_field(target_field);
                 self.set_cursor_position(target_col);
@@ -126,7 +123,8 @@ impl<P: TextAreaDataProvider> TextAreaState<P> {
         if lines.is_empty() {
             return;
         }
-        self.core.paste_lines_dynamic(after, count, lines);
+        let at = self.current_field();
+        self.core.paste_lines_dynamic(at, after, count, lines);
         self.set_mode(AppMode::Nor);
         #[cfg(feature = "gui")]
         {
@@ -138,9 +136,13 @@ impl<P: TextAreaDataProvider> TextAreaState<P> {
         if lines.is_empty() {
             return;
         }
-        self.core.paste_lines_dynamic(after, count, lines);
-        self.core.ui_state.current_mode = AppMode::Nor;
-        self.ensure_helix_primary_selection();
+        // Paste below the selection's last line (`p`) or above its first
+        // (`P`), whichever way the selection was made.
+        let (start, end) = self.selection_endpoints();
+        let at = if after { end.0 } else { start.0 };
+        if let Some((first, last)) = self.core.paste_lines_dynamic(at, after, count, lines) {
+            self.core.select_pasted_lines_helix(first, last);
+        }
         #[cfg(feature = "gui")]
         {
             self.edited_this_frame = true;
@@ -154,7 +156,8 @@ impl<P: TextAreaDataProvider> TextAreaState<P> {
         if self.mode() == AppMode::Sel {
             self.exit_highlight_mode_emacs();
         }
-        self.core.paste_lines_dynamic(after, count, lines);
+        let at = self.current_field();
+        self.core.paste_lines_dynamic(at, after, count, lines);
         self.set_mode(AppMode::Nor);
         #[cfg(feature = "gui")]
         {
@@ -162,7 +165,12 @@ impl<P: TextAreaDataProvider> TextAreaState<P> {
         }
     }
 
-    fn insert_text_at(&mut self, field: usize, col: usize, text: &str) -> (usize, usize) {
+    fn insert_text_at(
+        &mut self,
+        field: usize,
+        col: usize,
+        text: &str,
+    ) -> ((usize, usize), (usize, usize)) {
         self.core.insert_text_dynamic(field, col, text)
     }
 }

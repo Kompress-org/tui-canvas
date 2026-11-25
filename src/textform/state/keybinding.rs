@@ -7,6 +7,7 @@ use crate::{DataProvider, editor::EditorCore};
 
 #[cfg(feature = "keybindings")]
 use crate::{
+    canvas::modes::AppMode,
     editor::{
         behavior::{KeybindingParadigm, VimOperator},
         paradigm::helix_word::HelixWordTarget,
@@ -64,6 +65,79 @@ impl<D: DataProvider> KeybindingProduct for TextFormState<D> {
     }
 
     fn dispatch_product_key_action(
+        &mut self,
+        action: &CanvasKeyAction,
+        count: usize,
+    ) -> KeyEventOutcome {
+        let had_pending_operator = self.core.behavior_state.vim().has_pending_operator();
+        let outcome = self.dispatch_textform_key_action(action, count);
+
+        // Helix normal mode: a cursor motion always leaves a collapsed
+        // selection, even when it could not move (`h` at column 0, `k` on the
+        // first field, `gg` on field 0) — matching the text area.
+        if !had_pending_operator
+            && self.core.keybinding_paradigm() == KeybindingParadigm::Helix
+            && self.core.mode() == AppMode::Nor
+            && is_normal_mode_motion(action)
+        {
+            self.core.collapse_selection_to_cursor();
+        }
+        outcome
+    }
+}
+
+/// Fields a half-page motion (`Ctrl-u`/`Ctrl-d`) moves in a form.
+#[cfg(feature = "keybindings")]
+const HALF_PAGE_FIELDS: usize = 5;
+/// Fields a full-page motion (`Ctrl-b`/`Ctrl-f`, `PageUp`/`PageDown`) moves.
+#[cfg(feature = "keybindings")]
+const PAGE_FIELDS: usize = 10;
+
+/// Cursor motions after which Helix normal mode collapses the selection.
+#[cfg(feature = "keybindings")]
+fn is_normal_mode_motion(action: &CanvasKeyAction) -> bool {
+    matches!(
+        action,
+        CanvasKeyAction::MoveLeft
+            | CanvasKeyAction::MoveRight
+            | CanvasKeyAction::MoveUp
+            | CanvasKeyAction::MoveDown
+            | CanvasKeyAction::MoveLineStart
+            | CanvasKeyAction::MoveLineEnd
+            | CanvasKeyAction::MoveFirstLine
+            | CanvasKeyAction::MoveLastLine
+            | CanvasKeyAction::NextField
+            | CanvasKeyAction::PrevField
+            | CanvasKeyAction::MoveHalfPageUp
+            | CanvasKeyAction::MoveHalfPageDown
+            | CanvasKeyAction::MovePageUp
+            | CanvasKeyAction::MovePageDown
+    )
+}
+
+#[cfg(feature = "keybindings")]
+impl<D: DataProvider> TextFormState<D> {
+    /// Move `step` fields (negative = up) `count` times, clamped to the form.
+    /// The selection anchor is untouched, so select/visual modes extend.
+    fn move_fields_by_page(&mut self, step: isize, count: usize) {
+        let field_count = self.fixed_field_count;
+        if field_count == 0 {
+            return;
+        }
+        let distance = step.unsigned_abs().saturating_mul(count.max(1));
+        let current = self.core.current_field();
+        let target = if step < 0 {
+            current.saturating_sub(distance)
+        } else {
+            current.saturating_add(distance)
+        }
+        .min(field_count - 1);
+        if target != current {
+            let _ = self.core.transition_to_field(target);
+        }
+    }
+
+    fn dispatch_textform_key_action(
         &mut self,
         action: &CanvasKeyAction,
         count: usize,
@@ -157,8 +231,10 @@ impl<D: DataProvider> KeybindingProduct for TextFormState<D> {
                 KeyEventOutcome::Consumed(None)
             }
             CanvasKeyAction::EnterEditModeLineEnd => {
-                self.core.move_line_end();
+                // Enter insert mode first: in normal mode `move_line_end` clamps
+                // onto the last char, while `A` must land past it.
                 self.core.enter_edit_mode();
+                self.core.move_line_end();
                 KeyEventOutcome::Consumed(None)
             }
             CanvasKeyAction::DeleteLine => {
@@ -237,6 +313,26 @@ impl<D: DataProvider> KeybindingProduct for TextFormState<D> {
             | CanvasKeyAction::MoveLineDown
             | CanvasKeyAction::DuplicateLineUp
             | CanvasKeyAction::DuplicateLineDown => KeyEventOutcome::Consumed(None),
+            CanvasKeyAction::MoveHalfPageUp => {
+                self.move_fields_by_page(-(HALF_PAGE_FIELDS as isize), count);
+                KeyEventOutcome::Consumed(None)
+            }
+            CanvasKeyAction::MoveHalfPageDown => {
+                self.move_fields_by_page(HALF_PAGE_FIELDS as isize, count);
+                KeyEventOutcome::Consumed(None)
+            }
+            CanvasKeyAction::MovePageUp => {
+                self.move_fields_by_page(-(PAGE_FIELDS as isize), count);
+                KeyEventOutcome::Consumed(None)
+            }
+            CanvasKeyAction::MovePageDown => {
+                self.move_fields_by_page(PAGE_FIELDS as isize, count);
+                KeyEventOutcome::Consumed(None)
+            }
+            CanvasKeyAction::FlipSelections => {
+                self.core.flip_selection_helix();
+                KeyEventOutcome::Consumed(None)
+            }
             CanvasKeyAction::PasteAfter => {
                 self.paste_register_helix(true, count);
                 KeyEventOutcome::Consumed(None)

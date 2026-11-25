@@ -27,8 +27,9 @@ pub(crate) trait KeybindingProduct {
         count: usize,
     ) -> KeyEventOutcome;
 
-    fn take_vim_count(&mut self) -> usize {
-        self.core_mut().behavior_state.vim_mut().take_count_or_one()
+    /// Take the typed count prefix: `None` when the user typed no count.
+    fn take_count(&mut self) -> Option<usize> {
+        self.core_mut().behavior_state.vim_mut().take_count()
     }
 
     fn clear_unmatched_pending(&mut self) {
@@ -65,7 +66,14 @@ pub(crate) fn handle_product_key_event<P: KeybindingProduct>(
         return product.handle_insert_enter();
     }
 
-    if mode != AppMode::Ins && product.core().keybinding_paradigm() == KeybindingParadigm::Vim {
+    // Count prefixes: Vim and Helix accumulate digits in normal and select
+    // modes. A leading `0` is a motion (line start), not a count digit.
+    if mode != AppMode::Ins
+        && matches!(
+            product.core().keybinding_paradigm(),
+            KeybindingParadigm::Vim | KeybindingParadigm::Helix
+        )
+    {
         if let KeyCode::Char(ch) = stroke.code {
             if let Some(digit) = ch.to_digit(10) {
                 let vim = product.core_mut().behavior_state.vim_mut();
@@ -110,7 +118,8 @@ pub(crate) fn handle_product_key_event<P: KeybindingProduct>(
             return product.handle_insert_enter();
         }
 
-        let count = product.take_vim_count();
+        let explicit_count = product.take_count();
+        let count = explicit_count.unwrap_or(1).max(1);
         product.core_mut().sequence.reset();
         let intent = match action {
             CanvasKeyAction::MovePrevious => {
@@ -133,7 +142,18 @@ pub(crate) fn handle_product_key_event<P: KeybindingProduct>(
             product.clear_unmatched_pending();
             return KeyEventOutcome::Consumed(None);
         }
-        return product.dispatch_product_key_action(&action, count);
+        product
+            .core_mut()
+            .behavior_state
+            .vim_mut()
+            .set_dispatch_count(explicit_count);
+        let outcome = product.dispatch_product_key_action(&action, count);
+        product
+            .core_mut()
+            .behavior_state
+            .vim_mut()
+            .set_dispatch_count(None);
+        return outcome;
     }
 
     #[cfg(feature = "suggestions")]

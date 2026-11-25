@@ -316,3 +316,209 @@ fn helix_full_event_loop_mirrors_example_usage() {
     assert!(input.cursor_position() < old_pos || old_pos == 0);
     assert!(input.update_cursor_style().is_ok());
 }
+
+#[cfg(all(feature = "keybindings", feature = "crossterm"))]
+mod tier_one {
+    use super::{TextInputProvider, TextInputState};
+    use crate::canvas::{modes::AppMode, state::SelectionState};
+    use crate::keybindings::BuiltinCanvasKeybindingPreset::{self, Helix, Vim};
+    use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
+
+    fn editor(
+        text: &str,
+        preset: BuiltinCanvasKeybindingPreset,
+    ) -> TextInputState<TextInputProvider> {
+        let mut editor = TextInputState::<TextInputProvider>::from_text(text);
+        editor.use_keybinding_preset(preset);
+        editor
+    }
+
+    fn press(editor: &mut TextInputState<TextInputProvider>, keys: &str) {
+        for ch in keys.chars() {
+            editor.handle_key_event(KeyEvent::new(KeyCode::Char(ch), KeyModifiers::NONE));
+        }
+    }
+
+    #[test]
+    fn unicode_motions_and_append_use_character_offsets() {
+        for (preset, line_end) in [(Helix, "gl"), (Vim, "$")] {
+            let mut editor = editor("héllo 🌍", preset);
+            press(&mut editor, "ll");
+            assert_eq!(editor.cursor_position(), 2, "{preset:?}");
+            press(&mut editor, "h");
+            assert_eq!(editor.cursor_position(), 1, "{preset:?}");
+            press(&mut editor, line_end);
+            assert_eq!(editor.cursor_position(), 6, "{preset:?}");
+            press(&mut editor, "A");
+            assert_eq!(editor.mode(), AppMode::Ins);
+            assert_eq!(editor.cursor_position(), 7, "{preset:?}");
+            press(&mut editor, "!");
+            assert_eq!(editor.text(), "héllo 🌍!");
+        }
+    }
+
+    #[test]
+    fn helix_insert_alt_word_motions_leave_selection_inactive() {
+        let mut editor = editor("héllo 🌍", Helix);
+        press(&mut editor, "A");
+        for (key, expected) in [('b', 6), ('b', 0), ('f', 6), ('f', 7)] {
+            editor.handle_key_event(KeyEvent::new(KeyCode::Char(key), KeyModifiers::ALT));
+            assert_eq!(editor.cursor_position(), expected, "Alt+{key}");
+            assert!(matches!(editor.selection_state(), SelectionState::None));
+            assert_eq!(editor.mode(), AppMode::Ins);
+        }
+    }
+
+    #[test]
+    fn helix_counts_repeat_word_motion_and_can_be_abandoned() {
+        let mut editor = editor("one two three four", Helix);
+        press(&mut editor, "3");
+        assert!(editor.is_sequence_pending());
+        editor.abandon_sequence();
+        assert!(!editor.is_sequence_pending());
+        press(&mut editor, "w");
+        assert_eq!(editor.cursor_position(), 3);
+        press(&mut editor, "gh3w");
+        assert_eq!(editor.cursor_position(), 13);
+        assert!(!editor.is_sequence_pending());
+    }
+
+    #[test]
+    fn helix_characterwise_paste_selects_only_inserted_text() {
+        for (command, expected, start, end) in [
+            ("wyp", "one one two", 4, 7),
+            ("wyP", "one one two", 0, 3),
+            ("wy3p", "one one one one two", 4, 15),
+        ] {
+            let mut editor = editor("one two", Helix);
+            press(&mut editor, command);
+            assert_eq!(editor.text(), expected, "{command}");
+            assert_eq!(editor.cursor_position(), end, "{command}");
+            assert!(
+                matches!(editor.selection_state(), SelectionState::Characterwise { anchor: (0, col) } if *col == start),
+                "{command}"
+            );
+            assert_eq!(editor.mode(), AppMode::Nor);
+        }
+    }
+
+    #[test]
+    fn helix_line_selection_commands_preserve_select_mode() {
+        for command in ["vx", "vX"] {
+            let mut editor = editor("one", Helix);
+            press(&mut editor, command);
+            assert_eq!(editor.mode(), AppMode::Sel, "{command}");
+            assert!(matches!(
+                editor.selection_state(),
+                SelectionState::Linewise { anchor_field: 0 }
+            ));
+        }
+    }
+
+    #[test]
+    fn counted_row_commands_clamp_to_the_only_input_row() {
+        for (preset, commands) in [
+            (Helix, &["5j", "2x", "2G", "2gg"][..]),
+            (Vim, &["2G", "2gg"][..]),
+        ] {
+            for command in commands {
+                let mut editor = editor("one two", preset);
+                press(&mut editor, command);
+                assert_eq!(editor.current_field(), 0, "{preset:?} {command}");
+                assert_eq!(editor.text(), "one two");
+                assert!(!editor.is_sequence_pending());
+            }
+        }
+    }
+
+    #[test]
+    fn helix_linewise_paste_respects_the_single_input_row() {
+        for command in ["xyp", "xyP"] {
+            let mut editor = editor("one two", Helix);
+            press(&mut editor, command);
+            assert_eq!(editor.text(), "one two", "{command}");
+            assert_eq!(editor.mode(), AppMode::Nor, "{command}");
+            assert_eq!(editor.current_field(), 0, "{command}");
+            assert!(matches!(
+                editor.selection_state(),
+                SelectionState::Linewise { anchor_field: 0 }
+            ));
+        }
+    }
+
+    #[test]
+    fn helix_boundary_motions_collapse_word_selection() {
+        for command in ["h", "k", "j", "gg"] {
+            let mut editor = editor("one two", Helix);
+            press(&mut editor, "w");
+            editor.handle_key_event(KeyEvent::new(KeyCode::Char(';'), KeyModifiers::ALT));
+            assert_eq!(editor.cursor_position(), 0);
+            assert!(matches!(
+                editor.selection_state(),
+                SelectionState::Characterwise { anchor: (0, 3) }
+            ));
+            press(&mut editor, command);
+            assert_eq!(editor.cursor_position(), 0, "{command}");
+            assert!(
+                matches!(
+                    editor.selection_state(),
+                    SelectionState::Characterwise { anchor: (0, 0) }
+                ),
+                "{command}"
+            );
+        }
+    }
+
+    #[test]
+    fn modal_event_and_stroke_handlers_accept_and_invalidate_suggestions() {
+        use crate::keybindings::{KeyEventOutcome, KeyStroke};
+
+        for preset in [Helix, Vim] {
+            let mut editor = editor("he", preset);
+            press(&mut editor, "A");
+            editor.take_edited_flag();
+            editor.set_suggestion_suffix("llo");
+            let tab = KeyEvent::new(KeyCode::Tab, KeyModifiers::NONE);
+            assert!(matches!(
+                editor.handle_key_event(tab),
+                KeyEventOutcome::Consumed(None)
+            ));
+            assert_eq!(editor.text(), "hello");
+            assert_eq!(editor.suggestion_suffix(), None);
+            assert!(editor.take_edited_flag());
+
+            editor.set_suggestion_suffix(" world");
+            let insert = KeyEvent::new(KeyCode::Char('!'), KeyModifiers::NONE);
+            assert!(matches!(
+                editor.handle_key_stroke(KeyStroke::from_crossterm(insert).unwrap()),
+                KeyEventOutcome::Consumed(None)
+            ));
+            assert_eq!(editor.text(), "hello!");
+            assert_eq!(editor.suggestion_suffix(), None);
+            assert!(editor.take_edited_flag());
+        }
+    }
+
+    #[test]
+    fn input_routes_installed_presets_and_retains_modeless_typing() {
+        use super::TextInputEventOutcome::{Handled, Submitted};
+
+        let plain = |code| KeyEvent::new(code, KeyModifiers::NONE);
+        for preset in [Helix, Vim] {
+            let mut editor = editor("hi", preset);
+            assert_eq!(editor.input(plain(KeyCode::Char('i'))), Handled);
+            assert_eq!(editor.mode(), AppMode::Ins);
+            assert_eq!(editor.text(), "hi");
+            assert_eq!(editor.input(plain(KeyCode::Char('!'))), Handled);
+            assert_eq!(editor.text(), "!hi");
+            assert_eq!(editor.input(plain(KeyCode::Esc)), Handled);
+            assert_eq!(editor.mode(), AppMode::Nor);
+            assert_eq!(editor.input(plain(KeyCode::Enter)), Submitted);
+        }
+
+        let mut modeless = TextInputState::<TextInputProvider>::from_text("");
+        assert_eq!(modeless.input(plain(KeyCode::Char('i'))), Handled);
+        assert_eq!(modeless.text(), "i");
+        assert_eq!(modeless.input(plain(KeyCode::Enter)), Submitted);
+    }
+}

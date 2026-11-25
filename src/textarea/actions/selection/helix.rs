@@ -172,33 +172,6 @@ impl<P: TextAreaDataProvider> TextAreaState<P> {
         self.core.ui_state.selection = SelectionState::Characterwise { anchor: (0, 0) };
     }
 
-    /// `Alt-;` — flip the selection so anchor and head swap places.
-    pub(crate) fn flip_selection_helix(&mut self) {
-        match self.selection_state().clone() {
-            SelectionState::Characterwise { anchor } => {
-                let cursor = (self.current_field(), self.cursor_position());
-                if anchor == cursor {
-                    return;
-                }
-                let _ = self.transition_to_field(anchor.0);
-                let len = self.current_text().chars().count();
-                self.core.ui_state.set_cursor(anchor.1, len, false);
-                self.core.ui_state.selection = SelectionState::Characterwise { anchor: cursor };
-            }
-            SelectionState::Linewise { anchor_field } => {
-                let current = self.current_field();
-                if anchor_field == current {
-                    return;
-                }
-                let _ = self.transition_to_field(anchor_field);
-                self.core.ui_state.selection = SelectionState::Linewise {
-                    anchor_field: current,
-                };
-            }
-            SelectionState::None => {}
-        }
-    }
-
     /// `~` / `` ` `` / `` Alt-` `` — change the case of the selected text in
     /// place, leaving the selection where it is.
     pub(crate) fn switch_case_selection_helix(&mut self, case: HelixCase) {

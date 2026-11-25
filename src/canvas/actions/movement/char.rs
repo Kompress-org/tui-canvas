@@ -14,10 +14,10 @@ pub fn move_right(current_pos: usize, text: &str, for_edit_mode: bool) -> usize 
 
     if for_edit_mode {
         // Can move past end of text
-        (current_pos + 1).min(text.len())
+        (current_pos + 1).min(text.chars().count())
     } else {
         // Normal/selection mode: stays within text bounds
-        if current_pos < text.len().saturating_sub(1) {
+        if current_pos < text.chars().count().saturating_sub(1) {
             current_pos + 1
         } else {
             current_pos
@@ -32,9 +32,9 @@ pub fn is_valid_cursor_position(pos: usize, text: &str, for_edit_mode: bool) -> 
     }
 
     if for_edit_mode {
-        pos <= text.len()
+        pos <= text.chars().count()
     } else {
-        pos < text.len()
+        pos < text.chars().count()
     }
 }
 
@@ -43,8 +43,8 @@ pub fn clamp_cursor_position(pos: usize, text: &str, for_edit_mode: bool) -> usi
     if text.is_empty() {
         0
     } else if for_edit_mode {
-        pos.min(text.len())
+        pos.min(text.chars().count())
     } else {
-        pos.min(text.len().saturating_sub(1))
+        pos.min(text.chars().count().saturating_sub(1))
     }
 }

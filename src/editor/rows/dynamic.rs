@@ -125,11 +125,18 @@ impl<D: DataProvider> EditorCore<D> {
         false
     }
 
-    /// Paste whole rows from the line register as new rows. Leaves the cursor at
-    /// the start of the first pasted row.
-    pub(crate) fn paste_lines_dynamic(&mut self, after: bool, count: usize, lines: Vec<String>) {
+    /// Paste whole rows from the line register as new rows below (`after`) or
+    /// above row `at`. Leaves the cursor at the start of the first pasted row
+    /// and returns the `(first, last)` pasted rows.
+    pub(crate) fn paste_lines_dynamic(
+        &mut self,
+        at: usize,
+        after: bool,
+        count: usize,
+        lines: Vec<String>,
+    ) -> Option<(usize, usize)> {
         if lines.is_empty() {
-            return;
+            return None;
         }
         self.record_checkpoint(EditKind::Other);
 
@@ -138,9 +145,10 @@ impl<D: DataProvider> EditorCore<D> {
         for _ in 0..repeat {
             insert.extend(lines.iter().cloned());
         }
+        let inserted = insert.len();
 
         let mut content = self.data_provider().capture_content();
-        let current = self.current_field().min(content.len().saturating_sub(1));
+        let current = at.min(content.len().saturating_sub(1));
         let insert_at = if after {
             current.saturating_add(1).min(content.len())
         } else {
@@ -148,18 +156,23 @@ impl<D: DataProvider> EditorCore<D> {
         };
         content.splice(insert_at..insert_at, insert);
         self.data_provider_mut().restore_content(&content);
-        let _ = self.transition_to_field(insert_at.min(content.len().saturating_sub(1)));
+        let last_row = content.len().saturating_sub(1);
+        let first = insert_at.min(last_row);
+        let last = (insert_at + inserted - 1).min(last_row);
+        let _ = self.transition_to_field(first);
         self.move_line_start();
+        Some((first, last))
     }
 
     /// Insert register text at `(field, col)`, splitting on `\n` into new rows.
-    /// Returns the cursor landing position.
+    /// Returns where the pasted text starts and the cursor landing position
+    /// just past its last char.
     pub(crate) fn insert_text_dynamic(
         &mut self,
         field: usize,
         col: usize,
         text: &str,
-    ) -> (usize, usize) {
+    ) -> ((usize, usize), (usize, usize)) {
         self.record_checkpoint(EditKind::Other);
 
         let mut content = self.data_provider().capture_content();
@@ -189,6 +202,6 @@ impl<D: DataProvider> EditorCore<D> {
         };
 
         self.data_provider_mut().restore_content(&content);
-        target
+        ((field, col), target)
     }
 }

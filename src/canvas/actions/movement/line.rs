@@ -12,10 +12,10 @@ pub fn line_end_position(text: &str, for_edit_mode: bool) -> usize {
         0
     } else if for_edit_mode {
         // Cursor can go past end of text
-        text.len()
+        text.chars().count()
     } else {
         // Normal/selection mode: cursor stays on last character
-        text.len().saturating_sub(1)
+        text.chars().count().saturating_sub(1)
     }
 }
 
@@ -25,9 +25,9 @@ pub fn safe_cursor_position(text: &str, ideal_column: usize, for_edit_mode: bool
         0
     } else if for_edit_mode {
         // Cursor can go past end
-        ideal_column.min(text.len())
+        ideal_column.min(text.chars().count())
     } else {
         // Normal/selection mode: cursor stays within text
-        ideal_column.min(text.len().saturating_sub(1))
+        ideal_column.min(text.chars().count().saturating_sub(1))
     }
 }

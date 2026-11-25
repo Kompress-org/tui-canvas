@@ -24,8 +24,6 @@ pub(super) fn textform_action_policy(action: &CanvasKeyAction) -> TextFormAction
         | MoveDown
         | MoveLineStart
         | MoveLineEnd
-        | MoveHalfPageUp
-        | MoveHalfPageDown
         | MoveFirstLine
         | MoveLastLine
         | MoveWordNext
@@ -76,8 +74,13 @@ pub(super) fn textform_action_policy(action: &CanvasKeyAction) -> TextFormAction
         | ChangeSelectionNoYank
         | YankSelection
         | CollapseSelection
+        | FlipSelections
         | ExtendLineBelow
-        | ExtendToLineBounds => TextFormActionPolicy::ProductHandled,
+        | ExtendToLineBounds
+        | MoveHalfPageUp
+        | MoveHalfPageDown
+        | MovePageUp
+        | MovePageDown => TextFormActionPolicy::ProductHandled,
 
         JoinLineBelow | MoveLineUp | MoveLineDown | DuplicateLineUp | DuplicateLineDown => {
             TextFormActionPolicy::StructuralNoOp
@@ -87,14 +90,11 @@ pub(super) fn textform_action_policy(action: &CanvasKeyAction) -> TextFormAction
         | SearchNext
         | SearchPrev
         | SelectAll
-        | FlipSelections
         | SwitchCase
         | SwitchToLowercase
         | SwitchToUppercase
         | TrimSelections
         | GotoFirstNonWhitespace
-        | MovePageUp
-        | MovePageDown
         | SearchSelection
         | EnsureSelectionForward
         | MatchBrackets

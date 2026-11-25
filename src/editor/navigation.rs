@@ -167,6 +167,9 @@ impl<D: DataProvider> EditorCore<D> {
 
     /// Move to first line (vim gg)
     pub fn move_first_line(&mut self) -> anyhow::Result<()> {
+        if let Some(target) = self.counted_goto_line() {
+            return self.transition_to_field(target);
+        }
         if let Some(first) = self.first_navigable_field() {
             self.transition_to_field(first)
         } else {
@@ -176,10 +179,31 @@ impl<D: DataProvider> EditorCore<D> {
 
     /// Move to last line (vim G)
     pub fn move_last_line(&mut self) -> anyhow::Result<()> {
+        if let Some(target) = self.counted_goto_line() {
+            return self.transition_to_field(target);
+        }
         if let Some(last) = self.last_navigable_field() {
             self.transition_to_field(last)
         } else {
             Ok(())
+        }
+    }
+
+    /// The 0-indexed line a counted goto (`<n>G`, `<n>gg`) targets: line `n`
+    /// (1-indexed) clamped to the document. `None` when no count was typed.
+    pub(crate) fn counted_goto_line(&self) -> Option<usize> {
+        #[cfg(feature = "keybindings")]
+        {
+            let count = self.behavior_state.vim().dispatch_count()?;
+            let field_count = self.data_provider.field_count();
+            if field_count == 0 {
+                return None;
+            }
+            Some(count.saturating_sub(1).min(field_count - 1))
+        }
+        #[cfg(not(feature = "keybindings"))]
+        {
+            None
         }
     }
 

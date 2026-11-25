@@ -1263,7 +1263,11 @@ fn form_with_computed_second(values: &[&str]) -> TextFormState<VecProvider> {
 
 #[cfg(all(feature = "keybindings", feature = "computed"))]
 fn values(form: &TextFormState<VecProvider>) -> Vec<&str> {
-    form.data_provider().fields.iter().map(String::as_str).collect()
+    form.data_provider()
+        .fields
+        .iter()
+        .map(String::as_str)
+        .collect()
 }
 
 #[cfg(all(feature = "keybindings", feature = "computed"))]
@@ -1305,4 +1309,232 @@ fn pasted_lines_skip_a_computed_field() {
     press(&mut form, "yyp");
 
     assert_eq!(values(&form), ["a", "b", "a"]);
+}
+
+#[cfg(all(feature = "keybindings", feature = "crossterm"))]
+mod tier_one {
+    use super::{TextFormState, VecProvider};
+    use crate::DataProvider;
+    use crate::canvas::{modes::AppMode, state::SelectionState};
+    use crate::keybindings::BuiltinCanvasKeybindingPreset::{self, Helix, Vim};
+    use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
+
+    fn editor(text: &str, preset: BuiltinCanvasKeybindingPreset) -> TextFormState<VecProvider> {
+        let mut editor = TextFormState::new(VecProvider {
+            fields: text.lines().map(str::to_owned).collect(),
+        });
+        editor.use_keybinding_preset(preset);
+        editor
+    }
+
+    fn press(editor: &mut TextFormState<VecProvider>, keys: &str) {
+        for ch in keys.chars() {
+            editor.handle_key_event(KeyEvent::new(KeyCode::Char(ch), KeyModifiers::NONE));
+        }
+    }
+
+    #[test]
+    fn unicode_motions_and_append_use_character_offsets() {
+        for (preset, line_end) in [(Helix, "gl"), (Vim, "$")] {
+            let mut editor = editor("héllo 🌍", preset);
+            press(&mut editor, "ll");
+            assert_eq!(editor.cursor_position(), 2, "{preset:?}");
+            press(&mut editor, "h");
+            assert_eq!(editor.cursor_position(), 1, "{preset:?}");
+            press(&mut editor, line_end);
+            assert_eq!(editor.cursor_position(), 6, "{preset:?}");
+            press(&mut editor, "A");
+            assert_eq!(editor.mode(), AppMode::Ins);
+            assert_eq!(editor.cursor_position(), 7, "{preset:?}");
+            press(&mut editor, "!");
+            assert_eq!(editor.data_provider().field_value(0), "héllo 🌍!");
+        }
+    }
+
+    #[test]
+    fn helix_insert_alt_word_motions_leave_selection_inactive() {
+        let mut editor = editor("héllo 🌍", Helix);
+        press(&mut editor, "A");
+        for (key, expected) in [('b', 6), ('b', 0), ('f', 6), ('f', 7)] {
+            editor.handle_key_event(KeyEvent::new(KeyCode::Char(key), KeyModifiers::ALT));
+            assert_eq!(editor.cursor_position(), expected, "Alt+{key}");
+            assert!(matches!(editor.selection_state(), SelectionState::None));
+            assert_eq!(editor.mode(), AppMode::Ins);
+        }
+    }
+
+    #[test]
+    fn helix_counts_repeat_word_motion_and_can_be_abandoned() {
+        let mut editor = editor("one two three four", Helix);
+        press(&mut editor, "3");
+        assert!(editor.is_sequence_pending());
+        editor.abandon_sequence();
+        assert!(!editor.is_sequence_pending());
+        press(&mut editor, "w");
+        assert_eq!(editor.cursor_position(), 3);
+        press(&mut editor, "gh3w");
+        assert_eq!(editor.cursor_position(), 13);
+        assert!(!editor.is_sequence_pending());
+    }
+
+    #[test]
+    fn helix_characterwise_paste_selects_only_inserted_text() {
+        for (command, expected, start, end) in [
+            ("wyp", "one one two", 4, 7),
+            ("wyP", "one one two", 0, 3),
+            ("wy3p", "one one one one two", 4, 15),
+        ] {
+            let mut editor = editor("one two", Helix);
+            press(&mut editor, command);
+            assert_eq!(editor.data_provider().field_value(0), expected, "{command}");
+            assert_eq!(editor.cursor_position(), end, "{command}");
+            assert!(
+                matches!(editor.selection_state(), SelectionState::Characterwise { anchor: (0, col) } if *col == start),
+                "{command}"
+            );
+            assert_eq!(editor.mode(), AppMode::Nor);
+        }
+    }
+
+    #[test]
+    fn helix_line_selection_commands_preserve_select_mode() {
+        for command in ["vx", "vX"] {
+            let mut editor = editor("one", Helix);
+            press(&mut editor, command);
+            assert_eq!(editor.mode(), AppMode::Sel, "{command}");
+            assert!(matches!(
+                editor.selection_state(),
+                SelectionState::Linewise { anchor_field: 0 }
+            ));
+        }
+    }
+
+    #[test]
+    fn counted_goto_uses_one_based_rows_in_both_presets() {
+        for preset in [Helix, Vim] {
+            for command in ["2G", "2gg"] {
+                let mut editor = editor("one\ntwo\nthree", preset);
+                press(&mut editor, command);
+                assert_eq!(editor.current_field(), 1, "{preset:?} {command}");
+                assert!(!editor.is_sequence_pending());
+            }
+        }
+    }
+
+    #[test]
+    fn helix_counts_repeat_vertical_motion_and_line_extension() {
+        let mut movement = editor("a\nb\nc\nd\ne\nf\ng", Helix);
+        press(&mut movement, "5j");
+        assert_eq!(movement.current_field(), 5);
+
+        let mut selection = editor("a\nb\nc", Helix);
+        press(&mut selection, "2x");
+        assert_eq!(selection.current_field(), 1);
+        assert!(matches!(
+            selection.selection_state(),
+            SelectionState::Linewise { anchor_field: 0 }
+        ));
+        selection.handle_key_event(KeyEvent::new(KeyCode::Char(';'), KeyModifiers::ALT));
+        assert_eq!(selection.current_field(), 0);
+        assert!(matches!(
+            selection.selection_state(),
+            SelectionState::Linewise { anchor_field: 1 }
+        ));
+        press(&mut selection, "x");
+        assert_eq!(selection.current_field(), 2);
+        assert!(matches!(
+            selection.selection_state(),
+            SelectionState::Linewise { anchor_field: 0 }
+        ));
+    }
+
+    #[test]
+    fn helix_linewise_paste_targets_selection_bounds_in_either_direction() {
+        for backward in [false, true] {
+            for (command, first, last) in [('p', 3, 4), ('P', 1, 2)] {
+                let mut editor = editor("a\nb\nc\nd\ne\nf", Helix);
+                press(&mut editor, "jv2x");
+                if backward {
+                    editor.handle_key_event(KeyEvent::new(KeyCode::Char(';'), KeyModifiers::ALT));
+                }
+                press(&mut editor, &format!("y{command}"));
+                assert_eq!(editor.mode(), AppMode::Nor);
+                assert_eq!(
+                    editor.current_field(),
+                    last,
+                    "{command}, backward={backward}"
+                );
+                assert!(matches!(
+                    editor.selection_state(),
+                    SelectionState::Linewise {
+                        anchor_field: first
+                    }
+                ));
+                assert_eq!(editor.data_provider().field_value(first), "b");
+                assert_eq!(editor.data_provider().field_value(last), "c");
+            }
+        }
+    }
+
+    #[test]
+    fn helix_boundary_motions_collapse_word_selection() {
+        for command in ["h", "k", "j", "gg"] {
+            let mut editor = editor("one two\none two", Helix);
+            let field = usize::from(command == "j");
+            if field == 1 {
+                press(&mut editor, "j");
+            }
+            press(&mut editor, "w");
+            editor.handle_key_event(KeyEvent::new(KeyCode::Char(';'), KeyModifiers::ALT));
+            assert_eq!(editor.cursor_position(), 0);
+            assert!(
+                matches!(editor.selection_state(), SelectionState::Characterwise { anchor } if *anchor == (field, 3))
+            );
+            press(&mut editor, command);
+            assert_eq!(editor.current_field(), field, "{command}");
+            assert_eq!(editor.cursor_position(), 0, "{command}");
+            assert!(
+                matches!(editor.selection_state(), SelectionState::Characterwise { anchor } if *anchor == (field, 0)),
+                "{command}"
+            );
+        }
+    }
+
+    #[test]
+    fn page_motions_jump_fields_and_apply_helix_selection_policy() {
+        let text = vec!["one two"; 15].join("\n");
+        for (preset, select) in [(Vim, false), (Helix, false), (Helix, true)] {
+            let mut editor = editor(&text, preset);
+            press(&mut editor, "w");
+            if select {
+                press(&mut editor, "v");
+            }
+            let motions = [
+                (KeyCode::Char('d'), KeyModifiers::CONTROL, 5),
+                (KeyCode::Char('d'), KeyModifiers::CONTROL, 10),
+                (KeyCode::Char('u'), KeyModifiers::CONTROL, 5),
+                (KeyCode::Char('u'), KeyModifiers::CONTROL, 0),
+                (KeyCode::Char('u'), KeyModifiers::CONTROL, 0),
+                (KeyCode::Char('f'), KeyModifiers::CONTROL, 10),
+                (KeyCode::PageDown, KeyModifiers::NONE, 14),
+                (KeyCode::Char('b'), KeyModifiers::CONTROL, 4),
+                (KeyCode::PageUp, KeyModifiers::NONE, 0),
+            ];
+            for (code, modifiers, field) in motions {
+                editor.handle_key_event(KeyEvent::new(code, modifiers));
+                assert_eq!(editor.current_field(), field, "{preset:?} {code:?}");
+                if preset == Helix {
+                    let expected_anchor = if select {
+                        (0, 0)
+                    } else {
+                        (field, editor.cursor_position())
+                    };
+                    assert!(
+                        matches!(editor.selection_state(), SelectionState::Characterwise { anchor } if *anchor == expected_anchor),
+                        "{code:?}, select={select}"
+                    );
+                }
+            }
+        }
+    }
 }

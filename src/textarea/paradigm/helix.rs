@@ -22,6 +22,19 @@ impl<P: TextAreaDataProvider> TextAreaState<P> {
         }
 
         if let Some(outcome) = self.dispatch_shared_textarea_key_action(action, count) {
+            // Page motions: normal mode leaves a collapsed cursor selection,
+            // select mode keeps the anchor so the selection extends.
+            if self.mode() == AppMode::Nor
+                && matches!(
+                    action,
+                    CanvasKeyAction::MoveHalfPageUp
+                        | CanvasKeyAction::MoveHalfPageDown
+                        | CanvasKeyAction::MovePageUp
+                        | CanvasKeyAction::MovePageDown
+                )
+            {
+                self.collapse_selection_to_cursor();
+            }
             return outcome;
         }
 
@@ -79,7 +92,7 @@ impl<P: TextAreaDataProvider> TextAreaState<P> {
                 KeyEventOutcome::Consumed(None)
             }
             CanvasKeyAction::FlipSelections => {
-                self.flip_selection_helix();
+                self.core.flip_selection_helix();
                 KeyEventOutcome::Consumed(None)
             }
             CanvasKeyAction::SwitchCase => {

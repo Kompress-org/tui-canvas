@@ -11,6 +11,11 @@ use crate::gui_utils::{
     compute_h_scroll_with_padding, display_cols_up_to, display_width, effective_right_pad,
 };
 use crate::textinput::provider::{TextInputDataProvider, TextInputProvider};
+#[cfg(feature = "keybindings")]
+use crate::{
+    canvas::modes::AppMode,
+    keybindings::{KeyCode as StrokeKeyCode, KeyEventOutcome, KeyStroke},
+};
 use crate::{canvas::state::EditorState, textform::TextFormState};
 
 #[cfg(feature = "gui")]
@@ -189,10 +194,85 @@ impl<P: TextInputDataProvider> TextInputState<P> {
         }
     }
 
+    /// Route a key through the installed modal keybindings.
+    ///
+    /// Shadows [`TextFormState::handle_key_stroke`] to add the single-line
+    /// input's own behavior: `Tab` in insert mode accepts the inline
+    /// suggestion suffix, and any edit or cursor move drops a stale suffix.
+    #[cfg(feature = "keybindings")]
+    pub fn handle_key_stroke(&mut self, stroke: KeyStroke) -> KeyEventOutcome {
+        if self.form.mode() == AppMode::Ins
+            && stroke.code == StrokeKeyCode::Tab
+            && stroke.modifiers.is_empty()
+            && self.accept_suggestion_suffix() == TextInputEventOutcome::Handled
+        {
+            return KeyEventOutcome::Consumed(None);
+        }
+
+        let before = self.key_effect_snapshot();
+        let outcome = self.form.handle_key_stroke(stroke);
+        if self.key_effect_snapshot() != before {
+            self.clear_suggestion_suffix();
+            #[cfg(feature = "gui")]
+            {
+                self.edited_this_frame = true;
+            }
+        }
+        outcome
+    }
+
+    /// Crossterm entry point for [`TextInputState::handle_key_stroke`].
+    #[cfg(all(feature = "keybindings", feature = "crossterm"))]
+    pub fn handle_key_event(&mut self, evt: KeyEvent) -> KeyEventOutcome {
+        match KeyStroke::from_crossterm(evt) {
+            Some(stroke) => self.handle_key_stroke(stroke),
+            None => KeyEventOutcome::NotMatched,
+        }
+    }
+
+    /// Text, cursor, and mode — what a key must change to count as an edit.
+    #[cfg(feature = "keybindings")]
+    fn key_effect_snapshot(&self) -> (String, usize, AppMode) {
+        (
+            self.current_text().to_string(),
+            self.cursor_position(),
+            self.form.mode(),
+        )
+    }
+
+    /// Modal input: `Enter` submits unless a suggestion dropdown or a pending
+    /// key sequence wants it; every other key goes through the keybindings.
+    #[cfg(all(feature = "keybindings", feature = "crossterm"))]
+    fn input_with_keybindings(&mut self, key: KeyEvent) -> TextInputEventOutcome {
+        if key.code == KeyCode::Enter && !self.form.is_sequence_pending() {
+            #[cfg(feature = "suggestions")]
+            let dropdown_open = self.form.is_suggestions_open();
+            #[cfg(not(feature = "suggestions"))]
+            let dropdown_open = false;
+            if !dropdown_open {
+                return TextInputEventOutcome::Submitted;
+            }
+        }
+
+        match self.handle_key_event(key) {
+            KeyEventOutcome::Consumed(_) | KeyEventOutcome::Pending => {
+                TextInputEventOutcome::Handled
+            }
+            KeyEventOutcome::NotMatched
+            | KeyEventOutcome::ExitTop
+            | KeyEventOutcome::ExitBottom => TextInputEventOutcome::Ignored,
+        }
+    }
+
     #[cfg(feature = "crossterm")]
     pub fn input(&mut self, key: KeyEvent) -> TextInputEventOutcome {
         if key.kind != KeyEventKind::Press {
             return TextInputEventOutcome::Ignored;
+        }
+
+        #[cfg(feature = "keybindings")]
+        if self.form.core().keybindings.is_some() {
+            return self.input_with_keybindings(key);
         }
 
         match (key.code, key.modifiers) {

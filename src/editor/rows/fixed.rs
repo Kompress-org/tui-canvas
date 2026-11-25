@@ -136,55 +136,61 @@ impl<D: DataProvider> EditorCore<D> {
     }
 
     /// Paste whole rows from the line register into the existing slots, starting
-    /// at the current (or next) field. Clamped to the row count; nothing shifts.
-    pub(crate) fn paste_lines_fixed(&mut self, after: bool, count: usize, lines: Vec<String>) {
+    /// at field `at` (or the next one, `after`). Clamped to the row count;
+    /// nothing shifts. Returns the `(first, last)` written fields.
+    pub(crate) fn paste_lines_fixed(
+        &mut self,
+        at: usize,
+        after: bool,
+        count: usize,
+        lines: Vec<String>,
+    ) -> Option<(usize, usize)> {
         if lines.is_empty() {
-            return;
+            return None;
         }
         let fields = (0..self.data_provider().field_count())
             .filter(|field| self.field_is_editable(*field))
             .collect::<Vec<_>>();
         if fields.is_empty() {
-            return;
+            return None;
         }
-        let current = self.current_field();
-        let Some(current_position) = fields.iter().position(|field| *field == current) else {
-            return;
-        };
+        let current_position = fields.iter().position(|field| *field == at)?;
         let start_position = current_position + usize::from(after);
-        let Some(&start) = fields.get(start_position) else {
-            return;
-        };
+        let &start = fields.get(start_position)?;
 
         self.record_checkpoint(EditKind::Other);
         let repeat = count.max(1);
         let mut offset = 0;
+        let mut last = start;
         for _ in 0..repeat {
             for line in &lines {
                 let Some(&field) = fields.get(start_position + offset) else {
                     break;
                 };
                 self.replace_field_value(field, line.clone());
+                last = field;
                 offset += 1;
             }
         }
         let _ = self.transition_to_field(start);
         self.move_line_start();
+        Some((start, last))
     }
 
     /// Insert register text at `(field, col)`, distributing extra lines across
-    /// the following slots in place. Returns the cursor landing position.
+    /// the following slots in place. Returns where the pasted text starts and
+    /// the cursor landing position just past its last char.
     pub(crate) fn insert_text_fixed(
         &mut self,
         field: usize,
         col: usize,
         text: &str,
-    ) -> (usize, usize) {
+    ) -> ((usize, usize), (usize, usize)) {
         let fields = (0..self.data_provider().field_count())
             .filter(|field| self.field_is_editable(*field))
             .collect::<Vec<_>>();
         if fields.is_empty() {
-            return (field, col);
+            return ((field, col), (field, col));
         }
         let field_position = fields
             .iter()
@@ -201,7 +207,10 @@ impl<D: DataProvider> EditorCore<D> {
 
         if parts.len() == 1 {
             self.replace_field_value(field, format!("{prefix}{}{suffix}", parts[0]));
-            return (field, col.saturating_add(parts[0].chars().count()));
+            return (
+                (field, col),
+                (field, col.saturating_add(parts[0].chars().count())),
+            );
         }
 
         let available = fields.len() - field_position;
@@ -226,6 +235,6 @@ impl<D: DataProvider> EditorCore<D> {
         if last_offset == 0 {
             self.replace_field_value(field, format!("{prefix}{}{suffix}", parts[0]));
         }
-        target
+        ((field, col), target)
     }
 }

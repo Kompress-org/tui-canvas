@@ -389,11 +389,26 @@ impl<D: DataProvider> TextFormState<D> {
 
         match register {
             YankRegister::Lines(lines) => {
-                self.core.paste_lines_fixed(after, count, lines);
-                self.core.ensure_helix_primary_selection();
+                // Paste below the selection's last field (`p`) or into its
+                // first (`P`), whichever way the selection was made.
+                if !self.core.keybinding_paradigm().is_helix() {
+                    let at = self.core.current_field();
+                    self.core.paste_lines_fixed(at, after, count, lines);
+                    self.core.ensure_helix_primary_selection();
+                    return;
+                }
+                let (start, end) = self.core.selection_endpoints();
+                let at = if after { end.0 } else { start.0 };
+                if let Some((first, last)) = self.core.paste_lines_fixed(at, after, count, lines) {
+                    self.core.select_pasted_lines_helix(first, last);
+                }
             }
             YankRegister::Text(lines) => {
-                let text = crate::editor::rows::repeated_text(&lines, count);
+                let text = if self.core.keybinding_paradigm().is_helix() {
+                    lines.join("\n").repeat(count.max(1))
+                } else {
+                    crate::editor::rows::repeated_text(&lines, count)
+                };
                 if text.is_empty() || self.fixed_field_count == 0 {
                     return;
                 }
@@ -401,10 +416,14 @@ impl<D: DataProvider> TextFormState<D> {
                 if field >= self.fixed_field_count {
                     return;
                 }
-                let (target_field, target_col) = self.core.insert_text_fixed(field, col, &text);
-                let _ = self.core.transition_to_field(target_field);
-                self.core.set_cursor_position(target_col);
-                self.core.ensure_helix_primary_selection();
+                let (pasted_start, pasted_end) = self.core.insert_text_fixed(field, col, &text);
+                if self.core.keybinding_paradigm().is_helix() {
+                    self.core.select_pasted_text_helix(pasted_start, pasted_end);
+                } else {
+                    let _ = self.core.transition_to_field(pasted_end.0);
+                    self.core.set_cursor_position(pasted_end.1);
+                    self.core.ensure_helix_primary_selection();
+                }
             }
         }
     }
@@ -578,8 +597,18 @@ impl<D: DataProvider> TextFormState<D> {
                     .saturating_add(total)
                     .min(self.fixed_field_count.saturating_sub(1)),
             ),
-            CanvasKeyAction::MoveFirstLine => Some(0),
-            CanvasKeyAction::MoveLastLine => Some(self.fixed_field_count.saturating_sub(1)),
+            CanvasKeyAction::MoveFirstLine => Some(
+                self.core
+                    .counted_goto_line()
+                    .unwrap_or(0)
+                    .min(self.fixed_field_count.saturating_sub(1)),
+            ),
+            CanvasKeyAction::MoveLastLine => Some(
+                self.core
+                    .counted_goto_line()
+                    .unwrap_or(usize::MAX)
+                    .min(self.fixed_field_count.saturating_sub(1)),
+            ),
             _ => None,
         };
 

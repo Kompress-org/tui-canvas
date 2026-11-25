@@ -165,11 +165,6 @@ impl<P: TextAreaDataProvider> TextAreaState<P> {
     }
 
     #[cfg(feature = "keybindings")]
-    pub(crate) fn ensure_helix_primary_selection(&mut self) {
-        self.core.ensure_helix_primary_selection();
-    }
-
-    #[cfg(feature = "keybindings")]
     pub(crate) fn collapse_selection_to_cursor(&mut self) {
         self.core.collapse_selection_to_cursor();
     }

@@ -167,20 +167,25 @@ impl<D: DataProvider> EditorCore<D> {
     }
 
     /// Helix `x`: snap the selection to whole lines, growing one line downward
-    /// on repeat. Stays in normal mode with a linewise selection (Helix has no
-    /// separate visual mode for this) — shared so forms and areas behave alike.
+    /// on repeat. Keeps the current mode: normal mode stays normal (Helix has no
+    /// separate visual mode for this) and select mode stays select — shared so
+    /// forms and areas behave alike.
     pub(crate) fn extend_line_below_helix(&mut self) {
         let current = self.current_field();
         let field_count = self.data_provider().field_count();
-        self.ui_state.current_mode = AppMode::Nor;
+        self.normalize_mode_for_line_selection_helix();
 
         match self.selection_state().clone() {
             SelectionState::Linewise { anchor_field } => {
-                let next = (current + 1).min(field_count.saturating_sub(1));
+                // Normalize a backward selection so the top line stays anchored
+                // and the bottom line grows by one, instead of shrinking it.
+                let top = anchor_field.min(current);
+                let bottom = anchor_field.max(current);
+                let next = (bottom + 1).min(field_count.saturating_sub(1));
                 if next != current {
                     let _ = self.transition_to_field(next);
                 }
-                self.ui_state.selection = SelectionState::Linewise { anchor_field };
+                self.ui_state.selection = SelectionState::Linewise { anchor_field: top };
             }
             SelectionState::Characterwise { anchor } => {
                 self.ui_state.selection = SelectionState::Linewise {
@@ -196,10 +201,10 @@ impl<D: DataProvider> EditorCore<D> {
     }
 
     /// Helix `X`: snap the selection to whole lines without moving to the next
-    /// line, preserving the anchor line.
+    /// line, preserving the anchor line and the current mode.
     pub(crate) fn extend_to_line_bounds_helix(&mut self) {
         let current = self.current_field();
-        self.ui_state.current_mode = AppMode::Nor;
+        self.normalize_mode_for_line_selection_helix();
 
         let anchor_field = match self.selection_state() {
             SelectionState::Linewise { anchor_field } => *anchor_field,
@@ -207,6 +212,86 @@ impl<D: DataProvider> EditorCore<D> {
             SelectionState::None => current,
         };
         self.ui_state.selection = SelectionState::Linewise { anchor_field };
+    }
+
+    /// `Alt-;` — flip the selection so anchor and head swap places.
+    pub(crate) fn flip_selection_helix(&mut self) {
+        match self.selection_state().clone() {
+            SelectionState::Characterwise { anchor } => {
+                let cursor = (self.current_field(), self.cursor_position());
+                if anchor == cursor {
+                    return;
+                }
+                let _ = self.transition_to_field(anchor.0);
+                let len = self.current_text().chars().count();
+                self.ui_state.set_cursor(anchor.1, len, false);
+                self.ui_state.selection = SelectionState::Characterwise { anchor: cursor };
+            }
+            SelectionState::Linewise { anchor_field } => {
+                let current = self.current_field();
+                if anchor_field == current {
+                    return;
+                }
+                let _ = self.transition_to_field(anchor_field);
+                self.ui_state.selection = SelectionState::Linewise {
+                    anchor_field: current,
+                };
+            }
+            SelectionState::None => {}
+        }
+    }
+
+    /// `x`/`X` keep select mode when invoked from it; from any other mode they
+    /// land in normal mode.
+    fn normalize_mode_for_line_selection_helix(&mut self) {
+        if self.ui_state.current_mode != AppMode::Sel {
+            self.ui_state.current_mode = AppMode::Nor;
+        }
+    }
+
+    /// Leave select mode for normal mode after a Helix paste, the way a real
+    /// mode change does: break undo coalescing and update the cursor style.
+    fn leave_select_mode_for_paste_helix(&mut self) {
+        if self.ui_state.current_mode == AppMode::Nor {
+            return;
+        }
+        self.break_undo_coalescing();
+        self.ui_state.current_mode = AppMode::Nor;
+        #[cfg(feature = "cursor-style")]
+        {
+            let _ = CursorManager::update_for_mode(AppMode::Nor);
+        }
+    }
+
+    /// Helix `p`/`P` with a character register: select exactly the pasted
+    /// text, from `start` to the char before `end` (exclusive), in normal mode.
+    pub(crate) fn select_pasted_text_helix(&mut self, start: (usize, usize), end: (usize, usize)) {
+        self.leave_select_mode_for_paste_helix();
+        let last = if end.1 > 0 {
+            (end.0, end.1 - 1)
+        } else if end.0 > start.0 {
+            // The paste ended on a line break: its last char is the break at
+            // the end of the previous row.
+            let row = end.0 - 1;
+            (row, self.data_provider().field_value(row).chars().count())
+        } else {
+            start
+        };
+        let _ = self.transition_to_field(last.0);
+        let field_len = self.current_text().chars().count();
+        self.ui_state.set_cursor(last.1, field_len, false);
+        self.ui_state.selection = SelectionState::Characterwise { anchor: start };
+    }
+
+    /// Helix `p`/`P` with a line register: select exactly the pasted lines
+    /// `first..=last` linewise, in normal mode.
+    pub(crate) fn select_pasted_lines_helix(&mut self, first: usize, last: usize) {
+        self.leave_select_mode_for_paste_helix();
+        let _ = self.transition_to_field(last);
+        self.ui_state.set_cursor(0, 0, false);
+        self.ui_state.selection = SelectionState::Linewise {
+            anchor_field: first,
+        };
     }
 
     /// Return to normal mode after a Helix selection edit (`d`). If the edit ran
