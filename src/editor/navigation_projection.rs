@@ -86,6 +86,8 @@ impl NavigationProjection {
         }
     }
 
+    // Only a display mask (the `validation` feature) creates virtual cells.
+    #[cfg_attr(not(feature = "validation"), allow(dead_code))]
     pub(crate) fn has_virtual_cells(&self) -> bool {
         self.has_virtual_cells
     }
@@ -210,6 +212,32 @@ fn classify_raw(ch: char, long: bool) -> RawClass {
 }
 
 impl<D: DataProvider> EditorCore<D> {
+    /// Whether `field_index` projects through a display mask with virtual
+    /// cells. Unlike [`Self::navigation_projection`] this reads the field
+    /// value only when a mask is configured, so scanning every row of a large
+    /// buffer stays cheap (and leaves a lazy provider's line cache cold).
+    #[cfg(feature = "keybindings")]
+    pub(crate) fn field_has_virtual_cells(&self, field_index: usize) -> bool {
+        #[cfg(feature = "validation")]
+        {
+            let semantic_mask = self
+                .field_semantic(field_index)
+                .is_some_and(|semantic| semantic.display_mask().is_some());
+            let config_mask = self
+                .ui_state
+                .validation
+                .get_field_config(field_index)
+                .is_some_and(|config| {
+                    config.custom_formatter.is_none() && config.display_mask.is_some()
+                });
+            if semantic_mask || config_mask {
+                return self.navigation_projection(field_index).has_virtual_cells();
+            }
+        }
+        let _ = field_index;
+        false
+    }
+
     pub(crate) fn navigation_projection(&self, field_index: usize) -> NavigationProjection {
         let raw = if field_index < self.data_provider.field_count() {
             self.data_provider.field_value(field_index)

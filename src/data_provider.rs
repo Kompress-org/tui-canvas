@@ -157,6 +157,19 @@ pub trait DataProvider {
         }
     }
 
+    /// Optional direct access to an underlying `ropey::Rope` when the provider
+    /// stores its lines in a rope (e.g. `TextAreaProvider`).
+    ///
+    /// Editing commands borrow the rope instead of copying field values, so a
+    /// provider may only return `Some` while the rope is an exact image of its
+    /// fields: line `i` (without its `\n` terminator) equals `field_value(i)`,
+    /// `field_count()` equals `rope.len_lines()`, and `\n` is the only line
+    /// break in the text (no `\r`, `\r\n`, or Unicode line separators, which
+    /// `ropey` would also count as line breaks).
+    fn rope(&self) -> Option<&ropey::Rope> {
+        None
+    }
+
     /// Check if field supports suggestions (optional)
     fn supports_suggestions(&self, _field_index: usize) -> bool {
         false

@@ -7,7 +7,7 @@
 use crate::DataProvider;
 use crate::canvas::state::SelectionState;
 use crate::editor::EditorCore;
-use crate::editor::{features::history::EditKind, text_edit::FlatText};
+use crate::editor::{features::history::EditKind, text_edit::TextView};
 
 impl<D: DataProvider> EditorCore<D> {
     pub(crate) fn yank_selection_dynamic(&mut self) {
@@ -30,8 +30,8 @@ impl<D: DataProvider> EditorCore<D> {
     }
 
     fn yank_through_line_break(&mut self, lo: (usize, usize), hi: (usize, usize)) {
-        let flat = FlatText::from_rows(self, lo.0..=hi.0 + 1);
-        let text = FlatText::into_rows(&flat.chars()[flat.index(lo)..=flat.index(hi)]);
+        let view = TextView::from_rows(self, lo.0..=hi.0 + 1);
+        let text = view.split_rows(view.index(lo)..=view.index(hi));
         self.behavior_state.yank_mut().set_text_register(text);
     }
 

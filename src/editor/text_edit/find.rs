@@ -1,49 +1,102 @@
 // src/editor/text_edit/find.rs
 //! `f`/`F`/`t`/`T` and their repeats (Helix `Alt-.`, Vim `;`/`,`).
 
-use super::{FlatText, RowModel};
+use ropey::RopeSlice;
+
+use super::{RowModel, TextView};
 use crate::DataProvider;
 use crate::canvas::modes::AppMode;
 use crate::canvas::state::SelectionState;
 use crate::editor::EditorCore;
-use crate::editor::behavior::CharFind;
+use crate::editor::behavior::HelixFind;
+
+/// Char index of the `n`-th char at or after `pos` that `accept(index, char)`
+/// takes, streaming forward with [`RopeSlice::chars_at`] (Helix's
+/// `find_nth_next`, with a predicate that also sees the index).
+pub(crate) fn find_nth_next(
+    text: RopeSlice<'_>,
+    pos: usize,
+    n: usize,
+    mut accept: impl FnMut(usize, char) -> bool,
+) -> Option<usize> {
+    if pos >= text.len_chars() || n == 0 {
+        return None;
+    }
+    let mut remaining = n;
+    for (idx, ch) in (pos..).zip(text.chars_at(pos)) {
+        if accept(idx, ch) {
+            remaining -= 1;
+            if remaining == 0 {
+                return Some(idx);
+            }
+        }
+    }
+    None
+}
+
+/// Char index of the `n`-th char before `pos` that `accept(index, char)`
+/// takes, streaming backward with [`RopeSlice::chars_at`] (Helix's
+/// `find_nth_prev`, with a predicate that also sees the index).
+pub(crate) fn find_nth_prev(
+    text: RopeSlice<'_>,
+    pos: usize,
+    n: usize,
+    mut accept: impl FnMut(usize, char) -> bool,
+) -> Option<usize> {
+    if pos == 0 || pos > text.len_chars() || n == 0 {
+        return None;
+    }
+    let mut chars = text.chars_at(pos);
+    let mut idx = pos;
+    let mut remaining = n;
+    while let Some(ch) = chars.prev() {
+        idx -= 1;
+        if accept(idx, ch) {
+            remaining -= 1;
+            if remaining == 0 {
+                return Some(idx);
+            }
+        }
+    }
+    None
+}
 
 impl<D: DataProvider> EditorCore<D> {
-    /// Helix `f`/`F`/`t`/`T`: select from the cursor to (or up to) `ch`,
-    /// replacing the selection in normal mode and extending it in select mode.
+    /// Helix `f`/`F`/`t`/`T`: select from the cursor to (or up to) the
+    /// `count`-th `ch`, replacing the selection in normal mode and extending it
+    /// in select mode.
     ///
     /// A text area searches across lines (a typed `Enter` matches the line
     /// break); a form stays inside the current field. A target that would not
     /// move the cursor — `t` with the match right next to it, or a match on a
-    /// line break the cursor already sits before — is skipped, so repeating
-    /// with `Alt-.` always advances to the next match.
-    pub(crate) fn find_char_helix(&mut self, find: CharFind, model: RowModel) {
-        let Some(rows) = self.scope_rows(model) else {
-            return;
-        };
-        let flat = FlatText::from_rows(self, rows);
+    /// line break the cursor already sits before — is skipped (and not
+    /// counted), so repeating with `Alt-.` always advances to the next match.
+    pub(crate) fn find_char_helix(&mut self, find: HelixFind, model: RowModel) {
+        let HelixFind { find, count } = find;
         let cursor_pos = self.cursor_pair();
-        let cursor = flat.index(cursor_pos);
-        let chars = flat.chars();
-
-        let hits: Vec<usize> = if find.forward {
-            ((cursor + 1)..chars.len())
-                .filter(|&i| chars[i] == find.ch)
-                .collect()
-        } else {
-            (0..cursor).rev().filter(|&i| chars[i] == find.ch).collect()
-        };
-        let target = hits.into_iter().find_map(|hit| {
-            let idx = match (find.till, find.forward) {
-                (false, _) => hit,
-                (true, true) => hit - 1,
-                (true, false) => hit + 1,
+        let target = {
+            let Some(view) = TextView::from_scope(self, model) else {
+                return;
             };
-            let pos = flat.clamp(flat.position(idx));
-            (pos != cursor_pos).then_some(pos)
-        });
-        let Some(target) = target else {
-            return;
+            let cursor = view.index(cursor_pos);
+            let target_of = |hit: usize| {
+                let idx = match (find.till, find.forward) {
+                    (false, _) => hit,
+                    (true, true) => hit - 1,
+                    (true, false) => hit + 1,
+                };
+                view.clamp(view.position(idx))
+            };
+            let accept = |idx: usize, c: char| c == find.ch && target_of(idx) != cursor_pos;
+            let hit = if find.forward {
+                find_nth_next(view.slice(), cursor + 1, count, accept)
+            } else {
+                find_nth_prev(view.slice(), cursor, count, accept)
+            };
+            let Some(hit) = hit else {
+                return;
+            };
+            target_of(hit)
         };
 
         let anchor = if self.ui_state.current_mode == AppMode::Sel {
@@ -93,40 +146,40 @@ impl<D: DataProvider> EditorCore<D> {
         repeat: bool,
     ) -> bool {
         let field = self.current_field();
-        let line = self.row_chars(field);
-        let len = line.len();
-        let cursor = self.cursor_position().min(len.saturating_sub(1));
         let count = count.max(1);
+        let (len, cursor, pos) = {
+            let view = TextView::from_rows(self, field..=field);
+            let line = view.slice();
+            let len = line.len_chars();
+            let cursor = self.cursor_position().min(len.saturating_sub(1));
 
-        let mut pos = cursor;
-        if till && repeat {
-            if forward && cursor + 1 < len && line[cursor + 1] == ch {
-                pos = cursor + 1;
-            } else if !forward && cursor > 0 && line[cursor - 1] == ch {
-                pos = cursor - 1;
-            }
-        }
-        if forward {
-            for _ in 0..count {
-                match ((pos + 1)..len).find(|&j| line[j] == ch) {
-                    Some(hit) => pos = hit,
-                    None => return false,
+            let mut start = cursor;
+            if till && repeat {
+                let adjacent = if forward {
+                    cursor + 1
+                } else {
+                    cursor.wrapping_sub(1)
+                };
+                if line.get_char(adjacent) == Some(ch) {
+                    start = adjacent;
                 }
             }
-            if till {
-                pos -= 1;
-            }
-        } else {
-            for _ in 0..count {
-                match (0..pos).rev().find(|&j| line[j] == ch) {
-                    Some(hit) => pos = hit,
+            let is_ch = |_: usize, c: char| c == ch;
+            let pos = if forward {
+                match find_nth_next(line, start + 1, count, is_ch) {
+                    Some(hit) if till => hit - 1,
+                    Some(hit) => hit,
                     None => return false,
                 }
-            }
-            if till {
-                pos += 1;
-            }
-        }
+            } else {
+                match find_nth_prev(line, start, count, is_ch) {
+                    Some(hit) if till => hit + 1,
+                    Some(hit) => hit,
+                    None => return false,
+                }
+            };
+            (len, cursor, pos)
+        };
         if pos == cursor {
             return true;
         }

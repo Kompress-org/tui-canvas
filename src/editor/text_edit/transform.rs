@@ -2,7 +2,7 @@
 //! In-place character transforms: `r`, `~`/`` ` ``/`` Alt-` ``, and
 //! `Ctrl-a`/`Ctrl-x`.
 
-use super::{FlatText, RowModel};
+use super::{RowModel, TextView};
 use crate::DataProvider;
 use crate::canvas::modes::AppMode;
 use crate::canvas::state::SelectionState;
@@ -24,51 +24,68 @@ impl<D: DataProvider> EditorCore<D> {
             return false;
         }
         let (start, end) = self.selection_endpoints();
-        let flat = FlatText::from_rows(self, start.0..=end.0);
-        if flat.len() == 0 {
-            return false;
-        }
-        let from = flat.index(start);
-        let to = flat.index(end).min(flat.len() - 1);
+        let cursor = self.cursor_pair();
+        let anchor = match self.selection_state() {
+            SelectionState::Characterwise { anchor } => *anchor,
+            _ => cursor,
+        };
+        // Map only the selected rows, then (if a mapped `\n` split rows) work
+        // out where the cursor and anchor land in the new row layout: char
+        // offsets are unchanged by a char-for-char map.
+        let (text, old_rows, splits, cursor_idx, anchor_idx) = {
+            let view = TextView::from_rows(self, start.0..=end.0);
+            let len = view.len_chars();
+            if len == 0 {
+                return false;
+            }
+            let from = view.index(start);
+            let to = view.index(end).min(len - 1);
 
-        let mut chars = flat.chars().to_vec();
-        let mut changed = false;
-        let mut splits = false;
-        for c in chars.iter_mut().take(to + 1).skip(from) {
-            if *c == '\n' {
-                continue;
+            let mut text = String::with_capacity(len);
+            let mut changed = false;
+            let mut splits = false;
+            for (i, c) in view.slice().chars().enumerate() {
+                let mapped = if (from..=to).contains(&i) && c != '\n' {
+                    map(c)
+                } else {
+                    c
+                };
+                changed |= mapped != c;
+                splits |= mapped != c && mapped == '\n';
+                text.push(mapped);
             }
-            let mapped = map(*c);
-            if mapped != *c {
-                splits |= mapped == '\n';
-                *c = mapped;
-                changed = true;
+            if !changed || (splits && model == RowModel::Fixed) {
+                return false;
             }
-        }
-        if !changed || (splits && model == RowModel::Fixed) {
-            return false;
-        }
+            (
+                text,
+                view.row_count(),
+                splits,
+                view.index(cursor),
+                view.index(anchor),
+            )
+        };
 
         self.record_checkpoint(EditKind::Other);
-        let rows = FlatText::into_rows(&chars);
+        let rows: Vec<String> = text.split('\n').map(String::from).collect();
         if !splits {
             self.write_rows(start.0, rows);
             return true;
         }
 
-        // Rows were split: the flat offsets are unchanged, so remap the cursor
-        // and anchor through the new row layout.
-        let new_flat = FlatText::from_chars(chars, start.0);
-        let last_row = start.0 + new_flat.row_count() - 1;
-        self.splice_rows_dynamic(start.0, flat.row_count(), rows);
-        let remap = |pos: (usize, usize)| new_flat.clamp(new_flat.position(flat.index(pos)));
-        let cursor = self.cursor_pair();
+        // Rows were split: remap the cursor and anchor offsets through the new
+        // row layout.
+        let new_view = TextView::from_strs(rows.iter().map(String::as_str), start.0);
+        let last_row = start.0 + new_view.row_count() - 1;
+        let (cursor_new, anchor_new) = (
+            new_view.clamp(new_view.position(cursor_idx)),
+            new_view.clamp(new_view.position(anchor_idx)),
+        );
+        self.splice_rows_dynamic(start.0, old_rows, rows);
         let (new_cursor, selection) = match self.selection_state().clone() {
-            SelectionState::Characterwise { anchor } => (
-                remap(cursor),
-                SelectionState::Characterwise {
-                    anchor: remap(anchor),
-                },
+            SelectionState::Characterwise { .. } => (
+                cursor_new,
+                SelectionState::Characterwise { anchor: anchor_new },
             ),
             SelectionState::Linewise { anchor_field } => {
                 let row = |field: usize| if field <= start.0 { start.0 } else { last_row };
@@ -79,7 +96,7 @@ impl<D: DataProvider> EditorCore<D> {
                     },
                 )
             }
-            SelectionState::None => (remap(cursor), SelectionState::None),
+            SelectionState::None => (cursor_new, SelectionState::None),
         };
         self.move_cursor_to(new_cursor);
         self.ui_state.selection = selection;

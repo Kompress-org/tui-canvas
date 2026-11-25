@@ -44,7 +44,11 @@ impl<D: DataProvider> EditorCore<D> {
     ) -> Option<bool> {
         use CanvasKeyAction::*;
 
-        let find = |till, forward| HelixPending::Find { till, forward };
+        let find = |till, forward| HelixPending::Find {
+            till,
+            forward,
+            count: count.max(1),
+        };
         let edited = match action {
             FindNextChar => self.arm(find(false, true)),
             FindPrevChar => self.arm(find(false, false)),

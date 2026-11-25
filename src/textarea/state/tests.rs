@@ -2229,6 +2229,149 @@ mod tier_two {
         assert!(!state.is_sequence_pending());
     }
 
+    #[test]
+    fn helix_counted_find_crosses_lines() {
+        let mut state = editor("ab\nxa\nxxa", Helix);
+        press(&mut state, "2fa");
+        assert_eq!((state.current_field(), state.cursor_position()), (2, 2));
+        press(&mut state, "2Fa");
+        assert_eq!((state.current_field(), state.cursor_position()), (0, 0));
+        press(&mut state, "2ta");
+        assert_eq!((state.current_field(), state.cursor_position()), (2, 1));
+
+        // Counted `f<Enter>` jumps to the n-th line break.
+        let mut state = editor("ab\n\ncd\nef", Helix);
+        press(&mut state, "3f");
+        state.handle_key_event(KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE));
+        assert_eq!((state.current_field(), state.cursor_position()), (2, 1));
+    }
+
+    #[test]
+    fn helix_multiline_surround_edits_only_pair_rows() {
+        // `md(` on a pair spanning lines removes the two delimiters and
+        // leaves every other row (and Unicode text) intact.
+        let mut state = editor("héllo (\n  ünïcode\n\n) wörld", Helix);
+        state.transition_to_field(1).unwrap();
+        state.set_cursor_position(3);
+        press(&mut state, "md(");
+        assert_eq!(state.text(), "héllo \n  ünïcode\n\n wörld");
+        assert_eq!((state.current_field(), state.cursor_position()), (1, 3));
+
+        // `mr([` replaces both delimiters across lines.
+        let mut state = editor("fn é(\n\n  x\n)", Helix);
+        state.transition_to_field(2).unwrap();
+        press(&mut state, "mr([");
+        assert_eq!(state.text(), "fn é[\n\n  x\n]");
+        assert!(!state.is_sequence_pending());
+
+        // Cursor on the close delimiter at column 0 lands on the previous
+        // row's last char; on the open delimiter, on the first inner char.
+        let mut state = editor("ab(\ncd\n)ef", Helix);
+        state.transition_to_field(2).unwrap();
+        state.set_cursor_position(0);
+        press(&mut state, "md(");
+        assert_eq!(state.text(), "ab\ncd\nef");
+        assert_eq!((state.current_field(), state.cursor_position()), (1, 1));
+
+        let mut state = editor("ab(\ncd\n)ef", Helix);
+        state.set_cursor_position(2);
+        press(&mut state, "md(");
+        assert_eq!(state.text(), "ab\ncd\nef");
+        assert_eq!((state.current_field(), state.cursor_position()), (0, 1));
+
+        // An empty pair on its own line collapses to an empty row.
+        let mut state = editor("x\n()\ny", Helix);
+        state.transition_to_field(1).unwrap();
+        state.set_cursor_position(1);
+        press(&mut state, "md(");
+        assert_eq!(state.text(), "x\n\ny");
+        assert_eq!((state.current_field(), state.cursor_position()), (1, 0));
+
+        // Undo restores the original text in one step.
+        let mut state = editor("a(\nb)", Helix);
+        state.transition_to_field(1).unwrap();
+        press(&mut state, "md(u");
+        assert_eq!(state.text(), "a(\nb)");
+    }
+
+    /// Commands run near the top of a long rope-backed buffer must stream the
+    /// rope rather than materialize every line in the provider's lazy cache.
+    #[test]
+    fn rope_commands_leave_far_lines_uncached() {
+        let mut text = String::from("fn main(a, [b]) {\n    let x = (1 + 2);\n}\n");
+        for i in 0..200 {
+            text.push_str(&format!("line {i} (with) [brackets] and words\n"));
+        }
+        let cached =
+            |state: &TextAreaState<TextAreaProvider>| state.data_provider().cached_line_count();
+        for (preset, keys) in [
+            (Helix, "fa"),
+            (Helix, "2t)"),
+            (Helix, "Fx"),
+            (Helix, "w"),
+            (Helix, "3w"),
+            (Helix, "e"),
+            (Helix, "wb"),
+            (Helix, "W"),
+            (Helix, "mm"),
+            (Helix, "mi("),
+            (Helix, "ma["),
+            (Helix, "mim"),
+            (Helix, "md("),
+            (Helix, "mr(["),
+            (Helix, "x_"),
+            (Helix, "mi(~"),
+            (Vim, "fa;,"),
+            (Vim, "di("),
+            (Vim, "ciwZ"),
+        ] {
+            let mut state = editor(&text, preset);
+            state.set_history_enabled(false);
+            state.set_cursor_position(7);
+            press(&mut state, keys);
+            if keys == "fa" {
+                state.handle_key_event(KeyEvent::new(KeyCode::Char('.'), KeyModifiers::ALT));
+            }
+            let edits = ["md(", "mr([", "mi(~", "di(", "ciwZ"].contains(&keys);
+            assert_eq!(state.text() != text, edits, "{preset:?} {keys}");
+            assert!(
+                cached(&state) <= 3,
+                "{preset:?} {keys} materialized {} lines",
+                cached(&state)
+            );
+        }
+
+        // Insert-mode `Alt-f`/`Alt-b` word motions too.
+        let mut state = editor(&text, Helix);
+        press(&mut state, "i");
+        for code in ['f', 'f', 'b'] {
+            state.handle_key_event(KeyEvent::new(KeyCode::Char(code), KeyModifiers::ALT));
+        }
+        assert!(cached(&state) <= 3, "Alt-f/Alt-b: {}", cached(&state));
+    }
+
+    /// A rope with `\r\n` line breaks is not an exact image of its field
+    /// values, so commands fall back to the field values (and stay correct).
+    #[test]
+    fn crlf_rope_falls_back_to_field_values() {
+        let mut state = editor("ab(\r\ncd)\r\nef", Helix);
+        assert!(crate::DataProvider::rope(state.data_provider()).is_none());
+        press(&mut state, "f)");
+        assert_eq!((state.current_field(), state.cursor_position()), (1, 2));
+        press(&mut state, "Fb");
+        assert_eq!((state.current_field(), state.cursor_position()), (0, 1));
+        let mut state = editor("ab(\r\ncd)\r\nef", Helix);
+        press(&mut state, "mm");
+        state.set_cursor_position(2);
+        press(&mut state, "mm");
+        assert_eq!((state.current_field(), state.cursor_position()), (1, 2));
+        press(&mut state, "w");
+        assert_eq!(state.current_field(), 2);
+
+        let state = editor("ab\ncd", Helix);
+        assert!(crate::DataProvider::rope(state.data_provider()).is_some());
+    }
+
     #[cfg(feature = "commandline")]
     #[test]
     fn pending_find_takes_colon_before_command_line() {

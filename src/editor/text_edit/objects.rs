@@ -1,5 +1,7 @@
+use ropey::RopeSlice;
+
 use super::surround::{find_enclosing_pair, surround_pair};
-use super::{FlatText, RowModel};
+use super::{RowModel, TextView};
 use crate::DataProvider;
 use crate::canvas::{modes::AppMode, state::SelectionState};
 use crate::editor::{
@@ -22,67 +24,74 @@ impl<D: DataProvider> EditorCore<D> {
         let Some(rows) = self.scope_rows(scope) else {
             return false;
         };
-        let flat = FlatText::from_rows(self, rows.clone());
-        let chars = flat.chars();
-        let cursor = flat.index(self.cursor_pair());
-        let range = match object {
-            'w' | 'W' => word_bounds(chars, cursor, object == 'W', inner),
-            'p' if model == RowModel::Fixed => Some((0, flat.len())),
-            'p' => {
-                let mut first = self.current_field();
-                let mut last = first;
-                let blank = |row| self.data_provider().field_value(row).trim().is_empty();
-                if !blank(first) {
-                    while first > *rows.start() && !blank(first - 1) {
-                        first -= 1;
-                    }
-                    while last < *rows.end() && !blank(last + 1) {
-                        last += 1;
-                    }
-                }
-                if !inner {
-                    while last < *rows.end() && blank(last + 1) {
-                        last += 1;
-                    }
-                }
-                Some((
-                    flat.index((first, 0)),
-                    flat.index((last, self.row_len(last))),
-                ))
-            }
-            '(' | ')' | '[' | ']' | '{' | '}' | '<' | '>' | '"' | '\'' | '`' | 'm' => {
-                let pair = |(open, close)| {
-                    if open == close {
-                        enclosing_quotes(chars, cursor, open)
-                    } else {
-                        find_enclosing_pair(chars, cursor, open, close)
-                    }
-                };
-                let matched = if object == 'm' {
-                    [('(', ')'), ('[', ']'), ('{', '}'), ('<', '>')]
-                        .into_iter()
-                        .filter_map(pair)
-                        .min_by_key(|(a, b)| b - a)
-                } else {
-                    pair(surround_pair(object))
-                };
-                matched.map(|(a, b)| if inner { (a + 1, b) } else { (a, b + 1) })
-            }
-            _ => None,
-        };
-        let Some((start, end)) = range else {
-            return false;
-        };
         let paragraph = object == 'p' && model == RowModel::Dynamic;
+        let (start, end, lo, hi) = {
+            let view = TextView::from_rows(self, rows.clone());
+            let text = view.slice();
+            let cursor = view.index(self.cursor_pair());
+            let range = match object {
+                'w' | 'W' => word_bounds(text, cursor, object == 'W', inner),
+                'p' if model == RowModel::Fixed => Some((0, view.len_chars())),
+                'p' => {
+                    let mut first = self.current_field();
+                    let mut last = first;
+                    let blank = |row| view.row_slice(row).chars().all(char::is_whitespace);
+                    if !blank(first) {
+                        while first > *rows.start() && !blank(first - 1) {
+                            first -= 1;
+                        }
+                        while last < *rows.end() && !blank(last + 1) {
+                            last += 1;
+                        }
+                    }
+                    if !inner {
+                        while last < *rows.end() && blank(last + 1) {
+                            last += 1;
+                        }
+                    }
+                    Some((
+                        view.index((first, 0)),
+                        view.index((last, view.row_len(last))),
+                    ))
+                }
+                '(' | ')' | '[' | ']' | '{' | '}' | '<' | '>' | '"' | '\'' | '`' | 'm' => {
+                    let pair = |(open, close)| {
+                        if open == close {
+                            enclosing_quotes(text, cursor, open)
+                        } else {
+                            find_enclosing_pair(text, cursor, open, close)
+                        }
+                    };
+                    let matched = if object == 'm' {
+                        [('(', ')'), ('[', ']'), ('{', '}'), ('<', '>')]
+                            .into_iter()
+                            .filter_map(pair)
+                            .min_by_key(|(a, b)| b - a)
+                    } else {
+                        pair(surround_pair(object))
+                    };
+                    matched.map(|(a, b)| if inner { (a + 1, b) } else { (a, b + 1) })
+                }
+                _ => None,
+            };
+            let Some((start, end)) = range else {
+                return false;
+            };
+            let lo = view.position(start);
+            let hi = if start == end && !paragraph {
+                lo
+            } else {
+                view.position(if paragraph { end } else { end - 1 })
+            };
+            (start, end, lo, hi)
+        };
         if start == end && !paragraph {
             if operator == Some(VimOperator::Change) {
                 self.enter_edit_mode_vim();
-                self.move_cursor_to(flat.position(start));
+                self.move_cursor_to(lo);
             }
             return false;
         }
-        let lo = flat.position(start);
-        let hi = flat.position(if paragraph { end } else { end - 1 });
         if let Some(operator) = operator {
             if paragraph {
                 self.move_cursor_to(hi);
@@ -186,7 +195,14 @@ impl<D: DataProvider> EditorCore<D> {
     }
 }
 
-fn word_bounds(chars: &[char], cursor: usize, big: bool, inner: bool) -> Option<(usize, usize)> {
+/// The `iw`/`aw` (`iW`/`aW` with `big`) span around `cursor`, as a half-open
+/// char range. Streams outward from the cursor with `chars_at`.
+fn word_bounds(
+    text: RopeSlice<'_>,
+    cursor: usize,
+    big: bool,
+    inner: bool,
+) -> Option<(usize, usize)> {
     let class = |ch: char| {
         if ch.is_whitespace() {
             0
@@ -196,40 +212,52 @@ fn word_bounds(chars: &[char], cursor: usize, big: bool, inner: bool) -> Option<
             2
         }
     };
-    let current = class(*chars.get(cursor)?);
+    // Extend `start` backward / `end` forward while `keep` holds.
+    let back = |start: &mut usize, keep: &dyn Fn(char) -> bool| {
+        let mut chars = text.chars_at(*start);
+        while let Some(ch) = chars.prev() {
+            if !keep(ch) {
+                break;
+            }
+            *start -= 1;
+        }
+    };
+    let forward = |end: &mut usize, keep: &dyn Fn(char) -> bool| {
+        for ch in text.chars_at(*end) {
+            if !keep(ch) {
+                break;
+            }
+            *end += 1;
+        }
+    };
+
+    let current = class(text.get_char(cursor)?);
     let mut start = cursor;
     let mut end = cursor + 1;
-    while start > 0 && class(chars[start - 1]) == current {
-        start -= 1;
-    }
-    while end < chars.len() && class(chars[end]) == current {
-        end += 1;
-    }
+    back(&mut start, &|ch| class(ch) == current);
+    forward(&mut end, &|ch| class(ch) == current);
     if !inner {
+        let following = text.get_char(end);
         if current == 0 {
-            if let Some(next) = chars.get(end) {
-                let next = class(*next);
-                while end < chars.len() && class(chars[end]) == next {
-                    end += 1;
-                }
+            if let Some(next) = following {
+                let next = class(next);
+                forward(&mut end, &|ch| class(ch) == next);
             }
-        } else if chars.get(end).is_some_and(|ch| ch.is_whitespace()) {
-            while end < chars.len() && chars[end].is_whitespace() {
-                end += 1;
-            }
+        } else if following.is_some_and(char::is_whitespace) {
+            forward(&mut end, &char::is_whitespace);
         } else {
-            while start > 0 && chars[start - 1].is_whitespace() {
-                start -= 1;
-            }
+            back(&mut start, &char::is_whitespace);
         }
     }
     Some((start, end))
 }
 
-fn enclosing_quotes(chars: &[char], cursor: usize, quote: char) -> Option<(usize, usize)> {
+/// The quote pair for `quote` enclosing `cursor`, pairing quotes in order from
+/// the start of `text` and skipping backslash-escaped ones.
+fn enclosing_quotes(text: RopeSlice<'_>, cursor: usize, quote: char) -> Option<(usize, usize)> {
     let mut escaped = false;
     let mut open = None;
-    for (index, &ch) in chars.iter().enumerate() {
+    for (index, ch) in text.chars().enumerate() {
         if escaped {
             escaped = false;
         } else if ch == '\\' {
@@ -238,6 +266,7 @@ fn enclosing_quotes(chars: &[char], cursor: usize, quote: char) -> Option<(usize
             match open.take() {
                 Some(start) if start <= cursor && cursor <= index => return Some((start, index)),
                 Some(_) => {}
+                None if index > cursor => return None,
                 None => open = Some(index),
             }
         }

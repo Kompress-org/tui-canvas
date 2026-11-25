@@ -315,3 +315,53 @@ fn tier_three_repeat_reuses_inserted_register_text() {
         assert_eq!(super::tier_two_text(&state), "one twooneone");
     }
 }
+
+#[test]
+fn helix_counted_find_and_till() {
+    // `a` at 1, 3, 5, 7; `)` at 2, 5, 8.
+    for (text, keys, start, end) in [
+        ("xaxaxaxax", "2fa", 0, 3),
+        ("xaxaxaxax", "3ta", 0, 6),
+        ("xaxaxaxax", "2Fa", 8, 5),
+        ("xaxaxaxaxx", "2Ta", 9, 6),
+        // An adjacent till match would not move the cursor, so it is not counted.
+        ("xaxaxaxax", "2ta", 0, 4),
+        ("xaxaxaxax", "2Ta", 8, 4),
+        ("a ) b) c) d", "3t)", 0, 7),
+        // Too few matches leaves the cursor alone.
+        ("xaxaxaxax", "5fa", 0, 0),
+        ("xaxaxaxax", "3Fa", 4, 4),
+    ] {
+        let mut state = editor(text, Helix);
+        state.set_cursor_position(start);
+        press(&mut state, keys);
+        assert!(!state.is_sequence_pending(), "{keys}");
+        assert_eq!(state.cursor_position(), end, "{text} {keys}");
+        if end != start {
+            assert!(
+                matches!(state.selection_state(), SelectionState::Characterwise { anchor: (0, col) } if *col == start),
+                "{keys}"
+            );
+        }
+    }
+
+    // `Alt-.` replays the whole counted motion, `count` times.
+    let mut state = editor("xaxaxaxaxaxa", Helix);
+    press(&mut state, "2fa");
+    assert_eq!(state.cursor_position(), 3);
+    state.handle_key_event(KeyEvent::new(KeyCode::Char('.'), KeyModifiers::ALT));
+    assert_eq!(state.cursor_position(), 7);
+    press(&mut state, "2Fa");
+    assert_eq!(state.cursor_position(), 3);
+
+    // Select mode extends from the pinned anchor.
+    let mut state = editor("xaxaxaxax", Helix);
+    press(&mut state, "v2fa");
+    assert_eq!(state.cursor_position(), 3);
+    assert!(matches!(state.selection_state(), SelectionState::Characterwise { anchor: (0, 0) }));
+
+    // Unicode chars count as one char each.
+    let mut state = editor("éaéaé", Helix);
+    press(&mut state, "2fé");
+    assert_eq!(state.cursor_position(), 4);
+}

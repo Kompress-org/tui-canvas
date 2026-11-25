@@ -1,4 +1,4 @@
-use super::{FlatText, RowModel};
+use super::{RowModel, TextView};
 use crate::DataProvider;
 use crate::canvas::state::SelectionState;
 use crate::editor::{EditorCore, behavior::YankRegister, features::history::EditKind};
@@ -93,17 +93,23 @@ impl<D: DataProvider> EditorCore<D> {
                     && hi.0 + 1 < self.data_provider().field_count()
                     && matches!(self.selection_state(), SelectionState::Characterwise { .. });
                 let last_row = hi.0 + usize::from(includes_break);
-                let flat = FlatText::from_rows(self, lo.0..=last_row);
-                let start = flat.index(lo);
-                let end = (flat.index(hi) + 1).min(flat.len());
-                let mut chars = flat.chars().to_vec();
-                chars.splice(start..end, inserted.chars());
-                let result = FlatText::from_chars(chars, lo.0);
+                // Rebuild only the rows the selection covers.
+                let (start, text) = {
+                    let view = TextView::from_rows(self, lo.0..=last_row);
+                    let slice = view.slice();
+                    let start = view.index(lo);
+                    let end = (view.index(hi) + 1).min(slice.len_chars());
+                    let mut text = slice.slice(..start).to_string();
+                    text.push_str(&inserted);
+                    text.extend(slice.slice(end..).chars());
+                    (start, text)
+                };
+                let result = TextView::from_text(&text, lo.0);
                 let last = result.position(start + length.saturating_sub(1));
                 self.splice_rows_dynamic(
                     lo.0,
                     last_row - lo.0 + 1,
-                    FlatText::into_rows(result.chars()),
+                    text.split('\n').map(String::from).collect(),
                 );
                 last
             }

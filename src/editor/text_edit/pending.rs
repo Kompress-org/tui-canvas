@@ -5,7 +5,7 @@ use super::RowModel;
 use crate::DataProvider;
 use crate::canvas::modes::AppMode;
 use crate::editor::EditorCore;
-use crate::editor::behavior::{CharFind, HelixPending, VimPending};
+use crate::editor::behavior::{CharFind, HelixFind, HelixPending, VimPending};
 use crate::keybindings::{KeyCode, KeyModifiers, KeyStroke};
 
 /// The literal char a key stands for while a command waits for one: a plain
@@ -92,8 +92,15 @@ impl<D: DataProvider> EditorCore<D> {
 
     fn resolve_helix_pending(&mut self, pending: HelixPending, ch: char, model: RowModel) -> bool {
         match pending {
-            HelixPending::Find { till, forward } => {
-                let find = CharFind { ch, till, forward };
+            HelixPending::Find {
+                till,
+                forward,
+                count,
+            } => {
+                let find = HelixFind {
+                    find: CharFind { ch, till, forward },
+                    count,
+                };
                 self.behavior_state.pending_mut().helix_last_find = Some(find);
                 self.find_char_helix(find, model);
                 false

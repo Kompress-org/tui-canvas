@@ -7,7 +7,9 @@ mod vim;
 mod yank;
 
 pub(crate) use paradigm::KeybindingParadigm;
-pub(crate) use pending::{CaseChange, CharFind, HelixPending, PendingCharState, VimPending};
+pub(crate) use pending::{
+    CaseChange, CharFind, HelixFind, HelixPending, PendingCharState, VimPending,
+};
 #[cfg(feature = "keybindings")]
 pub(crate) use repeat::RepeatStep;
 pub(crate) use vim::VimBehaviorState;

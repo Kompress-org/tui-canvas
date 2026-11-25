@@ -1,9 +1,60 @@
 // src/editor/paradigm/helix_word.rs
+use ropey::RopeSlice;
+
 use crate::{
     DataProvider,
     canvas::{modes::AppMode, state::SelectionState},
-    editor::EditorCore,
+    editor::{EditorCore, text_edit::TextView},
 };
+
+/// The navigable fields as one `\n`-joined text for the Helix word motions.
+struct WordText<'a> {
+    view: TextView<'a>,
+    /// The field behind each view row, or `None` when the view's rows are the
+    /// buffer's rows (every field navigable).
+    fields: Option<Vec<usize>>,
+}
+
+impl WordText<'_> {
+    /// Char index of `(field, col)`. A field outside the view maps onto the
+    /// view's first row.
+    fn index(&self, pos: (usize, usize)) -> usize {
+        let row = match &self.fields {
+            None => pos.0,
+            Some(fields) => fields
+                .iter()
+                .position(|field| *field == pos.0)
+                .unwrap_or_default(),
+        };
+        self.view.index((row, pos.1))
+    }
+
+    /// `(field, col)` of a char index; one on a `\n` is the end of its line.
+    fn position(&self, idx: usize) -> (usize, usize) {
+        self.to_field(self.view.position(idx))
+    }
+
+    /// `(field, col)` of a char index, clamped onto a real char of its line.
+    fn clamped_position(&self, idx: usize) -> (usize, usize) {
+        self.to_field(self.view.clamp(self.view.position(idx)))
+    }
+
+    fn to_field(&self, (row, col): (usize, usize)) -> (usize, usize) {
+        match &self.fields {
+            None => (row, col),
+            Some(fields) => (fields[row], col),
+        }
+    }
+}
+
+/// What a Helix word motion runs over.
+enum WordSource<'a> {
+    /// No navigable field.
+    Empty,
+    /// A field projects through a display mask: use projected word spans.
+    Projected,
+    Text(WordText<'a>),
+}
 
 /// Which Helix word motion a selection step performs. These mirror Helix's
 /// `WordMotionTarget` variants and drive the faithful Helix word-motion port.
@@ -46,170 +97,173 @@ impl<D: DataProvider> EditorCore<D> {
         }
     }
 
-    fn select_word_motion_step_helix(&mut self, target: HelixWordTarget, extend: bool) {
+    /// The text a Helix word motion runs over. When every field is navigable
+    /// the view covers the whole buffer and borrows the provider's rope when it
+    /// has one (no allocation, no line materialization); otherwise only the
+    /// navigable fields are copied into an owned rope.
+    fn helix_word_source(&self) -> WordSource<'_> {
+        let count = self.data_provider().field_count();
+        if count == 0 {
+            return WordSource::Empty;
+        }
+        if self.navigable_fields().count() == count {
+            if (0..count).any(|field| self.field_has_virtual_cells(field)) {
+                return WordSource::Projected;
+            }
+            return WordSource::Text(WordText {
+                view: TextView::from_rows(self, 0..=count - 1),
+                fields: None,
+            });
+        }
         let fields = self.navigable_fields().collect::<Vec<_>>();
         if fields.is_empty() {
-            return;
+            return WordSource::Empty;
         }
-
         if fields
             .iter()
-            .any(|field| self.navigation_projection(*field).has_virtual_cells())
+            .any(|field| self.field_has_virtual_cells(*field))
         {
-            self.select_projected_word_motion_helix(target, extend);
-            return;
+            return WordSource::Projected;
         }
+        let view = TextView::from_strs(
+            fields
+                .iter()
+                .map(|field| self.data_provider().field_value(*field)),
+            0,
+        );
+        WordSource::Text(WordText {
+            view,
+            fields: Some(fields),
+        })
+    }
 
-        // Flatten the document into one char buffer with `\n` between fields,
-        // recording where each field starts so positions can be mapped back.
-        let mut chars: Vec<char> = Vec::new();
-        let mut field_starts: Vec<usize> = Vec::with_capacity(fields.len());
-        for (position, &f) in fields.iter().enumerate() {
-            field_starts.push(chars.len());
-            chars.extend(self.data_provider().field_value(f).chars());
-            if position + 1 < fields.len() {
-                chars.push('\n');
-            }
-        }
-        let len = chars.len();
-        if len == 0 {
-            return;
-        }
-
+    fn select_word_motion_step_helix(&mut self, target: HelixWordTarget, extend: bool) {
         let field = self.current_field();
         let cursor = self.cursor_position();
-        let to_flat = |pos: (usize, usize)| {
-            let position = fields
-                .iter()
-                .position(|field| *field == pos.0)
-                .unwrap_or_default();
-            field_starts[position] + pos.1
-        };
-
-        let flat_cursor = to_flat((field, cursor));
         let pinned_anchor = match self.selection_state() {
             SelectionState::Characterwise { anchor } => *anchor,
             _ => (field, cursor),
         };
-        let flat_anchor = to_flat(pinned_anchor);
 
-        // Map our inclusive (anchor, cursor) selection to Helix's (anchor, head)
-        // gap range. `head` is exclusive: just past the block-cursor char for a
-        // forward selection, on the block-cursor char for a backward one.
-        let input = if flat_cursor >= flat_anchor {
-            HelixRange {
-                anchor: flat_anchor,
-                head: flat_cursor + 1,
+        let (new_cursor, anchor) = match self.helix_word_source() {
+            WordSource::Empty => return,
+            WordSource::Projected => {
+                self.select_projected_word_motion_helix(target, extend);
+                return;
             }
-        } else {
-            HelixRange {
-                anchor: flat_anchor + 1,
-                head: flat_cursor,
+            WordSource::Text(doc) => {
+                let text = doc.view.slice();
+                let len = text.len_chars();
+                if len == 0 {
+                    return;
+                }
+                let flat_cursor = doc.index((field, cursor));
+                let flat_anchor = doc.index(pinned_anchor);
+
+                // Map our inclusive (anchor, cursor) selection to Helix's
+                // (anchor, head) gap range. `head` is exclusive: just past the
+                // block-cursor char for a forward selection, on the
+                // block-cursor char for a backward one.
+                let input = if flat_cursor >= flat_anchor {
+                    HelixRange {
+                        anchor: flat_anchor,
+                        head: flat_cursor + 1,
+                    }
+                } else {
+                    HelixRange {
+                        anchor: flat_anchor + 1,
+                        head: flat_cursor,
+                    }
+                };
+
+                let result = helix_word_move(text, input, target);
+
+                // Convert Helix's exclusive-head range back to inclusive endpoints.
+                let (motion_anchor, new_cursor) = if result.anchor < result.head {
+                    (result.anchor, result.head - 1)
+                } else if result.head < result.anchor {
+                    (result.anchor - 1, result.head)
+                } else {
+                    let c = result.head.min(len - 1);
+                    (c, c)
+                };
+
+                // Nothing moved (already at the document edge).
+                if new_cursor == flat_cursor && (extend || motion_anchor == flat_anchor) {
+                    return;
+                }
+
+                // Extend keeps the pinned anchor; replace adopts the motion's.
+                let anchor = if extend {
+                    pinned_anchor
+                } else {
+                    doc.clamped_position(motion_anchor)
+                };
+                (doc.clamped_position(new_cursor), anchor)
             }
         };
 
-        let result = helix_word_move(&chars, input, target);
-
-        // Convert Helix's exclusive-head range back to inclusive endpoints.
-        let (motion_anchor, new_cursor) = if result.anchor < result.head {
-            (result.anchor, result.head - 1)
-        } else if result.head < result.anchor {
-            (result.anchor - 1, result.head)
-        } else {
-            let c = result.head.min(len - 1);
-            (c, c)
-        };
-
-        // Nothing moved (already at the document edge).
-        if new_cursor == flat_cursor && (extend || motion_anchor == flat_anchor) {
-            return;
-        }
-
-        let (cur_field, cur_char) = flat_to_field(&chars, &field_starts, &fields, new_cursor);
-        let anchor = if extend {
-            pinned_anchor
-        } else {
-            flat_to_field(&chars, &field_starts, &fields, motion_anchor)
-        };
-        let _ = self.transition_to_field(cur_field);
+        let _ = self.transition_to_field(new_cursor.0);
         let field_len = self.current_text().chars().count();
-        self.ui_state.set_cursor(cur_char, field_len, false);
-
-        // Extend keeps the pinned anchor; replace adopts the motion's anchor.
+        self.ui_state.set_cursor(new_cursor.1, field_len, false);
         self.ui_state.selection = SelectionState::Characterwise { anchor };
     }
 
     /// One insert-mode word motion: the cursor is a gap, so the target is
     /// Helix's exclusive head with no block-cursor adjustment and no selection.
     fn insert_word_motion_step_helix(&mut self, target: HelixWordTarget) {
-        let fields = self.navigable_fields().collect::<Vec<_>>();
-        if fields.is_empty() {
-            return;
-        }
-
-        if fields
-            .iter()
-            .any(|field| self.navigation_projection(*field).has_virtual_cells())
-        {
-            // Masked input: fall back to the projected (mask-aware) word moves,
-            // which already respect insert-mode cursor bounds.
-            match target {
-                HelixWordTarget::NextWordStart => self.move_word_next(),
-                HelixWordTarget::NextWordEnd => self.move_word_end(),
-                HelixWordTarget::PrevWordStart => self.move_word_prev(),
-                HelixWordTarget::PrevWordEnd => self.move_word_end_prev(),
-                HelixWordTarget::NextLongWordStart => self.move_big_word_next(),
-                HelixWordTarget::NextLongWordEnd => self.move_big_word_end(),
-                HelixWordTarget::PrevLongWordStart => self.move_big_word_prev(),
-                HelixWordTarget::PrevLongWordEnd => self.move_big_word_end_prev(),
-            }
-            self.ui_state.selection = SelectionState::None;
-            return;
-        }
-
-        let mut chars: Vec<char> = Vec::new();
-        let mut field_starts: Vec<usize> = Vec::with_capacity(fields.len());
-        for (position, &f) in fields.iter().enumerate() {
-            field_starts.push(chars.len());
-            chars.extend(self.data_provider().field_value(f).chars());
-            if position + 1 < fields.len() {
-                chars.push('\n');
-            }
-        }
-
         let field = self.current_field();
-        let Some(position) = fields.iter().position(|f| *f == field) else {
-            return;
-        };
-        let flat_cursor = (field_starts[position] + self.cursor_position()).min(chars.len());
+        let target_pos = match self.helix_word_source() {
+            WordSource::Empty => return,
+            WordSource::Projected => {
+                // Masked input: fall back to the projected (mask-aware) word
+                // moves, which already respect insert-mode cursor bounds.
+                match target {
+                    HelixWordTarget::NextWordStart => self.move_word_next(),
+                    HelixWordTarget::NextWordEnd => self.move_word_end(),
+                    HelixWordTarget::PrevWordStart => self.move_word_prev(),
+                    HelixWordTarget::PrevWordEnd => self.move_word_end_prev(),
+                    HelixWordTarget::NextLongWordStart => self.move_big_word_next(),
+                    HelixWordTarget::NextLongWordEnd => self.move_big_word_end(),
+                    HelixWordTarget::PrevLongWordStart => self.move_big_word_prev(),
+                    HelixWordTarget::PrevLongWordEnd => self.move_big_word_end_prev(),
+                }
+                self.ui_state.selection = SelectionState::None;
+                return;
+            }
+            WordSource::Text(doc) => {
+                if doc
+                    .fields
+                    .as_ref()
+                    .is_some_and(|fields| !fields.contains(&field))
+                {
+                    return;
+                }
+                let text = doc.view.slice();
+                let len = text.len_chars();
+                let flat_cursor = doc.index((field, self.cursor_position())).min(len);
 
-        let new_flat = if !target.is_prev()
-            && chars
-                .get(flat_cursor)
-                .copied()
-                .is_some_and(char_is_line_ending)
-        {
-            // At end of line: step onto the start of the next line.
-            flat_cursor + 1
-        } else {
-            range_to_target(
-                &chars,
-                target,
-                HelixRange {
-                    anchor: flat_cursor,
-                    head: flat_cursor,
-                },
-            )
-            .head
-            .min(chars.len())
+                let new_flat = if !target.is_prev()
+                    && text.get_char(flat_cursor).is_some_and(char_is_line_ending)
+                {
+                    // At end of line: step onto the start of the next line.
+                    flat_cursor + 1
+                } else {
+                    range_to_target(
+                        text,
+                        target,
+                        HelixRange {
+                            anchor: flat_cursor,
+                            head: flat_cursor,
+                        },
+                    )
+                    .head
+                    .min(len)
+                };
+                // A gap on a `\n` is the end of that line.
+                doc.position(new_flat)
+            }
         };
-
-        // Map the gap back to (field, col); a gap on a `\n` is end-of-line.
-        let index = field_starts
-            .iter()
-            .rposition(|&start| start <= new_flat)
-            .unwrap_or(0);
-        let target_pos = (fields[index], new_flat - field_starts[index]);
 
         let _ = self.transition_to_field(target_pos.0);
         let field_len = self.current_text().chars().count();
@@ -312,41 +366,6 @@ struct HelixRange {
     head: usize,
 }
 
-/// Map a flat char index in the document buffer back to a `(field, char)`
-/// position. An index that lands on a `\n` separator is clamped to the last
-/// real char of that line (or 0 for an empty line).
-fn flat_to_field(
-    chars: &[char],
-    field_starts: &[usize],
-    field_indices: &[usize],
-    flat: usize,
-) -> (usize, usize) {
-    let field_count = field_starts.len();
-    for f in 0..field_count {
-        let start = field_starts[f];
-        // Field f's chars occupy [start, next_start - 1), with a `\n` at
-        // next_start - 1 (except the last field, which runs to the buffer end).
-        let field_end = if f + 1 < field_count {
-            field_starts[f + 1].saturating_sub(1)
-        } else {
-            chars.len()
-        };
-        if flat < field_end {
-            return (field_indices[f], flat - start);
-        }
-        if flat == field_end {
-            // On the `\n` separator: clamp to this line's last real char.
-            return (field_indices[f], (field_end - start).saturating_sub(1));
-        }
-    }
-    let last = field_count - 1;
-    let start = field_starts[last];
-    (
-        field_indices[last],
-        chars.len().saturating_sub(start).saturating_sub(1),
-    )
-}
-
 impl HelixWordTarget {
     fn is_prev(self) -> bool {
         matches!(
@@ -441,66 +460,12 @@ fn reached_target(target: HelixWordTarget, prev: char, next: char) -> bool {
     }
 }
 
-/// Bidirectional char cursor over a slice positioned at a gap, mirroring the
-/// semantics of `ropey`'s `chars_at` cursor used by Helix's `range_to_target`.
-struct CharCursor<'a> {
-    chars: &'a [char],
-    pos: usize,
-    reversed: bool,
-}
-
-impl<'a> CharCursor<'a> {
-    fn new(chars: &'a [char], pos: usize) -> Self {
-        Self {
-            chars,
-            pos,
-            reversed: false,
-        }
-    }
-
-    fn reverse(&mut self) {
-        self.reversed = !self.reversed;
-    }
-
-    fn next(&mut self) -> Option<char> {
-        if self.reversed {
-            if self.pos == 0 {
-                return None;
-            }
-            self.pos -= 1;
-            self.chars.get(self.pos).copied()
-        } else {
-            let ch = self.chars.get(self.pos).copied();
-            if ch.is_some() {
-                self.pos += 1;
-            }
-            ch
-        }
-    }
-
-    fn prev(&mut self) -> Option<char> {
-        if self.reversed {
-            let ch = self.chars.get(self.pos).copied();
-            if ch.is_some() {
-                self.pos += 1;
-            }
-            ch
-        } else {
-            if self.pos == 0 {
-                return None;
-            }
-            self.pos -= 1;
-            self.chars.get(self.pos).copied()
-        }
-    }
-}
-
 /// Port of Helix's `range_to_target`. Walks from `origin.head` toward `target`
-/// over a buffer that may contain `\n` line separators, returning the resulting
-/// `(anchor, head)` gap range.
-fn range_to_target(chars: &[char], target: HelixWordTarget, origin: HelixRange) -> HelixRange {
+/// with a `chars_at` cursor over text that may contain `\n` line separators,
+/// returning the resulting `(anchor, head)` gap range.
+fn range_to_target(text: RopeSlice<'_>, target: HelixWordTarget, origin: HelixRange) -> HelixRange {
     let is_prev = target.is_prev();
-    let mut cursor = CharCursor::new(chars, origin.head);
+    let mut cursor = text.chars_at(origin.head);
     if is_prev {
         cursor.reverse();
     }
@@ -560,9 +525,9 @@ fn range_to_target(chars: &[char], target: HelixWordTarget, origin: HelixRange) 
 
 /// Port of Helix's `word_move`: prepares the start range to honor block-cursor
 /// semantics, then advances toward `target` once.
-fn helix_word_move(chars: &[char], range: HelixRange, target: HelixWordTarget) -> HelixRange {
+fn helix_word_move(text: RopeSlice<'_>, range: HelixRange, target: HelixWordTarget) -> HelixRange {
     let is_prev = target.is_prev();
-    let len = chars.len();
+    let len = text.len_chars();
 
     // Early-out when there is nowhere left to move.
     if (is_prev && range.head == 0) || (!is_prev && range.head == len) {
@@ -593,6 +558,6 @@ fn helix_word_move(chars: &[char], range: HelixRange, target: HelixWordTarget) -
         }
     };
 
-    let next = range_to_target(chars, target, start_range);
+    let next = range_to_target(text, target, start_range);
     if next == start_range { range } else { next }
 }

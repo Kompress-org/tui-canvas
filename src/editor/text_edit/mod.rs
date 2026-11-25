@@ -23,6 +23,7 @@ mod register;
 mod selection;
 mod surround;
 mod transform;
+mod view;
 
 use std::ops::RangeInclusive;
 
@@ -30,110 +31,7 @@ use crate::DataProvider;
 use crate::canvas::modes::AppMode;
 use crate::editor::EditorCore;
 pub(crate) use crate::editor::rows::RowModel;
-
-/// A run of rows flattened into one char buffer with `\n` between rows, so
-/// searches and pair matching can treat row boundaries as characters.
-#[derive(Debug, Clone)]
-pub(crate) struct FlatText {
-    chars: Vec<char>,
-    /// Flat index where each row starts.
-    starts: Vec<usize>,
-    first_row: usize,
-}
-
-impl FlatText {
-    pub(crate) fn from_rows<D: DataProvider>(
-        core: &EditorCore<D>,
-        rows: RangeInclusive<usize>,
-    ) -> Self {
-        let first_row = *rows.start();
-        let mut chars = Vec::new();
-        let mut starts = Vec::new();
-        for (i, row) in rows.enumerate() {
-            if i > 0 {
-                chars.push('\n');
-            }
-            starts.push(chars.len());
-            chars.extend(core.data_provider().field_value(row).chars());
-        }
-        Self {
-            chars,
-            starts,
-            first_row,
-        }
-    }
-
-    pub(crate) fn from_chars(chars: Vec<char>, first_row: usize) -> Self {
-        let mut starts = vec![0];
-        for (i, c) in chars.iter().enumerate() {
-            if *c == '\n' {
-                starts.push(i + 1);
-            }
-        }
-        Self {
-            chars,
-            starts,
-            first_row,
-        }
-    }
-
-    pub(crate) fn chars(&self) -> &[char] {
-        &self.chars
-    }
-
-    pub(crate) fn len(&self) -> usize {
-        self.chars.len()
-    }
-
-    pub(crate) fn row_count(&self) -> usize {
-        self.starts.len()
-    }
-
-    pub(crate) fn contains_row(&self, row: usize) -> bool {
-        row >= self.first_row && row - self.first_row < self.starts.len()
-    }
-
-    fn row_len_local(&self, local: usize) -> usize {
-        let end = match self.starts.get(local + 1) {
-            Some(next) => next - 1,
-            None => self.chars.len(),
-        };
-        end - self.starts[local]
-    }
-
-    /// Flat index of `(row, col)`; a column past the row end lands on the
-    /// row's line break (or the buffer end for the last row).
-    pub(crate) fn index(&self, pos: (usize, usize)) -> usize {
-        let local = pos
-            .0
-            .saturating_sub(self.first_row)
-            .min(self.starts.len() - 1);
-        self.starts[local] + pos.1.min(self.row_len_local(local))
-    }
-
-    /// `(row, col)` of a flat index. An index on a line break yields the
-    /// column just past that row's last char.
-    pub(crate) fn position(&self, idx: usize) -> (usize, usize) {
-        let local = self.starts.partition_point(|&s| s <= idx).saturating_sub(1);
-        (self.first_row + local, idx - self.starts[local])
-    }
-
-    /// Clamp a position onto a real char of its row (column 0 on an empty row).
-    pub(crate) fn clamp(&self, pos: (usize, usize)) -> (usize, usize) {
-        let local = pos.0 - self.first_row;
-        (
-            pos.0,
-            pos.1.min(self.row_len_local(local).saturating_sub(1)),
-        )
-    }
-
-    pub(crate) fn into_rows(chars: &[char]) -> Vec<String> {
-        chars
-            .split(|c| *c == '\n')
-            .map(|row| row.iter().collect())
-            .collect()
-    }
-}
+pub(crate) use view::TextView;
 
 impl<D: DataProvider> EditorCore<D> {
     pub(crate) fn cursor_pair(&self) -> (usize, usize) {

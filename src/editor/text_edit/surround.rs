@@ -3,7 +3,9 @@
 
 use std::ops::RangeInclusive;
 
-use super::{FlatText, RowModel};
+use ropey::RopeSlice;
+
+use super::{RowModel, TextView};
 use crate::DataProvider;
 use crate::canvas::modes::AppMode;
 use crate::canvas::state::SelectionState;
@@ -23,9 +25,10 @@ pub(crate) fn surround_pair(ch: char) -> (char, char) {
 }
 
 /// Index of the `close` matching the `open` at `open_idx`, tracking nesting.
-fn matching_close(chars: &[char], open_idx: usize, open: char, close: char) -> Option<usize> {
+/// Streams forward from `open_idx` without allocating.
+fn matching_close(text: RopeSlice<'_>, open_idx: usize, open: char, close: char) -> Option<usize> {
     let mut depth = 0usize;
-    for (i, &c) in chars.iter().enumerate().skip(open_idx) {
+    for (i, c) in (open_idx..).zip(text.chars_at(open_idx)) {
         if c == open {
             depth += 1;
         } else if c == close {
@@ -39,12 +42,16 @@ fn matching_close(chars: &[char], open_idx: usize, open: char, close: char) -> O
 }
 
 /// Index of the `open` matching the `close` at `close_idx`, tracking nesting.
-fn matching_open(chars: &[char], close_idx: usize, open: char, close: char) -> Option<usize> {
+/// Streams backward from `close_idx` without allocating.
+fn matching_open(text: RopeSlice<'_>, close_idx: usize, open: char, close: char) -> Option<usize> {
     let mut depth = 0usize;
-    for i in (0..=close_idx).rev() {
-        if chars[i] == close {
+    let mut chars = text.chars_at(close_idx + 1);
+    let mut i = close_idx + 1;
+    while let Some(c) = chars.prev() {
+        i -= 1;
+        if c == close {
             depth += 1;
-        } else if chars[i] == open {
+        } else if c == open {
             depth = depth.checked_sub(1)?;
             if depth == 0 {
                 return Some(i);
@@ -54,51 +61,99 @@ fn matching_open(chars: &[char], close_idx: usize, open: char, close: char) -> O
     None
 }
 
+/// The nearest unmatched `open` before `cursor`, skipping nested pairs.
+fn unmatched_open_before(
+    text: RopeSlice<'_>,
+    cursor: usize,
+    open: char,
+    close: char,
+) -> Option<usize> {
+    let mut depth = 0usize;
+    let mut chars = text.chars_at(cursor);
+    let mut i = cursor;
+    while let Some(c) = chars.prev() {
+        i -= 1;
+        if c == close {
+            depth += 1;
+        } else if c == open {
+            if depth == 0 {
+                return Some(i);
+            }
+            depth -= 1;
+        }
+    }
+    None
+}
+
 /// The innermost `(open, close)` pair enclosing `cursor` (a cursor on either
 /// pair char counts as inside). Brackets track nesting; same-char pairs
-/// (quotes) are paired in order from the start of `chars`, so a cursor between
+/// (quotes) are paired in order from the start of `text`, so a cursor between
 /// two quoted strings is not mistaken for being inside one.
 pub(crate) fn find_enclosing_pair(
-    chars: &[char],
+    text: RopeSlice<'_>,
     cursor: usize,
     open: char,
     close: char,
 ) -> Option<(usize, usize)> {
-    if chars.is_empty() {
+    let len = text.len_chars();
+    if len == 0 {
         return None;
     }
-    let cursor = cursor.min(chars.len() - 1);
+    let cursor = cursor.min(len - 1);
 
     if open == close {
-        let quotes: Vec<usize> = (0..chars.len()).filter(|&i| chars[i] == open).collect();
-        return quotes
-            .chunks_exact(2)
-            .map(|pair| (pair[0], pair[1]))
-            .find(|&(o, c)| o <= cursor && cursor <= c);
-    }
-
-    let open_idx = if chars[cursor] == open {
-        cursor
-    } else if chars[cursor] == close {
-        matching_open(chars, cursor, open, close)?
-    } else {
-        let mut depth = 0usize;
-        let mut found = None;
-        for i in (0..cursor).rev() {
-            if chars[i] == close {
-                depth += 1;
-            } else if chars[i] == open {
-                if depth == 0 {
-                    found = Some(i);
-                    break;
-                }
-                depth -= 1;
+        let mut pending = None;
+        for (i, c) in text.chars().enumerate() {
+            if c != open {
+                continue;
+            }
+            match pending.take() {
+                None if i > cursor => return None,
+                None => pending = Some(i),
+                Some(o) if cursor <= i => return Some((o, i)),
+                Some(_) => {}
             }
         }
-        found?
+        return None;
+    }
+
+    let here = text.char(cursor);
+    let open_idx = if here == open {
+        cursor
+    } else if here == close {
+        matching_open(text, cursor, open, close)?
+    } else {
+        unmatched_open_before(text, cursor, open, close)?
     };
-    let close_idx = matching_close(chars, open_idx, open, close)?;
+    let close_idx = matching_close(text, open_idx, open, close)?;
     (close_idx >= cursor).then_some((open_idx, close_idx))
+}
+
+/// Where a position lands once the chars at `open` and `close` (with
+/// `open < close`) are deleted: on the open char it lands on the first inner
+/// char, on the close char on the last inner char, and elsewhere it follows
+/// the text it was on. Columns are not clamped to the shortened rows.
+fn remap_after_pair_delete(
+    pos: (usize, usize),
+    open: (usize, usize),
+    close: (usize, usize),
+) -> (usize, usize) {
+    let removed_before = |p: (usize, usize)| {
+        usize::from(open.0 == p.0 && open.1 < p.1) + usize::from(close.0 == p.0 && close.1 < p.1)
+    };
+    if pos == close {
+        if close.0 == open.0 && close.1 == open.1 + 1 {
+            // An empty pair collapses onto what followed it.
+            return open;
+        }
+        if close.1 == 0 {
+            // The last inner char is the previous row's line break.
+            return (close.0 - 1, usize::MAX);
+        }
+        let before = (close.0, close.1 - 1);
+        return (before.0, before.1 - removed_before(before));
+    }
+    (pos.0, pos.1 - removed_before(pos))
 }
 
 impl<D: DataProvider> EditorCore<D> {
@@ -170,49 +225,72 @@ impl<D: DataProvider> EditorCore<D> {
         let Some(rows) = self.pair_scope(open, close, model) else {
             return false;
         };
-        let flat = FlatText::from_rows(self, rows);
         let cursor = self.cursor_pair();
-        let Some((o, c)) = find_enclosing_pair(flat.chars(), flat.index(cursor), open, close)
-        else {
-            return false;
+        let anchor = match self.selection_state() {
+            SelectionState::Characterwise { anchor } => Some(*anchor),
+            _ => None,
+        };
+        let (open_pos, close_pos, cursor, anchor, scanned) = {
+            let view = TextView::from_rows(self, rows);
+            let Some((o, c)) = find_enclosing_pair(view.slice(), view.index(cursor), open, close)
+            else {
+                return false;
+            };
+            let (open_pos, close_pos) = (view.position(o), view.position(c));
+            // Positions in the scanned rows follow the edit (a column past
+            // the row end first snaps onto its line break, as `index` does).
+            let remap = |pos: (usize, usize)| {
+                if view.contains_row(pos.0) {
+                    let pos = view.position(view.index(pos));
+                    remap_after_pair_delete(pos, open_pos, close_pos)
+                } else {
+                    pos
+                }
+            };
+            let scanned = view.first_row()..=view.first_row() + view.row_count() - 1;
+            (
+                open_pos,
+                close_pos,
+                remap(cursor),
+                anchor.map(remap),
+                scanned,
+            )
         };
 
-        let mut chars = flat.chars().to_vec();
-        chars.remove(c);
-        chars.remove(o);
+        // Only the one or two rows holding the pair change. Remove the close
+        // first so the open's column stays valid on a shared row.
         self.record_checkpoint(EditKind::Other);
-        let first_row = flat.position(0).0;
-        self.write_rows(first_row, FlatText::into_rows(&chars));
-
-        // Shift positions past the removed chars. A position on the open char
-        // lands on the first inner char; one on the close char lands on the
-        // last inner char.
-        let new_flat = FlatText::from_chars(chars, first_row);
-        let shift = |f: usize| {
-            if f <= o {
-                f
-            } else if f < c {
-                f - 1
-            } else if f == c {
-                if c > o + 1 { c - 2 } else { o }
-            } else {
-                f - 2
-            }
+        let remove_char = |line: &str, col: usize| -> String {
+            line.chars()
+                .enumerate()
+                .filter_map(|(i, ch)| (i != col).then_some(ch))
+                .collect()
         };
-        let remap = |pos: (usize, usize)| {
-            if flat.contains_row(pos.0) {
-                new_flat.clamp(new_flat.position(shift(flat.index(pos))))
+        let close_row = remove_char(self.data_provider.field_value(close_pos.0), close_pos.1);
+        if close_pos.0 == open_pos.0 {
+            self.replace_field_value(open_pos.0, remove_char(&close_row, open_pos.1));
+        } else {
+            self.replace_field_value(close_pos.0, close_row);
+            let open_row = remove_char(self.data_provider.field_value(open_pos.0), open_pos.1);
+            self.replace_field_value(open_pos.0, open_row);
+        }
+
+        // Clamp remapped positions onto the shortened rows.
+        let clamp = |core: &Self, pos: (usize, usize)| {
+            if scanned.contains(&pos.0) {
+                (pos.0, pos.1.min(core.row_len(pos.0).saturating_sub(1)))
             } else {
                 pos
             }
         };
-        let selection = match self.selection_state().clone() {
-            SelectionState::Characterwise { anchor } => SelectionState::Characterwise {
-                anchor: remap(anchor),
+        let selection = match anchor {
+            Some(anchor) => SelectionState::Characterwise {
+                anchor: clamp(self, anchor),
             },
-            other => other,
+            None => self.selection_state().clone(),
         };
-        self.move_cursor_to(remap(cursor));
+        let cursor = clamp(self, cursor);
+        self.move_cursor_to(cursor);
         self.ui_state.selection = selection;
         true
     }
@@ -228,20 +306,36 @@ impl<D: DataProvider> EditorCore<D> {
         let Some(rows) = self.pair_scope(from_open, from_close, model) else {
             return false;
         };
-        let flat = FlatText::from_rows(self, rows);
-        let cursor = flat.index(self.cursor_pair());
-        let Some((o, c)) = find_enclosing_pair(flat.chars(), cursor, from_open, from_close) else {
-            return false;
+        let cursor = self.cursor_pair();
+        let (open_pos, close_pos) = {
+            let view = TextView::from_rows(self, rows);
+            let text = view.slice();
+            let Some((o, c)) = find_enclosing_pair(text, view.index(cursor), from_open, from_close)
+            else {
+                return false;
+            };
+            if text.char(o) == to_open && text.char(c) == to_close {
+                return false;
+            }
+            (view.position(o), view.position(c))
         };
-        let mut chars = flat.chars().to_vec();
-        chars[o] = to_open;
-        chars[c] = to_close;
-        if chars == flat.chars() {
-            return false;
-        }
+
+        // Only the one or two rows holding the pair change.
         self.record_checkpoint(EditKind::Other);
-        let first_row = flat.position(0).0;
-        self.write_rows(first_row, FlatText::into_rows(&chars));
+        if open_pos.0 == close_pos.0 {
+            let mut line = self.row_chars(open_pos.0);
+            line[open_pos.1] = to_open;
+            line[close_pos.1] = to_close;
+            self.replace_field_value(open_pos.0, line.into_iter().collect());
+        } else {
+            for ((row, col), ch) in [(open_pos, to_open), (close_pos, to_close)] {
+                let mut line = self.row_chars(row);
+                if line[col] != ch {
+                    line[col] = ch;
+                    self.replace_field_value(row, line.into_iter().collect());
+                }
+            }
+        }
         true
     }
 
@@ -252,22 +346,25 @@ impl<D: DataProvider> EditorCore<D> {
         let Some(rows) = self.scope_rows(model) else {
             return;
         };
-        let flat = FlatText::from_rows(self, rows);
-        let cursor = flat.index(self.cursor_pair());
-        let Some(&here) = flat.chars().get(cursor) else {
-            return;
+        let target = {
+            let view = TextView::from_rows(self, rows);
+            let text = view.slice();
+            let cursor = view.index(self.cursor_pair());
+            let Some(here) = text.get_char(cursor) else {
+                return;
+            };
+            let target = if let Some(&(open, close)) = BRACKETS.iter().find(|(o, _)| *o == here) {
+                matching_close(text, cursor, open, close)
+            } else if let Some(&(open, close)) = BRACKETS.iter().find(|(_, c)| *c == here) {
+                matching_open(text, cursor, open, close)
+            } else {
+                None
+            };
+            let Some(target) = target else {
+                return;
+            };
+            view.position(target)
         };
-        let target = if let Some(&(open, close)) = BRACKETS.iter().find(|(o, _)| *o == here) {
-            matching_close(flat.chars(), cursor, open, close)
-        } else if let Some(&(open, close)) = BRACKETS.iter().find(|(_, c)| *c == here) {
-            matching_open(flat.chars(), cursor, open, close)
-        } else {
-            None
-        };
-        let Some(target) = target else {
-            return;
-        };
-        let target = flat.position(target);
         self.move_cursor_to(target);
         if self.ui_state.current_mode != AppMode::Sel {
             self.ui_state.selection = SelectionState::Characterwise { anchor: target };

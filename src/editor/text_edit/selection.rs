@@ -1,7 +1,7 @@
 // src/editor/text_edit/selection.rs
 //! Selection reshaping: `%`, `_`, `gs`, `Alt-:`.
 
-use super::{FlatText, RowModel};
+use super::{RowModel, TextView};
 use crate::DataProvider;
 use crate::canvas::modes::AppMode;
 use crate::canvas::state::SelectionState;
@@ -35,24 +35,30 @@ impl<D: DataProvider> EditorCore<D> {
             SelectionState::None => true,
         };
         let (start, end) = self.selection_endpoints();
-        let flat = FlatText::from_rows(self, start.0..=end.0);
-        if flat.len() == 0 {
-            return;
-        }
-        let chars = flat.chars();
-        let mut from = flat.index(start);
-        let mut to = flat.index(end).min(flat.len() - 1);
-        while from <= to && chars[from].is_whitespace() {
-            from += 1;
-        }
-        while to > from && chars[to].is_whitespace() {
-            to -= 1;
-        }
-        if from > to || chars[from].is_whitespace() {
-            return;
-        }
-
-        let (from, to) = (flat.position(from), flat.position(to));
+        let (from, to) = {
+            let view = TextView::from_rows(self, start.0..=end.0);
+            let text = view.slice();
+            let len = text.len_chars();
+            if len == 0 {
+                return;
+            }
+            let mut from = view.index(start);
+            let mut to = view.index(end).min(len - 1);
+            for ch in text.chars_at(from) {
+                if from > to || !ch.is_whitespace() {
+                    break;
+                }
+                from += 1;
+            }
+            let mut back = text.chars_at(to + 1);
+            while to > from && back.prev().is_some_and(char::is_whitespace) {
+                to -= 1;
+            }
+            if from > to || text.char(from).is_whitespace() {
+                return;
+            }
+            (view.position(from), view.position(to))
+        };
         let (anchor, head) = if forward { (from, to) } else { (to, from) };
         self.move_cursor_to(head);
         self.ui_state.selection = SelectionState::Characterwise { anchor };

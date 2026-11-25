@@ -27,6 +27,21 @@ pub struct TextAreaProvider {
     // Lazy per-line cache; only lines that are actually used get materialized.
     // This keeps memory low even for very large files.
     line_cache: Vec<OnceCell<String>>,
+    // Whether `\n` is the only line break in the rope, so its lines map 1:1 to
+    // field values and editing commands may borrow it (see `DataProvider::rope`).
+    // Cleared when text with another `ropey` line break (`\r`, `\r\n`, Unicode
+    // separators) is loaded or written; those ropes fall back to field values.
+    lf_only: bool,
+}
+
+/// Whether `text` contains a char `ropey` treats as a line break other than
+/// `\n`. Such text makes rope lines diverge from field values: `\r\n` and a
+/// lone `\r` are both line breaks to `ropey`, but only `\n`/`\r\n` are
+/// stripped from field values.
+fn has_foreign_line_break(text: &str) -> bool {
+    text.contains([
+        '\r', '\u{000B}', '\u{000C}', '\u{0085}', '\u{2028}', '\u{2029}',
+    ])
 }
 
 impl Default for TextAreaProvider {
@@ -36,6 +51,7 @@ impl Default for TextAreaProvider {
             rope,
             name: "Text".to_string(),
             line_cache: vec![OnceCell::new()], // at least 1 logical line
+            lf_only: true,
         }
     }
 }
@@ -52,6 +68,7 @@ impl TextAreaProvider {
                 .into_iter()
                 .map(|_| OnceCell::new())
                 .collect(),
+            lf_only: !has_foreign_line_break(&s),
         }
     }
 
@@ -68,7 +85,9 @@ impl TextAreaProvider {
     pub fn from_reader<R: Read>(reader: &mut R) -> io::Result<Self> {
         let rope = Rope::from_reader(reader)?;
         let lines = rope.len_lines().max(1);
+        let lf_only = !rope.chunks().any(has_foreign_line_break);
         Ok(Self {
+            lf_only,
             rope,
             name: "Text".to_string(),
             line_cache: vec![(); lines]
@@ -80,6 +99,7 @@ impl TextAreaProvider {
 
     pub fn set_text<S: Into<String>>(&mut self, text: S) {
         let s = text.into();
+        self.lf_only = !has_foreign_line_break(&s);
         self.rope = Rope::from_str(&s);
         self.resize_cache();
         self.invalidate_cache_from(0);
@@ -87,6 +107,15 @@ impl TextAreaProvider {
 
     pub fn line_count(&self) -> usize {
         self.rope.len_lines().max(1)
+    }
+
+    /// How many lines currently hold a materialized `String` in the lazy cache.
+    #[cfg(test)]
+    pub(crate) fn cached_line_count(&self) -> usize {
+        self.line_cache
+            .iter()
+            .filter(|cell| cell.get().is_some())
+            .count()
     }
 
     fn resize_cache(&mut self) {
@@ -250,6 +279,9 @@ impl DataProvider for TextAreaProvider {
             return;
         }
         let clean = value.replace('\n', "");
+        if has_foreign_line_break(&clean) {
+            self.lf_only = false;
+        }
 
         let (start, end) = self.line_bounds_chars(index);
         self.rope.remove(start..end);
@@ -260,6 +292,10 @@ impl DataProvider for TextAreaProvider {
             let _ = self.line_cache[index].take();
             let _ = self.line_cache[index].set(clean);
         }
+    }
+
+    fn rope(&self) -> Option<&Rope> {
+        self.lf_only.then_some(&self.rope)
     }
 
     /// Rebuild the whole rope from captured lines. Overrides the default because

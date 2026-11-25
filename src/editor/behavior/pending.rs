@@ -35,10 +35,11 @@ pub(crate) enum HelixPending {
     TextObject {
         inner: bool,
     },
-    /// `f`/`F`/`t`/`T`: select to (or up to) the typed char.
+    /// `f`/`F`/`t`/`T`: select to (or up to) the `count`-th typed char.
     Find {
         till: bool,
         forward: bool,
+        count: usize,
     },
     /// `r`: replace every character of the selection with the typed char.
     Replace,
@@ -81,7 +82,15 @@ pub(crate) struct CharFind {
     pub forward: bool,
 }
 
-pub(crate) type HelixFind = CharFind;
+/// The most recent Helix find with its count: like Helix, `Alt-.` replays the
+/// whole counted motion (`2fa` then `Alt-.` jumps two more matches).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct HelixFind {
+    pub find: CharFind,
+    pub count: usize,
+}
+
+/// Vim `;`/`,` take their own count, so the last Vim find keeps none.
 pub(crate) type VimFind = CharFind;
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
