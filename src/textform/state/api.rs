@@ -668,25 +668,8 @@ impl<D: DataProvider> TextFormState<D> {
             return KeyEventOutcome::Consumed(None);
         }
 
-        match pending.operator {
-            VimOperator::Delete => {
-                self.delete_to_field_end();
-                KeyEventOutcome::Consumed(None)
-            }
-            VimOperator::Change => {
-                self.delete_to_field_end();
-                self.core.enter_edit_mode();
-                KeyEventOutcome::Consumed(None)
-            }
-            VimOperator::Yank => {
-                let field = self.core.current_field();
-                let line = self.core.data_provider().field_value(field).to_string();
-                self.core
-                    .behavior_state
-                    .yank_mut()
-                    .set_text_register(vec![line]);
-                KeyEventOutcome::Consumed(None)
-            }
-        }
+        self.core
+            .apply_fixed_operator_motion_vim(pending, action, total);
+        KeyEventOutcome::Consumed(None)
     }
 }

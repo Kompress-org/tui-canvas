@@ -52,6 +52,9 @@ impl<D: DataProvider> EditorCore<D> {
             return false;
         };
         match pending {
+            VimPending::TextObject { inner } => {
+                self.apply_text_object(ch, inner, model, operator.map(|op| op.operator))
+            }
             VimPending::Find {
                 till,
                 forward,
@@ -95,6 +98,7 @@ impl<D: DataProvider> EditorCore<D> {
                 self.find_char_helix(find, model);
                 false
             }
+            HelixPending::TextObject { inner } => self.apply_text_object(ch, inner, model, None),
             HelixPending::Replace => self.replace_selection_with_char(ch, model),
             HelixPending::SurroundAdd => self.surround_add(ch),
             HelixPending::SurroundDelete => self.surround_delete(ch, model),

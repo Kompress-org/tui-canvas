@@ -183,18 +183,9 @@ impl<P: TextAreaDataProvider> TextAreaState<P> {
         // text it points at still equals the query, so a deleted match's
         // highlight disappears instead of landing on whatever shifted into place.
         let m = self.active_search_match?;
-        let query = self.search_query.as_deref()?;
-        let provider = self.core.data_provider();
-        if m.line >= provider.line_count() || m.end <= m.start {
-            return None;
-        }
-        let actual: String = provider
-            .field_value(m.line)
-            .chars()
-            .skip(m.start)
-            .take(m.end - m.start)
-            .collect();
-        (actual == query).then_some(m)
+        self.search_matches_in_line(m.line)
+            .contains(&m)
+            .then_some(m)
     }
 
     pub fn search_matches_in_line(&self, line_idx: usize) -> Vec<TextAreaSearchMatch> {
@@ -205,18 +196,33 @@ impl<P: TextAreaDataProvider> TextAreaState<P> {
             return Vec::new();
         }
 
-        let line = self.core.data_provider().field_value(line_idx);
-        line.match_indices(query)
-            .map(|(byte_start, matched)| {
-                let start = line[..byte_start].chars().count();
-                let end = start + matched.chars().count();
-                TextAreaSearchMatch {
+        let sensitive = query.chars().any(char::is_uppercase);
+        let query: Vec<char> = query.chars().collect();
+        let line: Vec<char> = self
+            .core
+            .data_provider()
+            .field_value(line_idx)
+            .chars()
+            .collect();
+        let mut next_start = 0;
+        let mut matches = Vec::new();
+        for (start, window) in line.windows(query.len()).enumerate() {
+            if start < next_start {
+                continue;
+            }
+            if window.iter().zip(&query).all(|(&actual, &expected)| {
+                actual == expected
+                    || (!sensitive && actual.to_lowercase().eq(expected.to_lowercase()))
+            }) {
+                next_start = start + query.len();
+                matches.push(TextAreaSearchMatch {
                     line: line_idx,
                     start,
-                    end,
-                }
-            })
-            .collect()
+                    end: next_start,
+                });
+            }
+        }
+        matches
     }
 
     pub fn search_matches(&self) -> Vec<TextAreaSearchMatch> {
@@ -262,6 +268,16 @@ impl<P: TextAreaDataProvider> TextAreaState<P> {
     }
 
     fn move_to_search_match(&mut self, target: TextAreaSearchMatch) -> bool {
+        #[cfg(feature = "keybindings")]
+        if self.mode() == crate::canvas::modes::AppMode::Sel
+            && self.core.keybinding_paradigm() == crate::editor::behavior::KeybindingParadigm::Helix
+            && matches!(
+                self.core.selection_state(),
+                crate::canvas::state::SelectionState::None
+            )
+        {
+            self.core.collapse_selection_to_cursor();
+        }
         let moved = self.core.transition_to_field(target.line).is_ok();
         self.core
             .set_cursor_for_mode(target.start, self.core.current_text().chars().count());
@@ -639,5 +655,73 @@ impl<P: TextAreaDataProvider> TextAreaState<P> {
         let v = self.edited_this_frame;
         self.edited_this_frame = false;
         v
+    }
+}
+
+#[cfg(feature = "keybindings")]
+impl<P: TextAreaDataProvider> TextAreaState<P> {
+    pub(crate) fn position_view(
+        &mut self,
+        action: &crate::keybindings::CanvasKeyAction,
+        count: usize,
+    ) {
+        use crate::keybindings::CanvasKeyAction::*;
+
+        #[cfg(feature = "gui")]
+        let height = usize::from(self.viewport_height.max(1));
+        #[cfg(not(feature = "gui"))]
+        let height = 10;
+        let mut rows = Vec::new();
+        for row in 0..self.core.data_provider().field_count() {
+            #[cfg(feature = "gui")]
+            if matches!(self.overflow_mode, TextOverflowMode::Wrap) && self.viewport_width > 0 {
+                let text = self.core.data_provider().field_value(row);
+                let segments =
+                    wrap_segment_ranges(text, self.viewport_width, self.wrap_indent_cols);
+                if !segments.is_empty() {
+                    rows.extend(segments.into_iter().map(|(start, _)| (row, start)));
+                    continue;
+                }
+            }
+            rows.push((row, 0));
+        }
+        if rows.is_empty() {
+            return;
+        }
+
+        let cursor = self.core.cursor_pair();
+        let visual = rows
+            .partition_point(|&position| position <= cursor)
+            .saturating_sub(1);
+        let current = usize::from(self.scroll_y);
+        let top = match action {
+            ViewCenter => visual.saturating_sub(height / 2),
+            ViewTop => visual,
+            ViewBottom => visual.saturating_sub(height - 1),
+            ViewScrollDown => current.saturating_add(count),
+            ViewScrollUp => current.saturating_sub(count),
+            _ => return,
+        }
+        .min(rows.len().saturating_sub(height))
+        .min(usize::from(u16::MAX));
+        self.scroll_y = top as u16;
+        let visible = visual.clamp(top, (top + height - 1).min(rows.len() - 1));
+        if visible != visual {
+            let (row, start) = rows[visible];
+            let col = if rows.get(visible + 1).is_some_and(|next| next.0 == row)
+                || (visible > 0 && rows[visible - 1].0 == row)
+            {
+                start
+            } else {
+                cursor.1
+            };
+            self.core.move_cursor_to((row, col));
+            if self.mode() == crate::canvas::modes::AppMode::Nor
+                && self.core.keybinding_paradigm()
+                    == crate::editor::behavior::KeybindingParadigm::Helix
+            {
+                self.core.collapse_selection_to_cursor();
+            }
+        }
     }
 }

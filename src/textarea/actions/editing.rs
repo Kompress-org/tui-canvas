@@ -115,6 +115,11 @@ impl<P: TextAreaDataProvider> TextAreaState<P> {
         self.core
             .record_checkpoint(crate::editor::features::history::EditKind::Other);
 
+        let indent: String = self
+            .current_text()
+            .chars()
+            .take_while(|ch| ch.is_whitespace())
+            .collect();
         let line_idx = self.current_field();
         let new_idx = self
             .core
@@ -123,7 +128,10 @@ impl<P: TextAreaDataProvider> TextAreaState<P> {
 
         let _ = self.transition_to_field(new_idx);
         self.move_line_start();
-        self.enter_edit_mode();
+        self.set_mode(crate::canvas::modes::AppMode::Ins);
+        let column = indent.chars().count();
+        self.core.replace_field_value(new_idx, indent);
+        self.set_cursor_position(column);
     }
 
     pub fn open_line_above(&mut self) {
@@ -135,6 +143,11 @@ impl<P: TextAreaDataProvider> TextAreaState<P> {
         self.core
             .record_checkpoint(crate::editor::features::history::EditKind::Other);
 
+        let indent: String = self
+            .current_text()
+            .chars()
+            .take_while(|ch| ch.is_whitespace())
+            .collect();
         let line_idx = self.current_field();
         let new_idx = self
             .core
@@ -143,6 +156,9 @@ impl<P: TextAreaDataProvider> TextAreaState<P> {
 
         let _ = self.transition_to_field(new_idx);
         self.move_line_start();
-        self.enter_edit_mode();
+        self.set_mode(crate::canvas::modes::AppMode::Ins);
+        let column = indent.chars().count();
+        self.core.replace_field_value(new_idx, indent);
+        self.set_cursor_position(column);
     }
 }

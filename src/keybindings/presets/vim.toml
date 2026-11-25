@@ -1,5 +1,9 @@
 [nor]
 mode = "nor"
+repeat_last_edit = ["."]
+view_center = ["z+z"]
+view_top = ["z+t"]
+view_bottom = ["z+b"]
 move_left = ["h", "Left"]
 move_right = ["l", "Right"]
 move_up = ["k", "Up"]
@@ -55,6 +59,7 @@ redo = ["Ctrl+r"]
 
 [ins]
 mode = "ins"
+insert_register = ["Ctrl+r"]
 exit = ["esc"]
 move_left = ["Left"]
 move_right = ["Right"]
@@ -77,6 +82,8 @@ select = ["Enter"]
 
 [sel]
 mode = "sel"
+select_text_object_inner = ["i"]
+select_text_object_around = ["a"]
 exit = ["esc"]
 enter_highlight_mode = ["v"]
 enter_highlight_mode_linewise = ["V"]

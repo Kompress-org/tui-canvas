@@ -58,6 +58,15 @@ impl<D: DataProvider> EditorCore<D> {
         let len = self.row_len(hi.0);
         self.ui_state.set_cursor(hi.1, len, false);
 
+        self.apply_vim_operator_to_selection(operator, lo, model)
+    }
+
+    pub(super) fn apply_vim_operator_to_selection(
+        &mut self,
+        operator: VimOperator,
+        lo: (usize, usize),
+        model: RowModel,
+    ) -> bool {
         match operator {
             VimOperator::Delete => {
                 let edited = self.delete_selection_once_for(model, true);
@@ -65,7 +74,10 @@ impl<D: DataProvider> EditorCore<D> {
                 edited
             }
             VimOperator::Yank => {
-                self.yank_selection_core();
+                match model {
+                    RowModel::Fixed => self.yank_selection_core(),
+                    RowModel::Dynamic => self.yank_selection_dynamic(),
+                }
                 let _ = self.transition_to_field(lo.0);
                 self.set_cursor_position(lo.1);
                 self.ui_state.selection = SelectionState::None;
@@ -75,8 +87,77 @@ impl<D: DataProvider> EditorCore<D> {
                 let edited = self.delete_selection_once_for(model, true);
                 self.ui_state.selection = SelectionState::None;
                 self.enter_edit_mode_vim();
+                self.move_cursor_to(lo);
                 edited
             }
         }
+    }
+}
+
+impl<D: DataProvider> EditorCore<D> {
+    pub(crate) fn apply_fixed_operator_motion_vim(
+        &mut self,
+        pending: crate::editor::behavior::VimPendingOperator,
+        action: &crate::keybindings::CanvasKeyAction,
+        count: usize,
+    ) {
+        use crate::keybindings::CanvasKeyAction::*;
+
+        let row = pending.anchor.0;
+        let len = self.row_len(row);
+        if len == 0 {
+            return;
+        }
+        let long = matches!(
+            action,
+            MoveBigWordNext | MoveBigWordPrev | MoveBigWordEnd | MoveBigWordEndPrev
+        );
+        let forwards = matches!(action, MoveWordNext | MoveBigWordNext);
+        let change_word = forwards && pending.operator == VimOperator::Change;
+        let mut inclusive = change_word
+            || matches!(
+                action,
+                MoveLineEnd | MoveWordEnd | MoveBigWordEnd | MoveWordEndPrev | MoveBigWordEndPrev
+            );
+        let projection = self.navigation_projection(row);
+        let mut col = pending.anchor.1;
+        for _ in 0..count {
+            let next = match action {
+                MoveLineStart => Some(0),
+                MoveLineEnd => Some(len - 1),
+                MoveLeft => col.checked_sub(1),
+                MoveRight => Some((col + 1).min(len)),
+                MoveWordNext | MoveBigWordNext if !change_word => {
+                    projection.next_word_start(col, long)
+                }
+                MoveWordNext | MoveBigWordNext | MoveWordEnd | MoveBigWordEnd => {
+                    projection.next_word_end(col, long)
+                }
+                MoveWordPrev | MoveBigWordPrev => projection.previous_word_start(col, long),
+                MoveWordEndPrev | MoveBigWordEndPrev => projection.previous_word_end(col, long),
+                _ => return,
+            };
+            match next {
+                Some(next) if next != col => col = next,
+                None if forwards => {
+                    col = len - 1;
+                    inclusive = true;
+                    break;
+                }
+                _ => break,
+            }
+        }
+        // An exclusive right motion can target the insertion point at EOL.
+        if col >= len {
+            col = len - 1;
+            inclusive = true;
+        }
+        self.move_cursor_to((row, col));
+        self.finish_operator_charwise_vim(
+            pending.operator,
+            pending.anchor,
+            inclusive,
+            RowModel::Fixed,
+        );
     }
 }

@@ -6,8 +6,7 @@ use crate::{
 
 impl<P: TextAreaDataProvider> TextAreaState<P> {
     pub fn enter_line_start_insert_mode(&mut self) {
-        self.move_line_start();
-        self.enter_edit_mode();
+        self.core.enter_insert_at_first_nonwhitespace();
     }
 
     pub fn enter_line_end_insert_mode(&mut self) {
@@ -137,38 +136,76 @@ impl<P: TextAreaDataProvider> TextAreaState<P> {
         }
     }
 
-    /// Helix `J`: join the next line with a single space, dropping the next
-    /// line's leading whitespace, leaving the cursor on the inserted space.
+    /// Join the selected lines, or the current line with the following line.
     pub fn join_lines_below_helix(&mut self, count: usize) {
-        let line_idx = self.current_field();
-        if line_idx + 1 >= self.core.data_provider().field_count() {
+        self.join_helix(count, false);
+    }
+
+    pub(crate) fn join_helix(&mut self, count: usize, select_space: bool) {
+        let (start, end) = self.core.selection_endpoints();
+        let first = start.0;
+        let mut content = self.core.data_provider().capture_content();
+        if first + 1 >= content.len() {
             return;
         }
-
+        let joins = (end.0 - first).max(count).min(content.len() - first - 1);
         self.core
             .record_checkpoint(crate::editor::features::history::EditKind::Other);
 
-        let mut content = self.core.data_provider().capture_content();
-        let mut cursor_col = self.cursor_position();
-        for _ in 0..count.max(1) {
-            if line_idx + 1 >= content.len() {
-                break;
-            }
-            let cur = content[line_idx].trim_end().to_string();
-            let next = content[line_idx + 1].trim_start().to_string();
-            cursor_col = cur.chars().count();
-            content[line_idx] = if cur.is_empty() || next.is_empty() {
-                format!("{cur}{next}")
-            } else {
-                format!("{cur} {next}")
-            };
-            content.remove(line_idx + 1);
+        let mut joined = content[first].trim_end().to_owned();
+        let mut space = joined.chars().count();
+        for line in &content[first + 1..=first + joins] {
+            space = joined.chars().count();
+            joined.push(' ');
+            joined.push_str(line.trim_start());
         }
+        content.splice(first..=first + joins, [joined]);
         self.core.data_provider_mut().restore_content(&content);
+        let _ = self.transition_to_field(first);
+        self.set_cursor_position(space);
+        if select_space || self.mode() == AppMode::Sel {
+            self.core.ui_state.selection = crate::canvas::state::SelectionState::Characterwise {
+                anchor: (
+                    first,
+                    if select_space {
+                        space
+                    } else {
+                        start.1.min(space)
+                    },
+                ),
+            };
+        } else {
+            self.core.collapse_selection_to_cursor();
+        }
+        #[cfg(feature = "gui")]
+        {
+            self.edited_this_frame = true;
+        }
+    }
 
-        let _ = self.transition_to_field(line_idx);
-        self.set_cursor_position(cursor_col);
-        self.set_mode(AppMode::Nor);
+    #[cfg(feature = "keybindings")]
+    pub(crate) fn add_blank_lines_helix(&mut self, below: bool, count: usize) {
+        use crate::canvas::state::SelectionState;
+
+        let (lo, hi) = self.core.selection_endpoints();
+        let at = if below { hi.0 + 1 } else { lo.0 };
+        let shift = |row| if row >= at { row + count } else { row };
+        let cursor = self.core.cursor_pair();
+        let selection = self.core.selection_state().clone();
+        self.core
+            .record_checkpoint(crate::editor::features::history::EditKind::Other);
+        self.core
+            .splice_rows_dynamic(at, 0, vec![String::new(); count]);
+        self.core.move_cursor_to((shift(cursor.0), cursor.1));
+        self.core.ui_state.selection = match selection {
+            SelectionState::Characterwise { anchor } => SelectionState::Characterwise {
+                anchor: (shift(anchor.0), anchor.1),
+            },
+            SelectionState::Linewise { anchor_field } => SelectionState::Linewise {
+                anchor_field: shift(anchor_field),
+            },
+            SelectionState::None => SelectionState::None,
+        };
         #[cfg(feature = "gui")]
         {
             self.edited_this_frame = true;

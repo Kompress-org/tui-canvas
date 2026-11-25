@@ -242,8 +242,7 @@ impl<D: DataProvider> TextFormState<D> {
                 KeyEventOutcome::Consumed(None)
             }
             CanvasKeyAction::EnterEditModeLineStart => {
-                self.core.move_line_start();
-                self.core.enter_edit_mode();
+                self.core.enter_insert_at_first_nonwhitespace();
                 KeyEventOutcome::Consumed(None)
             }
             CanvasKeyAction::EnterEditModeLineEnd => {

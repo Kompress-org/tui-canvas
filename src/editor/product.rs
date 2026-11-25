@@ -4,7 +4,9 @@ use crate::{
     DataProvider, InteractionIntent, InteractionMovement,
     canvas::modes::AppMode,
     editor::{
-        EditorCore, behavior::KeybindingParadigm, rows::RowModel,
+        EditorCore,
+        behavior::{KeybindingParadigm, RepeatStep},
+        rows::RowModel,
         text_edit::pending::pending_literal,
     },
     keybindings::{CanvasKeyAction, KeyCode, KeyEventOutcome, KeyModifiers, KeyStroke},
@@ -55,6 +57,77 @@ pub(crate) fn handle_product_key_event<P: KeybindingProduct>(
     product: &mut P,
     stroke: KeyStroke,
 ) -> KeyEventOutcome {
+    let core = product.core();
+    if core.behavior_state.repeat.replaying
+        || !matches!(
+            core.keybinding_paradigm(),
+            KeybindingParadigm::Vim | KeybindingParadigm::Helix
+        )
+    {
+        return dispatch_product_stroke(product, stroke);
+    }
+
+    let mode = core.ui_state.mode();
+    let revision = core.behavior_state.repeat.edit_revision;
+    if mode != AppMode::Ins || core.behavior_state.repeat.recording_insert {
+        product
+            .core_mut()
+            .behavior_state
+            .repeat
+            .pending
+            .push(RepeatStep::Key {
+                stroke: stroke.clone(),
+                mode,
+            });
+    }
+    let outcome = dispatch_product_stroke(product, stroke);
+
+    let core = product.core_mut();
+    if matches!(outcome, KeyEventOutcome::Pending) || core.is_sequence_pending() {
+        return outcome;
+    }
+    let insert = core.ui_state.mode() == AppMode::Ins;
+    let changed = revision != core.behavior_state.repeat.edit_revision;
+    let paradigm = core.keybinding_paradigm();
+    let repeat = &mut core.behavior_state.repeat;
+    if insert || mode == AppMode::Ins {
+        repeat.recording_insert |= insert && mode != AppMode::Ins;
+        repeat.insert_changed |= changed && repeat.recording_insert;
+        if !insert {
+            if repeat.insert_changed {
+                repeat.last = std::mem::take(&mut repeat.pending);
+            }
+            repeat.insert_changed = false;
+            repeat.recording_insert = false;
+            repeat.pending.clear();
+        }
+    } else {
+        if changed
+            && mode == AppMode::Nor
+            && paradigm == KeybindingParadigm::Vim
+            && !repeat.pending.is_empty()
+        {
+            repeat.last = std::mem::take(&mut repeat.pending);
+        }
+        repeat.pending.clear();
+    }
+    outcome
+}
+
+#[cfg(feature = "keybindings")]
+fn dispatch_product_stroke<P: KeybindingProduct>(
+    product: &mut P,
+    stroke: KeyStroke,
+) -> KeyEventOutcome {
+    if product.core().behavior_state.vim().has_pending_operator()
+        && !product.core().has_pending_char()
+        && let Some(ch @ ('i' | 'a')) = pending_literal(&stroke)
+    {
+        let core = product.core_mut();
+        core.behavior_state.vim_mut().take_count();
+        core.arm_vim_pending(crate::editor::behavior::VimPending::TextObject { inner: ch == 'i' });
+        return KeyEventOutcome::Pending;
+    }
     // A command waiting for a literal char (`f`, `t`, `r`, `ms`, …) takes the
     // next key before counts or keymap lookup see it; any non-char key (`Esc`)
     // cancels it.
@@ -144,6 +217,7 @@ pub(crate) fn handle_product_key_event<P: KeybindingProduct>(
 
         let explicit_count = product.take_count();
         let count = explicit_count.unwrap_or(1).max(1);
+        let sequence_len = product.core().sequence.prefix().len();
         product.core_mut().sequence.reset();
         let intent = match action {
             CanvasKeyAction::MovePrevious => {
@@ -165,6 +239,52 @@ pub(crate) fn handle_product_key_event<P: KeybindingProduct>(
         if action.edits_text() && product.core().current_field_is_computed() {
             product.clear_unmatched_pending();
             return KeyEventOutcome::Consumed(None);
+        }
+        if action == CanvasKeyAction::RepeatLastEdit {
+            let repeat = &mut product.core_mut().behavior_state.repeat;
+            let keys = repeat.last.clone();
+            repeat.pending.clear();
+            repeat.replaying = true;
+            'replay: for _ in 0..count {
+                for (step_idx, step) in keys.iter().enumerate() {
+                    match step {
+                        RepeatStep::Key { stroke, mode } => {
+                            let mode_ok = product.core().mode() == *mode
+                                || (step_idx == 0
+                                    && *mode == AppMode::Sel
+                                    && product.core().mode() == AppMode::Nor);
+                            if !mode_ok {
+                                product.core_mut().abandon_sequence();
+                                break 'replay;
+                            }
+                            dispatch_product_stroke(product, stroke.clone());
+                        }
+                        RepeatStep::InsertText(text) => {
+                            if product.core().mode() != AppMode::Ins {
+                                product.core_mut().abandon_sequence();
+                                break 'replay;
+                            }
+                            let model = product.row_model();
+                            if product.core_mut().insert_register_text(text, model) {
+                                product.note_text_edited();
+                            }
+                        }
+                    }
+                }
+            }
+            product.core_mut().behavior_state.repeat.replaying = false;
+            return KeyEventOutcome::Consumed(None);
+        }
+        if action == CanvasKeyAction::InsertRegister
+            && product.core().behavior_state.repeat.recording_insert
+            && !product.core().behavior_state.repeat.replaying
+        {
+            let text = product
+                .core()
+                .yank_register_insert_text(product.row_model());
+            let pending = &mut product.core_mut().behavior_state.repeat.pending;
+            pending.truncate(pending.len().saturating_sub(sequence_len));
+            pending.push(RepeatStep::InsertText(text.unwrap_or_default()));
         }
         product
             .core_mut()

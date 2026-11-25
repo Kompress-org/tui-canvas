@@ -14,6 +14,13 @@ impl<P: TextAreaDataProvider> TextAreaState<P> {
         count: usize,
     ) -> Option<KeyEventOutcome> {
         match action {
+            CanvasKeyAction::ViewCenter
+            | CanvasKeyAction::ViewTop
+            | CanvasKeyAction::ViewBottom
+            | CanvasKeyAction::ViewScrollDown
+            | CanvasKeyAction::ViewScrollUp => {
+                Some(self.consume_action(|this| this.position_view(action, count)))
+            }
             CanvasKeyAction::NextField if self.mode() == AppMode::Ins => {
                 Some(self.consume_action(|this| this.insert_tab_spaces()))
             }

@@ -209,3 +209,109 @@ fn helix_find_from_linewise_selection_preserves_anchor() {
         assert!(matches!(state.selection_state(), SelectionState::Characterwise { anchor: (0, 0) }));
     }
 }
+
+#[test]
+fn tier_three_word_pair_and_quote_objects() {
+    for (text, col, object, anchor, head) in [
+        ("éclair next", 2, "iw", 0, 5),
+        ("éclair next", 2, "aw", 0, 6),
+        ("x-y z", 1, "iW", 0, 2),
+        ("x(y[z])", 4, "im", 4, 4),
+        ("x(y[z])", 4, "a)", 1, 6),
+        ("'one' 'two'", 8, "i'", 7, 9),
+    ] {
+        for (preset, prefix) in [(Helix, "m"), (Vim, "v")] {
+            let mut state = editor(text, preset);
+            state.set_cursor_position(col);
+            press(&mut state, &format!("{prefix}{object}"));
+            assert_eq!(state.cursor_position(), head, "{preset:?} {object}");
+            assert!(matches!(state.selection_state(), SelectionState::Characterwise { anchor: (0, col) } if *col == anchor));
+        }
+    }
+}
+
+#[test]
+fn tier_three_repeat_insert_and_vim_operators() {
+    for preset in [Helix, Vim] {
+        let mut state = editor("  abc", preset);
+        press(&mut state, "I!");
+        assert_eq!(super::tier_two_text(&state), "  !abc");
+        state.handle_key_event(KeyEvent::new(KeyCode::Esc, KeyModifiers::NONE));
+        press(&mut state, "..");
+        assert_eq!(super::tier_two_text(&state), "  !!!abc");
+    }
+
+    for (text, keys, expected) in [
+        ("one two three", "daw.", "three"),
+        ("one two three", "dw.", "three"),
+        ("(abc) (xyz)", "di(w.", "() ()"),
+        ("abcde", "2x.", "e"),
+        ("abcde", "rZl.", "ZZcde"),
+    ] {
+        let mut state = editor(text, Vim);
+        press(&mut state, keys);
+        assert_eq!(super::tier_two_text(&state), expected, "{keys}");
+    }
+
+    for command in ["ciwZ", "cwZ"] {
+        let mut state = editor("one two", Vim);
+        press(&mut state, command);
+        state.handle_key_event(KeyEvent::new(KeyCode::Esc, KeyModifiers::NONE));
+        press(&mut state, "w.");
+        assert_eq!(super::tier_two_text(&state), "Z Z", "{command}");
+    }
+}
+
+#[test]
+fn tier_three_yank_replace_and_insert() {
+    let mut state = editor("ab xy", Helix);
+    press(&mut state, "miwyllmiwR");
+    assert_eq!(super::tier_two_text(&state), "ab ab");
+    assert!(matches!(state.selection_state(), SelectionState::Characterwise { anchor: (0, 3) }));
+    assert_eq!(state.cursor_position(), 4);
+
+    for (preset, keys) in [(Helix, "miwyA"), (Vim, "yiwA")] {
+        let mut state = editor("abc def", preset);
+        press(&mut state, keys);
+        state.handle_key_event(KeyEvent::new(KeyCode::Char('r'), KeyModifiers::CONTROL));
+        assert_eq!(super::tier_two_text(&state), "abc defabc");
+    }
+}
+
+#[test]
+fn tier_three_goto_columns() {
+    for (preset, last) in [(Helix, "ge"), (Vim, "G")] {
+        let mut state = editor("first", preset);
+        state.set_cursor_position(3);
+        press(&mut state, last);
+        assert_eq!(state.cursor_position(), 0);
+        state.set_cursor_position(3);
+        press(&mut state, "gg");
+        assert_eq!(state.cursor_position(), 0);
+    }
+}
+
+#[test]
+fn tier_three_failed_repeat_leaves_unrelated_text_alone() {
+    let mut state = editor("(abc) tail", Vim);
+    press(&mut state, "ci(x");
+    state.handle_key_event(KeyEvent::new(KeyCode::Esc, KeyModifiers::NONE));
+    state.set_cursor_position(5);
+    press(&mut state, ".");
+    assert_eq!(super::tier_two_text(&state), "(x) tail");
+}
+
+#[test]
+fn tier_three_repeat_reuses_inserted_register_text() {
+    for (preset, yank) in [(Helix, "miwy"), (Vim, "yiw")] {
+        let mut state = editor("one two", preset);
+        press(&mut state, yank);
+        press(&mut state, "A");
+        state.handle_key_event(KeyEvent::new(KeyCode::Char('r'), KeyModifiers::CONTROL));
+        state.handle_key_event(KeyEvent::new(KeyCode::Esc, KeyModifiers::NONE));
+        state.set_cursor_position(5);
+        press(&mut state, yank);
+        press(&mut state, ".");
+        assert_eq!(super::tier_two_text(&state), "one twooneone");
+    }
+}

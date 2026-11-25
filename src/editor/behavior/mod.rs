@@ -1,11 +1,15 @@
 // src/editor/behavior/mod.rs
 mod paradigm;
 mod pending;
+#[cfg(feature = "keybindings")]
+mod repeat;
 mod vim;
 mod yank;
 
 pub(crate) use paradigm::KeybindingParadigm;
 pub(crate) use pending::{CaseChange, CharFind, HelixPending, PendingCharState, VimPending};
+#[cfg(feature = "keybindings")]
+pub(crate) use repeat::RepeatStep;
 pub(crate) use vim::VimBehaviorState;
 #[allow(unused_imports)]
 pub(crate) use vim::{VimOperator, VimPendingOperator};
@@ -17,6 +21,8 @@ pub(crate) struct EditorBehaviorState {
     yank: YankBehaviorState,
     paradigm: KeybindingParadigm,
     pending: PendingCharState,
+    #[cfg(feature = "keybindings")]
+    pub(crate) repeat: repeat::RepeatState,
 }
 
 impl EditorBehaviorState {

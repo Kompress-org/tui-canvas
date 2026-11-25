@@ -25,15 +25,15 @@ impl<P: TextAreaDataProvider> TextAreaState<P> {
         {
             // A command waiting for a literal char (`f`, `r`, …) owns the next
             // key, so `:` or `/` there is a literal, not a command line.
-            let should_route_commandline = !self.core.has_pending_char()
-                && self
-                    .commandline
-                    .as_ref()
-                    .map(|commandline| {
-                        commandline.state().is_active()
-                            || matches!(self.mode(), AppMode::Nor | AppMode::Sel)
-                    })
-                    .unwrap_or(false);
+            let should_route_commandline = self
+                .commandline
+                .as_ref()
+                .map(|commandline| {
+                    commandline.state().is_active()
+                        || (!self.is_sequence_pending()
+                            && matches!(self.mode(), AppMode::Nor | AppMode::Sel))
+                })
+                .unwrap_or(false);
 
             if should_route_commandline {
                 let outcome = self

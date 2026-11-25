@@ -206,3 +206,8 @@ path = "examples/minimal/textinput_helix_minimal.rs"
 name = "textinput_vim_minimal"
 required-features = ["gui", "textinput", "keybindings", "cursor-style"]
 path = "examples/minimal/textinput_vim_minimal.rs"
+
+[[example]]
+name = "hx_vim_verify"
+required-features = ["gui", "textarea", "textinput", "keybindings", "cursor-style", "commandline"]
+path = "examples/hx_vim_verify.rs"

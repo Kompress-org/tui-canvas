@@ -32,8 +32,14 @@ impl CaseChange {
 /// A Helix command waiting for the next character the user types.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum HelixPending {
+    TextObject {
+        inner: bool,
+    },
     /// `f`/`F`/`t`/`T`: select to (or up to) the typed char.
-    Find { till: bool, forward: bool },
+    Find {
+        till: bool,
+        forward: bool,
+    },
     /// `r`: replace every character of the selection with the typed char.
     Replace,
     /// `ms`: wrap the selection in the pair for the typed char.
@@ -43,12 +49,17 @@ pub(crate) enum HelixPending {
     /// `mr`: waiting for the existing pair char to replace.
     SurroundReplaceFrom,
     /// `mr`: existing pair captured; waiting for the replacement pair char.
-    SurroundReplaceTo { from: char },
+    SurroundReplaceTo {
+        from: char,
+    },
 }
 
 /// A Vim command waiting for the next literal character.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum VimPending {
+    TextObject {
+        inner: bool,
+    },
     /// `f`/`F`/`t`/`T`: move to (or up to) the `count`-th typed char on the line.
     Find {
         till: bool,
@@ -57,7 +68,9 @@ pub(crate) enum VimPending {
     },
     /// `r`: replace `count` characters under the cursor (or the visual
     /// selection) with the typed char.
-    Replace { count: usize },
+    Replace {
+        count: usize,
+    },
 }
 
 /// The most recent `f`/`F`/`t`/`T`, for Helix `Alt-.` and Vim `;`/`,`.

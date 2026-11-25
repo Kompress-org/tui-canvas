@@ -531,6 +531,21 @@ mod tier_two {
     };
     use crate::keybindings::BuiltinCanvasKeybindingPreset::{Helix, Vim};
 
+    #[test]
+    fn tier_three_paragraph_selects_only_the_active_field() {
+        use crate::canvas::state::SelectionState;
+        for (preset, keys) in [(Helix, "mip"), (Vim, "vip")] {
+            let mut state = editor("one two", preset);
+            state.set_cursor_position(4);
+            press(&mut state, keys);
+            assert_eq!(state.cursor_position(), 6);
+            assert!(matches!(
+                state.selection_state(),
+                SelectionState::Characterwise { anchor: (0, 0) }
+            ));
+        }
+    }
+
     fn tier_two_text(state: &TextInputState<TextInputProvider>) -> String {
         state.text()
     }

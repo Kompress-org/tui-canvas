@@ -1,6 +1,6 @@
 // src/textarea/actions/selection/helix.rs
 use crate::{
-    canvas::state::SelectionState,
+    canvas::{modes::AppMode, state::SelectionState},
     editor::{features::history::EditKind, paradigm::helix_word::HelixWordTarget},
     textarea::{TextAreaDataProvider, TextAreaState},
 };
@@ -103,13 +103,25 @@ impl<P: TextAreaDataProvider> TextAreaState<P> {
         if m.end <= m.start {
             return;
         }
+        let anchor = if self.mode() == AppMode::Sel {
+            match self.selection_state() {
+                SelectionState::Characterwise { anchor } => *anchor,
+                SelectionState::Linewise { anchor_field } => (*anchor_field, 0),
+                SelectionState::None => self.core.cursor_pair(),
+            }
+        } else {
+            (m.line, m.start)
+        };
         let _ = self.transition_to_field(m.line);
         let len = self.current_text().chars().count();
         let cursor = m.end.saturating_sub(1).min(len.saturating_sub(1));
-        self.core.ui_state.set_cursor(cursor, len, false);
-        self.core.ui_state.selection = SelectionState::Characterwise {
-            anchor: (m.line, m.start),
+        let cursor = if (m.line, m.start) < anchor {
+            m.start
+        } else {
+            cursor
         };
+        self.core.ui_state.set_cursor(cursor, len, false);
+        self.core.ui_state.selection = SelectionState::Characterwise { anchor };
     }
 
     fn current_text_for_field(&self, field: usize) -> Vec<char> {
@@ -123,11 +135,13 @@ impl<P: TextAreaDataProvider> TextAreaState<P> {
     /// `*` — use the current selection as the search pattern (single line),
     /// without moving. `n`/`N` then navigate the matches.
     pub(crate) fn search_selection_helix(&mut self) {
-        let SelectionState::Characterwise { anchor } = self.selection_state().clone() else {
-            return;
+        let linewise = matches!(self.selection_state(), SelectionState::Linewise { .. });
+        let (start, end) = if linewise {
+            let row = self.current_field();
+            ((row, 0), (row, self.core.row_len(row).saturating_sub(1)))
+        } else {
+            self.selection_endpoints()
         };
-        let cursor = (self.current_field(), self.cursor_position());
-        let (start, end) = (anchor.min(cursor), anchor.max(cursor));
         if start.0 != end.0 {
             return;
         }
@@ -138,7 +152,11 @@ impl<P: TextAreaDataProvider> TextAreaState<P> {
             .take(end.1 + 1 - start.1)
             .collect();
         if !pattern.trim().is_empty() {
-            self.set_search_query(pattern);
+            self.set_search_query(if linewise {
+                pattern.trim().to_owned()
+            } else {
+                pattern
+            });
         }
     }
 
@@ -181,11 +199,15 @@ impl<P: TextAreaDataProvider> TextAreaState<P> {
         self.core.record_checkpoint(EditKind::Other);
         let mut deltas = vec![0isize; content.len()];
         for f in start.0..=end.0 {
-            let leading = content[f]
-                .chars()
-                .take_while(|c| *c == ' ')
-                .count()
-                .min(width);
+            let leading = if content[f].starts_with('\t') {
+                1
+            } else {
+                content[f]
+                    .chars()
+                    .take_while(|c| *c == ' ')
+                    .count()
+                    .min(width)
+            };
             if leading > 0 {
                 content[f] = content[f].chars().skip(leading).collect();
                 deltas[f] = -(leading as isize);
@@ -246,7 +268,10 @@ impl<P: TextAreaDataProvider> TextAreaState<P> {
     }
 
     pub(crate) fn yank_primary_selection_helix(&mut self) {
-        self.core.yank_primary_selection_helix();
+        self.yank_selection();
+        if self.mode() == AppMode::Sel {
+            self.core.exit_highlight_mode_helix();
+        }
     }
 
     pub(crate) fn extend_line_below_helix(&mut self) {

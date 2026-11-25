@@ -15,8 +15,11 @@ impl<P: TextAreaDataProvider> TextAreaState<P> {
     ) -> KeyEventOutcome {
         // Helix `J` joins with a space; intercept before the shared (no-space)
         // join handler runs.
-        if matches!(action, CanvasKeyAction::JoinLineBelow) {
-            self.join_lines_below_helix(count);
+        if matches!(
+            action,
+            CanvasKeyAction::JoinLineBelow | CanvasKeyAction::JoinLineBelowSelectSpace
+        ) {
+            self.join_helix(count, *action == CanvasKeyAction::JoinLineBelowSelectSpace);
             return KeyEventOutcome::Consumed(None);
         }
 
@@ -42,6 +45,10 @@ impl<P: TextAreaDataProvider> TextAreaState<P> {
         }
 
         match action {
+            CanvasKeyAction::AddNewlineAbove | CanvasKeyAction::AddNewlineBelow => {
+                self.add_blank_lines_helix(*action == CanvasKeyAction::AddNewlineBelow, count);
+                KeyEventOutcome::Consumed(None)
+            }
             CanvasKeyAction::MoveUp => {
                 self.move_visual_line_helix(false, count);
                 if self.mode() == AppMode::Nor {

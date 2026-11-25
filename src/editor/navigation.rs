@@ -167,26 +167,37 @@ impl<D: DataProvider> EditorCore<D> {
 
     /// Move to first line (vim gg)
     pub fn move_first_line(&mut self) -> anyhow::Result<()> {
-        if let Some(target) = self.counted_goto_line() {
-            return self.transition_to_field(target);
+        if let Some(target) = self
+            .counted_goto_line()
+            .or_else(|| self.first_navigable_field())
+        {
+            self.transition_to_field(target)?;
+            self.move_line_start();
         }
-        if let Some(first) = self.first_navigable_field() {
-            self.transition_to_field(first)
-        } else {
-            Ok(())
-        }
+        Ok(())
     }
 
     /// Move to last line (vim G)
     pub fn move_last_line(&mut self) -> anyhow::Result<()> {
-        if let Some(target) = self.counted_goto_line() {
-            return self.transition_to_field(target);
+        if let Some(target) = self
+            .counted_goto_line()
+            .or_else(|| self.last_navigable_field())
+        {
+            self.transition_to_field(target)?;
+            self.move_line_start();
         }
-        if let Some(last) = self.last_navigable_field() {
-            self.transition_to_field(last)
-        } else {
-            Ok(())
-        }
+        Ok(())
+    }
+
+    #[cfg(any(feature = "textarea", feature = "keybindings"))]
+    pub(crate) fn enter_insert_at_first_nonwhitespace(&mut self) {
+        let column = self
+            .current_text()
+            .chars()
+            .take_while(|ch| ch.is_whitespace())
+            .count();
+        self.set_mode(crate::canvas::modes::AppMode::Ins);
+        self.set_cursor_position(column);
     }
 
     /// The 0-indexed line a counted goto (`<n>G`, `<n>gg`) targets: line `n`

@@ -82,6 +82,21 @@ canvas_key_actions! {
     OperatorDelete => "operator_delete",
     OperatorChange => "operator_change",
     OperatorYank => "operator_yank",
+    ReplaceWithYanked => "replace_with_yanked",
+    SelectTextObjectInner => "select_text_object_inner",
+    SelectTextObjectAround => "select_text_object_around",
+    RepeatLastEdit => "repeat_last_edit",
+    GotoCountedLine => "goto_counted_line",
+    ShrinkToLineBounds => "shrink_to_line_bounds",
+    JoinLineBelowSelectSpace => "join_line_below_select_space",
+    AddNewlineAbove => "add_newline_above",
+    AddNewlineBelow => "add_newline_below",
+    ViewCenter => "view_center",
+    ViewTop => "view_top",
+    ViewBottom => "view_bottom",
+    ViewScrollDown => "view_scroll_down",
+    ViewScrollUp => "view_scroll_up",
+    InsertRegister => "insert_register",
     JoinLineBelow => "join_line_below",
     YankLine => "yank_line",
     PasteAfter => "paste_after",
@@ -195,6 +210,21 @@ impl CanvasKeyAction {
             Self::GotoFirstNonWhitespace => "first non-whitespace character",
             Self::IncrementNumber => "increment number",
             Self::IndentSelection => "indent selection",
+            Self::ReplaceWithYanked => "replace with yanked text",
+            Self::SelectTextObjectInner => "select inner text object",
+            Self::SelectTextObjectAround => "select around text object",
+            Self::RepeatLastEdit => "repeat last edit",
+            Self::GotoCountedLine => "go to numbered line",
+            Self::ShrinkToLineBounds => "shrink selection to full lines",
+            Self::JoinLineBelowSelectSpace => "join lines and select space",
+            Self::AddNewlineAbove => "add blank line above",
+            Self::AddNewlineBelow => "add blank line below",
+            Self::ViewCenter => "center cursor in view",
+            Self::ViewTop => "place cursor at top of view",
+            Self::ViewBottom => "place cursor at bottom of view",
+            Self::ViewScrollDown => "scroll view down",
+            Self::ViewScrollUp => "scroll view up",
+            Self::InsertRegister => "insert yank register",
             Self::JoinLineBelow => "join line below",
             Self::MatchBrackets => "matching bracket",
             Self::MoveHalfPageDown => "half page down",
@@ -265,6 +295,12 @@ impl CanvasKeyAction {
             | Self::ChangeToLineEnd
             | Self::OperatorDelete
             | Self::OperatorChange
+            | Self::ReplaceWithYanked
+            | Self::RepeatLastEdit
+            | Self::InsertRegister
+            | Self::JoinLineBelowSelectSpace
+            | Self::AddNewlineAbove
+            | Self::AddNewlineBelow
             | Self::JoinLineBelow
             | Self::PasteAfter
             | Self::PasteBefore
@@ -358,7 +394,16 @@ impl CanvasKeyAction {
             | Self::SelectLineStart
             | Self::SelectLineEnd
             | Self::SelectDocStart
-            | Self::SelectDocEnd => false,
+            | Self::SelectDocEnd
+            | Self::SelectTextObjectInner
+            | Self::SelectTextObjectAround
+            | Self::GotoCountedLine
+            | Self::ShrinkToLineBounds
+            | Self::ViewCenter
+            | Self::ViewTop
+            | Self::ViewBottom
+            | Self::ViewScrollDown
+            | Self::ViewScrollUp => false,
         }
     }
 
@@ -472,7 +517,22 @@ impl CanvasKeyAction {
             | Self::SelectLineStart
             | Self::SelectLineEnd
             | Self::SelectDocStart
-            | Self::SelectDocEnd => return None,
+            | Self::SelectDocEnd
+            | Self::SelectTextObjectInner
+            | Self::SelectTextObjectAround
+            | Self::GotoCountedLine
+            | Self::ShrinkToLineBounds
+            | Self::ViewCenter
+            | Self::ViewTop
+            | Self::ViewBottom
+            | Self::ViewScrollDown
+            | Self::ViewScrollUp
+            | Self::ReplaceWithYanked
+            | Self::RepeatLastEdit
+            | Self::InsertRegister
+            | Self::JoinLineBelowSelectSpace
+            | Self::AddNewlineAbove
+            | Self::AddNewlineBelow => return None,
             Self::EnterDecider => return None,
         })
     }

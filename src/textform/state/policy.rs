@@ -74,6 +74,13 @@ pub(super) fn textform_action_policy(action: &CanvasKeyAction) -> TextFormAction
         | SurroundReplace
         | DeleteWordBackward
         | DeleteToLineStart
+        | ReplaceWithYanked
+        | SelectTextObjectInner
+        | SelectTextObjectAround
+        | RepeatLastEdit
+        | GotoCountedLine
+        | ShrinkToLineBounds
+        | InsertRegister
         | DeleteWordForward => TextFormActionPolicy::SharedCore,
 
         NextField
@@ -108,7 +115,8 @@ pub(super) fn textform_action_policy(action: &CanvasKeyAction) -> TextFormAction
         | MovePageDown
         | ClearSearch => TextFormActionPolicy::ProductHandled,
 
-        JoinLineBelow | MoveLineUp | MoveLineDown | DuplicateLineUp | DuplicateLineDown => {
+        JoinLineBelow | JoinLineBelowSelectSpace | AddNewlineAbove | AddNewlineBelow
+        | ViewCenter | ViewTop | ViewBottom | ViewScrollDown | ViewScrollUp | MoveLineUp | MoveLineDown | DuplicateLineUp | DuplicateLineDown => {
             TextFormActionPolicy::StructuralNoOp
         }
 

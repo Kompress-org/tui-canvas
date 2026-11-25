@@ -16,8 +16,10 @@
 mod dispatch;
 mod find;
 mod insert_delete;
+mod objects;
 mod operator;
 pub(crate) mod pending;
+mod register;
 mod selection;
 mod surround;
 mod transform;

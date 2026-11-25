@@ -1195,8 +1195,11 @@ fn helix_wave1_movement_and_selection_ops() {
     k(&mut t, 'J', n);
     assert_eq!(t.text(), "ab cd");
 
-    // `G` jumps to the last line.
+    // Helix `G` requires a count.
     let mut t = mk("l0\nl1\nl2");
+    k(&mut t, 'G', n);
+    assert_eq!(t.current_field(), 0);
+    k(&mut t, '3', n);
     k(&mut t, 'G', n);
     assert_eq!(t.current_field(), 2);
 }
@@ -2306,5 +2309,173 @@ mod tier_two {
             assert_eq!(state.text(), "abcdef", "{keys} {key:?}");
             assert_eq!((state.current_field(), state.cursor_position()), (0, 3));
         }
+    }
+}
+
+#[cfg(all(feature = "keybindings", feature = "crossterm"))]
+mod tier_three {
+    use super::*;
+    use crate::canvas::{modes::AppMode, state::SelectionState};
+    use crate::keybindings::BuiltinCanvasKeybindingPreset::{Helix, Vim};
+    use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
+
+    fn key(state: &mut TextAreaState, ch: char, mods: KeyModifiers) {
+        state.handle_key_event(KeyEvent::new(KeyCode::Char(ch), mods));
+    }
+
+    fn press(state: &mut TextAreaState, keys: &str) {
+        for ch in keys.chars() {
+            key(state, ch, KeyModifiers::NONE);
+        }
+    }
+
+    #[test]
+    fn structural_edits_preserve_mode_and_indentation() {
+        let mut state = TextAreaState::from_text("  one\n\ttwo\n  three\nfour");
+        state.use_keybinding_preset(Helix);
+        press(&mut state, "vjj");
+        key(&mut state, 'J', KeyModifiers::ALT);
+        assert_eq!(state.text(), "  one two three\nfour");
+        assert_eq!(state.mode(), AppMode::Sel);
+        assert_eq!(state.cursor_position(), 9);
+        assert!(matches!(
+            state.selection_state(),
+            SelectionState::Characterwise { anchor: (0, 9) }
+        ));
+
+        state.handle_key_event(KeyEvent::new(KeyCode::Esc, KeyModifiers::NONE));
+        press(&mut state, "[ ] ");
+        assert_eq!(state.text(), "\n  one two three\n\nfour");
+        assert_eq!(state.mode(), AppMode::Nor);
+        assert_eq!(state.current_field(), 1);
+
+        for preset in [Helix, Vim] {
+            let mut state = TextAreaState::from_text("\t one\nnext");
+            state.use_keybinding_preset(preset);
+            press(&mut state, "oX");
+            assert_eq!(state.text(), "\t one\n\t X\nnext");
+            state.handle_key_event(KeyEvent::new(KeyCode::Esc, KeyModifiers::NONE));
+            press(&mut state, "O");
+            assert_eq!(state.text(), "\t one\n\t \n\t X\nnext");
+        }
+        let mut state = TextAreaState::from_text("\tone");
+        state.use_keybinding_preset(Helix);
+        press(&mut state, "<");
+        assert_eq!(state.text(), "one");
+    }
+
+    #[test]
+    fn multiline_objects_shrink_and_linewise_register() {
+        let mut state = TextAreaState::from_text("before (a\nb) after\n\nlast");
+        state.use_keybinding_preset(Helix);
+        state.set_cursor_position(8);
+        press(&mut state, "mim");
+        assert!(matches!(
+            state.selection_state(),
+            SelectionState::Characterwise { anchor: (0, 8) }
+        ));
+        assert_eq!((state.current_field(), state.cursor_position()), (1, 0));
+        press(&mut state, "mapygeR");
+        assert_eq!(state.text(), "before (a\nb) after\n\nbefore (a\nb) after\n");
+        assert!(matches!(
+            state.selection_state(),
+            SelectionState::Linewise { anchor_field: 3 }
+        ));
+
+        let mut state = TextAreaState::from_text("first\nsecond\nthird");
+        state.use_keybinding_preset(Helix);
+        press(&mut state, "lvjj");
+        key(&mut state, 'x', KeyModifiers::ALT);
+        assert_eq!(state.current_field(), 1);
+        assert!(matches!(
+            state.selection_state(),
+            SelectionState::Linewise { anchor_field: 1 }
+        ));
+
+        let mut state = TextAreaState::from_text("one\ntwo\n\nthree");
+        state.use_keybinding_preset(Vim);
+        press(&mut state, "dip");
+        assert_eq!(state.text(), "\nthree");
+    }
+
+    #[test]
+    fn bracket_objects_can_end_on_a_line_break() {
+        for (preset, keys) in [(Helix, "mi(d"), (Vim, "di("), (Vim, "vi(d")] {
+            let mut state = TextAreaState::from_text("before (\na\n) after");
+            state.use_keybinding_preset(preset);
+            state.set_cursor_position(7);
+            press(&mut state, keys);
+            assert_eq!(state.text(), "before () after", "{keys}");
+        }
+    }
+
+    #[test]
+    fn insert_register_preserves_line_breaks() {
+        for (preset, yank) in [(Helix, "xxy"), (Vim, "2yy")] {
+            let mut state = TextAreaState::from_text("one\ntwo\nthree");
+            state.use_keybinding_preset(preset);
+            press(&mut state, yank);
+            press(&mut state, "3GA");
+            key(&mut state, 'r', KeyModifiers::CONTROL);
+            assert_eq!(state.text(), "one\ntwo\nthreeone\ntwo\n");
+            assert_eq!((state.current_field(), state.cursor_position()), (4, 0));
+        }
+    }
+
+    #[test]
+    fn viewport_actions_keep_the_cursor_visible() {
+        for preset in [Helix, Vim] {
+            let mut state = TextAreaState::from_text(&vec!["line"; 20].join("\n"));
+            state.use_keybinding_preset(preset);
+            state.viewport_height = 5;
+            press(&mut state, "11Gzz");
+            assert_eq!(state.scroll_y, 8);
+            press(&mut state, "zt");
+            assert_eq!(state.scroll_y, 10);
+            press(&mut state, "zb");
+            assert_eq!(state.scroll_y, 6);
+            assert_eq!(state.current_field(), 10);
+            if preset == Helix {
+                press(&mut state, "2zk");
+                assert_eq!(state.scroll_y, 4);
+                assert_eq!(state.current_field(), 8);
+                press(&mut state, "20zj");
+                assert_eq!(state.scroll_y, 15);
+                assert_eq!(state.current_field(), 15);
+                press(&mut state, "zc");
+                assert_eq!(state.scroll_y, 13);
+            }
+        }
+    }
+
+    #[cfg(feature = "commandline")]
+    #[test]
+    fn search_smart_case_extends_and_leaves_prefixes_in_charge() {
+        let mut state = TextAreaState::from_text("  word\nWord\nWORD\nword");
+        state.use_keybinding_preset(Helix);
+        state.use_default_commandline();
+        press(&mut state, "m/");
+        assert!(!state.commandline().unwrap().state().is_active());
+        press(&mut state, "x");
+        key(&mut state, '*', KeyModifiers::ALT);
+        assert_eq!(state.search_query(), Some("word"));
+        assert_eq!(state.search_matches().len(), 4);
+
+        press(&mut state, "ggv/word");
+        state.handle_key_event(KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE));
+        press(&mut state, "n");
+        assert_eq!(state.mode(), AppMode::Sel);
+        assert!(matches!(
+            state.selection_state(),
+            SelectionState::Characterwise { anchor: (0, 0) }
+        ));
+        assert_eq!(state.current_field(), 1);
+        press(&mut state, "?Word");
+        state.handle_key_event(KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE));
+        assert_eq!(state.search_matches().len(), 1);
+        assert!(matches!(
+            state.selection_state(),
+            SelectionState::Characterwise { anchor: (0, 0) }
+        ));
     }
 }

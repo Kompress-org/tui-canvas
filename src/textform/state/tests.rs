@@ -175,6 +175,21 @@ fn all_known_key_actions() -> Vec<crate::keybindings::CanvasKeyAction> {
         OperatorChange,
         OperatorYank,
         JoinLineBelow,
+        JoinLineBelowSelectSpace,
+        ReplaceWithYanked,
+        SelectTextObjectInner,
+        SelectTextObjectAround,
+        RepeatLastEdit,
+        GotoCountedLine,
+        ShrinkToLineBounds,
+        AddNewlineAbove,
+        AddNewlineBelow,
+        ViewCenter,
+        ViewTop,
+        ViewBottom,
+        ViewScrollDown,
+        ViewScrollUp,
+        InsertRegister,
         YankLine,
         PasteAfter,
         PasteBefore,
@@ -1551,6 +1566,21 @@ mod tier_two {
     use crate::DataProvider;
     use crate::keybindings::BuiltinCanvasKeybindingPreset::{Helix, Vim};
 
+    #[test]
+    fn tier_three_paragraph_selects_only_the_active_field() {
+        use crate::canvas::state::SelectionState;
+        for (preset, keys) in [(Helix, "mip"), (Vim, "vip")] {
+            let mut state = editor("one two", preset);
+            state.set_cursor_position(4);
+            press(&mut state, keys);
+            assert_eq!(state.cursor_position(), 6);
+            assert!(matches!(
+                state.selection_state(),
+                SelectionState::Characterwise { anchor: (0, 0) }
+            ));
+        }
+    }
+
     fn tier_two_text(state: &TextFormState<VecProvider>) -> String {
         state.data_provider().field_value(0).to_owned()
     }
@@ -1624,5 +1654,27 @@ mod tier_two {
             assert_eq!(state.data_provider().field_value(0), expected[0]);
             assert_eq!(state.data_provider().field_value(1), expected[1]);
         }
+    }
+}
+
+#[cfg(all(feature = "keybindings", feature = "crossterm"))]
+#[test]
+fn tier_three_linewise_register_replace_and_insert_keep_fixed_rows() {
+    use crate::keybindings::BuiltinCanvasKeybindingPreset::{Helix, Vim};
+    use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
+
+    for (preset, yank) in [(Helix, "xxy"), (Vim, "2yy")] {
+        let mut form = tier_one::editor("one\ntwo\nthree\nfour", preset);
+        tier_one::press(&mut form, yank);
+        tier_one::press(&mut form, "3G");
+        if preset == Helix {
+            tier_one::press(&mut form, "xxR");
+            assert_eq!(form.data_provider().field_value(2), "one");
+            assert_eq!(form.data_provider().field_value(3), "two");
+        }
+        tier_one::press(&mut form, "A");
+        form.handle_key_event(KeyEvent::new(KeyCode::Char('r'), KeyModifiers::CONTROL));
+        assert!(form.current_text().ends_with("onetwo"));
+        assert_eq!(form.fixed_field_count(), 4);
     }
 }

@@ -22,6 +22,7 @@ impl<D: DataProvider> EditorCore<D> {
 
         // Insert-mode word/line deletes are paradigm-agnostic.
         match action {
+            InsertRegister => return Some(self.insert_yank_register(model)),
             DeleteWordBackward => return Some(self.delete_word_backward(model)),
             DeleteToLineStart => return Some(self.delete_to_line_start(model)),
             DeleteWordForward => return Some(self.delete_word_forward(model)),
@@ -59,6 +60,23 @@ impl<D: DataProvider> EditorCore<D> {
                 }
                 false
             }
+            ReplaceWithYanked => self.replace_with_yanked(model),
+            ShrinkToLineBounds => {
+                self.shrink_to_line_bounds();
+                false
+            }
+            GotoCountedLine => {
+                if let Some(row) = self.counted_goto_line() {
+                    self.move_cursor_to((row, 0));
+                    if self.ui_state.mode() == AppMode::Nor {
+                        self.collapse_selection_to_cursor();
+                    }
+                }
+                false
+            }
+            SelectTextObjectInner | SelectTextObjectAround => self.arm(HelixPending::TextObject {
+                inner: *action == SelectTextObjectInner,
+            }),
             MatchBrackets => {
                 self.match_brackets(model);
                 false
@@ -115,6 +133,27 @@ impl<D: DataProvider> EditorCore<D> {
             RepeatLastFind => {
                 self.repeat_last_find_vim(false, count);
                 false
+            }
+            DeleteCharForward | DeleteCharBackward
+                if model == RowModel::Fixed && self.ui_state.mode() == AppMode::Nor =>
+            {
+                let mut changed = false;
+                for _ in 0..count {
+                    if *action == DeleteCharBackward {
+                        let col = self.cursor_position();
+                        if col == 0 {
+                            break;
+                        }
+                        self.set_cursor_position(col - 1);
+                    }
+                    changed |= self.delete_primary_character_fixed(false);
+                }
+                changed
+            }
+            SelectTextObjectInner | SelectTextObjectAround => {
+                self.arm_vim(VimPending::TextObject {
+                    inner: *action == SelectTextObjectInner,
+                })
             }
             RepeatLastFindReverse => {
                 self.repeat_last_find_vim(true, count);
