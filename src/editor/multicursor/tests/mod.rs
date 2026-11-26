@@ -63,9 +63,11 @@ fn heads(set: &SelectionSet) -> Vec<(usize, usize)> {
     set.iter().map(|range| range.head.pair()).collect()
 }
 
+type SelectionEndpoints = ((usize, usize), (usize, usize));
+
 fn seed<D: DataProvider>(
     core: &mut crate::editor::EditorCore<D>,
-    ranges: &[((usize, usize), (usize, usize))],
+    ranges: &[SelectionEndpoints],
     primary: usize,
 ) {
     core.install_ranges(
@@ -297,6 +299,17 @@ fn helix_dot_repeats_an_insert_at_every_cursor() {
     let mut form = form(&["ab", "cd"], BuiltinCanvasKeybindingPreset::Helix);
     press_form(&mut form, "CiX<esc>.");
     assert_eq!(form_values(&form), ["XXab", "XXcd"]);
+}
+
+#[test]
+fn vim_form_delete_to_end_on_empty_field_preserves_dot_repeat() {
+    let mut form = form(&["abc", "", "def"], BuiltinCanvasKeybindingPreset::Vim);
+    press_form(&mut form, "xj");
+    assert_eq!(form.current_field(), 1);
+    assert_eq!(form_values(&form), ["bc", "", "def"]);
+
+    press_form(&mut form, "Dj.");
+    assert_eq!(form_values(&form), ["bc", "", "ef"]);
 }
 
 #[cfg(feature = "computed")]
@@ -558,6 +571,21 @@ fn vim_form_block_ragged_insert_append_change_shift_and_history() {
     let mut form = form(&["ab    cd", "ab  ef"], BuiltinCanvasKeybindingPreset::Vim);
     press_form(&mut form, "ll<C-v>j<lt>");
     assert_eq!(form_values(&form), ["abcd", "abef"]);
+}
+
+#[test]
+fn vim_form_block_shift_handles_saturated_count() {
+    let mut form = form(&["  a", "     b"], BuiltinCanvasKeybindingPreset::Vim);
+    press_form(&mut form, "<C-v>j9999999999999999999999<lt>");
+    assert_eq!(form_values(&form), ["a", "b"]);
+
+    press_form(&mut form, "<C-v>j9999999999999999999999>");
+    let indent = " ".repeat(1024);
+    assert_eq!(
+        form_values(&form),
+        [format!("{indent}a"), format!("{indent}b")]
+    );
+    assert_eq!(form.mode(), AppMode::Nor);
 }
 
 #[test]

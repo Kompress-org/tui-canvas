@@ -62,14 +62,15 @@ impl<P: TextAreaDataProvider> TextAreaState<P> {
         let Some((start, end)) = self.vscode_region_endpoints() else {
             return false;
         };
-        let lines = self.core.data_provider().capture_content();
-        if start.0 >= lines.len() || end.0 >= lines.len() {
+        let provider = self.core.data_provider();
+        if end.0 >= provider.field_count() {
             return false;
         }
 
         let yanked: Vec<String> = if start.0 == end.0 {
             vec![
-                lines[start.0]
+                provider
+                    .field_value(start.0)
                     .chars()
                     .skip(start.1)
                     .take(end.1.saturating_sub(start.1))
@@ -77,11 +78,11 @@ impl<P: TextAreaDataProvider> TextAreaState<P> {
             ]
         } else {
             let mut yanked = Vec::new();
-            yanked.push(lines[start.0].chars().skip(start.1).collect());
-            for line in &lines[start.0 + 1..end.0] {
-                yanked.push(line.clone());
+            yanked.push(provider.field_value(start.0).chars().skip(start.1).collect());
+            for row in start.0 + 1..end.0 {
+                yanked.push(provider.field_value(row).to_string());
             }
-            yanked.push(lines[end.0].chars().take(end.1).collect());
+            yanked.push(provider.field_value(end.0).chars().take(end.1).collect());
             yanked
         };
 
@@ -99,29 +100,27 @@ impl<P: TextAreaDataProvider> TextAreaState<P> {
             self.vscode_clear_selection();
             return false;
         };
-        let mut content = self.core.data_provider().capture_content();
-        if start.0 >= content.len() || end.0 >= content.len() {
+        if end.0 >= self.core.data_provider().field_count() {
             self.vscode_clear_selection();
             return false;
         }
 
         self.core.record_checkpoint(kind);
 
+        let provider = self.core.data_provider_mut();
+        let first: String = provider.field_value(start.0).chars().take(start.1).collect();
+        let last: String = provider.field_value(end.0).chars().skip(end.1).collect();
         if start.0 == end.0 {
-            let new_line: String = content[start.0]
-                .chars()
-                .enumerate()
-                .filter_map(|(idx, ch)| (idx < start.1 || idx >= end.1).then_some(ch))
-                .collect();
-            content[start.0] = new_line;
+            // The common case (typing over a selection on one row) rewrites
+            // just that row instead of rebuilding the buffer.
+            provider.set_field_value(start.0, format!("{first}{last}"));
         } else {
-            let first: String = content[start.0].chars().take(start.1).collect();
-            let last: String = content[end.0].chars().skip(end.1).collect();
-            content[start.0] = format!("{first}{last}");
-            content.drain(start.0 + 1..=end.0);
+            // Each row join re-indexes every later row, so removing many rows
+            // one join at a time would be quadratic: rebuild once instead.
+            let mut content = provider.capture_content();
+            content.splice(start.0..=end.0, [format!("{first}{last}")]);
+            provider.restore_content(&content);
         }
-
-        self.core.data_provider_mut().restore_content(&content);
         let _ = self.transition_to_field(start.0);
         self.core.history_last_kind = self.core.history_enabled.then_some(kind);
         self.set_cursor_position(start.1);

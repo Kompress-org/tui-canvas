@@ -250,8 +250,10 @@ fn textarea_paints_secondary_cursors_and_selections() {
             stroke.modifiers.to_crossterm(),
         ));
     }
-    let mut widget = TextArea::default();
-    widget.block = None;
+    let widget = TextArea {
+        block: None,
+        ..Default::default()
+    };
     let mut buffer = Buffer::empty(ratatui::layout::Rect::new(0, 0, 10, 3));
     widget.render(buffer.area, &mut buffer, &mut ta);
     for row in 0..2 {
@@ -272,8 +274,10 @@ fn textarea_paints_secondary_cursors_and_selections() {
             stroke.modifiers.to_crossterm(),
         ));
     }
-    let mut widget = TextArea::default();
-    widget.block = None;
+    let widget = TextArea {
+        block: None,
+        ..Default::default()
+    };
     let mut buffer = Buffer::empty(ratatui::layout::Rect::new(0, 0, 10, 3));
     widget.render(buffer.area, &mut buffer, &mut ta);
     assert_eq!(cyan_cells(&buffer, 0), [(3, " ".to_string())]);
@@ -293,8 +297,10 @@ fn textarea_shows_the_inline_prompt() {
             stroke.modifiers.to_crossterm(),
         ));
     }
-    let mut widget = TextArea::default();
-    widget.block = None;
+    let widget = TextArea {
+        block: None,
+        ..Default::default()
+    };
     let mut buffer = Buffer::empty(ratatui::layout::Rect::new(0, 0, 12, 3));
     widget.render(buffer.area, &mut buffer, &mut ta);
     let row: String = (0..12)
@@ -322,8 +328,10 @@ fn textarea_secondary_cells_match_wide_clipping_and_wrapped_eol_with_or_without_
             &[((0, 1), (0, 1)), ((0, 2), (0, 2)), ((0, 3), (0, 4))],
             1,
         );
-        let mut widget = TextArea::default();
-        widget.block = None;
+        let widget = TextArea {
+            block: None,
+            ..Default::default()
+        };
         let mut buffer = Buffer::empty(Rect::new(0, 0, 7 + gutter_width, 1));
         widget.render(buffer.area, &mut buffer, &mut ta);
         assert_eq!(
@@ -340,8 +348,10 @@ fn textarea_secondary_cells_match_wide_clipping_and_wrapped_eol_with_or_without_
         ta.use_wrap();
         ta.enter_edit_mode();
         seed(ta.core_mut(), &[((0, 3), (0, 3)), ((1, 0), (1, 0))], 1);
-        let mut widget = TextArea::default();
-        widget.block = None;
+        let widget = TextArea {
+            block: None,
+            ..Default::default()
+        };
         let mut buffer = Buffer::empty(Rect::new(0, 0, 4 + gutter_width, 3));
         widget.render(buffer.area, &mut buffer, &mut ta);
         assert_eq!(cyan_cells(&buffer, 1), [(gutter_width + 2, " ".into())]);
@@ -363,8 +373,10 @@ fn syntect_textarea_overlays_secondary_cursors() {
             stroke.modifiers.to_crossterm(),
         ));
     }
-    let mut widget = TextAreaSyntax::default();
-    widget.block = None;
+    let widget = TextAreaSyntax {
+        block: None,
+        ..Default::default()
+    };
     let mut buffer = Buffer::empty(ratatui::layout::Rect::new(0, 0, 10, 2));
     widget.render(buffer.area, &mut buffer, &mut state);
     assert_eq!(cyan_cells(&buffer, 0), [(1, "b".to_string())]);
@@ -385,8 +397,10 @@ fn syntect_preserves_wide_clipping_wrapped_eol_and_narrow_prompt() {
         &[((0, 1), (0, 1)), ((0, 2), (0, 2)), ((0, 3), (0, 4))],
         1,
     );
-    let mut widget = TextAreaSyntax::default();
-    widget.block = None;
+    let widget = TextAreaSyntax {
+        block: None,
+        ..Default::default()
+    };
     let mut buffer = Buffer::empty(Rect::new(0, 0, 9, 1));
     widget.clone().render(buffer.area, &mut buffer, &mut state);
     assert_eq!(cyan_cells(&buffer, 0), [(3, "界".into()), (7, "d".into())]);
@@ -427,8 +441,10 @@ fn textinput_paints_secondary_cursors() {
         input.handle_key_stroke(stroke);
     }
     assert_eq!(input.cursor_count(), 2);
-    let mut widget = TextInput::default();
-    widget.block = None;
+    let widget = TextInput {
+        block: None,
+        ..Default::default()
+    };
     let mut buffer = Buffer::empty(ratatui::layout::Rect::new(0, 0, 10, 1));
     widget.render(buffer.area, &mut buffer, &mut input);
     let cyan = cyan_cells(&buffer, 0);
@@ -448,8 +464,10 @@ fn textinput_secondary_styles_follow_unicode_through_horizontal_scroll() {
         &[((0, 1), (0, 1)), ((0, 2), (0, 2)), ((0, 3), (0, 4))],
         1,
     );
-    let mut widget = TextInput::default();
-    widget.block = None;
+    let widget = TextInput {
+        block: None,
+        ..Default::default()
+    };
     let mut buffer = Buffer::empty(Rect::new(0, 0, 7, 1));
     widget.clone().render(buffer.area, &mut buffer, &mut input);
     assert_eq!(cyan_cells(&buffer, 0), [(1, "界".into()), (5, "d".into())]);
@@ -466,6 +484,38 @@ fn textinput_secondary_styles_follow_unicode_through_horizontal_scroll() {
     assert_eq!(cyan_cells(&buffer, 0), [(1, "界".into())]);
 }
 
+#[cfg(all(feature = "textinput", feature = "validation"))]
+#[test]
+fn textinput_secondary_selection_skips_display_mask_literals() {
+    use crate::textinput::{TextInput, TextInputProvider, TextInputState};
+    use ratatui::{layout::Rect, widgets::StatefulWidget};
+
+    let mut input = TextInputState::<TextInputProvider>::from_text("12345");
+    input.use_keybinding_preset(BuiltinCanvasKeybindingPreset::Helix);
+    input.set_field_validation(
+        0,
+        crate::validation::ValidationConfigBuilder::new()
+            .with_display_mask(crate::DisplayMask::new("(##)-###", '#'))
+            .build(),
+    );
+    seed(&mut input.form.core, &[((0, 0), (0, 0)), ((0, 1), (0, 3))], 0);
+
+    let widget = TextInput {
+        block: None,
+        ..Default::default()
+    };
+    let mut buffer = Buffer::empty(Rect::new(0, 0, 10, 1));
+    widget.render(buffer.area, &mut buffer, &mut input);
+
+    assert_eq!(buffer[(2, 0)].bg, Color::Blue);
+    assert_eq!(buffer[(5, 0)].bg, Color::Blue);
+    assert_eq!(buffer[(3, 0)].symbol(), ")");
+    assert_eq!(buffer[(4, 0)].symbol(), "-");
+    assert_eq!(buffer[(3, 0)].bg, Color::Reset);
+    assert_eq!(buffer[(4, 0)].bg, Color::Reset);
+    assert_eq!(cyan_cells(&buffer, 0), [(6, "4".into())]);
+}
+
 #[cfg(all(feature = "textinput", feature = "field-wrap"))]
 #[test]
 fn textinput_secondary_eol_at_exact_wrap_width_uses_the_next_visual_row() {
@@ -476,8 +526,11 @@ fn textinput_secondary_eol_at_exact_wrap_width_uses_the_next_visual_row() {
     for stroke in strokes("%s界|b<ret>a") {
         input.handle_key_stroke(stroke);
     }
-    let mut widget = TextInput::default().wrap(true);
-    widget.block = None;
+    let widget = TextInput {
+        block: None,
+        ..Default::default()
+    }
+    .wrap(true);
     let mut buffer = Buffer::empty(Rect::new(0, 0, 4, 2));
     widget.render(buffer.area, &mut buffer, &mut input);
     assert_eq!(buffer[(0, 0)].symbol(), "界");

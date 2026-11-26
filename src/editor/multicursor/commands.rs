@@ -10,8 +10,8 @@ use crate::editor::features::history::EditKind;
 use crate::editor::rows::RowModel;
 use crate::keybindings::CanvasKeyAction;
 
-use super::batch::{byte_to_char, is_word_char, occurrence_offsets, segment_position};
-use super::diff::{DocState, flat_offset, map_replacement};
+use super::batch::{PosScanner, is_word_char, occurrence_offsets, segment_position};
+use super::diff::{DocState, map_replacement};
 
 impl<D: DataProvider> EditorCore<D> {
     /// Run a command that acts on the whole selection set. Returns whether
@@ -419,19 +419,13 @@ impl<D: DataProvider> EditorCore<D> {
         // Candidate start positions, in search order from the primary's end.
         let candidates: Vec<Position> = match model {
             RowModel::Dynamic => {
-                let lines = self.data_provider.capture_content();
-                let text = lines.join("\n");
-                let start_flat = {
-                    let lens: Vec<usize> = lines.iter().map(|l| l.chars().count()).collect();
-                    flat_offset(&lens, 0, to)
-                };
-                let mut hits: Vec<usize> = occurrence_offsets(&text, &needle)
-                    .map(|byte| byte_to_char(&text, byte))
+                let text = self.data_provider.capture_content().join("\n");
+                let mut scanner = PosScanner::new(Position::new(0, 0), &text);
+                let mut hits: Vec<Position> = occurrence_offsets(&text, &needle)
+                    .map(|byte| scanner.advance_to_byte(byte))
                     .collect();
-                hits.sort_by_key(|hit| (*hit < start_flat, *hit));
-                hits.into_iter()
-                    .map(|hit| segment_position(Position::new(0, 0), &text, hit))
-                    .collect()
+                hits.sort_by_key(|hit| (*hit < to, *hit));
+                hits
             }
             RowModel::Fixed => {
                 if needle.contains('\n') {
@@ -443,8 +437,9 @@ impl<D: DataProvider> EditorCore<D> {
                         continue;
                     }
                     let line = self.data_provider.field_value(row);
+                    let mut scanner = PosScanner::new(Position::new(row, 0), line);
                     for byte in occurrence_offsets(line, &needle) {
-                        hits.push(Position::new(row, byte_to_char(line, byte)));
+                        hits.push(scanner.advance_to_byte(byte));
                     }
                 }
                 hits.sort_by_key(|hit| (*hit < to, *hit));

@@ -312,50 +312,24 @@ impl<'a, P: TextInputDataProvider> TextInput<'a, P> {
         wrap: bool,
         buf: &mut Buffer,
     ) {
-        let paints = crate::form::render::secondary_paint_for_fields(state.core(), &[0]);
+        use crate::form::render::{FieldSecondaryPaint, secondary_paint_for_fields};
+
+        let paints = secondary_paint_for_fields(state.core(), &[0]);
         let Some(paint) = paints.first().filter(|paint| !paint.is_empty()) else {
             return;
         };
-        if inner.width == 0 || inner.height == 0 {
-            return;
-        }
-        let left_cols = u16::from(start_cols > 0);
-        let len = text.chars().count();
-        let positions = if wrap {
-            Vec::new()
-        } else {
-            crate::gui_utils::clipped_char_positions(text, inner.width, start_cols, left_cols, true)
-        };
-        let cell = |index: usize| -> Option<(u16, u16)> {
-            #[cfg(feature = "field-wrap")]
-            if wrap {
-                let (row, col) =
-                    crate::gui_utils::wrapped_cursor_position(text, index, inner.width);
-                return (row < inner.height && col < inner.width)
-                    .then(|| (inner.x + col, inner.y + row));
-            }
-            let _ = wrap;
-            Some((inner.x + positions[index.min(len)]?, inner.y))
-        };
-        for &(from, to) in &paint.selected {
-            for index in from..to.min(len) {
-                if let Some(pos) = cell(index)
-                    && let Some(cell) = buf.cell_mut(pos)
-                {
-                    cell.set_style(self.secondary_selection_style);
-                }
-            }
-        }
-        for &index in &paint.cursors {
-            if let Some(pos) = cell(index)
-                && let Some(cell) = buf.cell_mut(pos)
-            {
-                if index >= len {
-                    cell.set_symbol(" ");
-                }
-                cell.set_style(self.secondary_cursor_style);
-            }
-        }
+        let projection = state.core().navigation_projection(0);
+        let selectable_positions = projection
+            .has_virtual_cells()
+            .then(|| projection.selectable_display_positions());
+        paint.paint_cells(
+            buf,
+            (inner, FieldSecondaryPaint::text_input_layout(start_cols, wrap)),
+            text,
+            selectable_positions.as_deref(),
+            self.secondary_selection_style,
+            self.secondary_cursor_style,
+        );
     }
 }
 

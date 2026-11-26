@@ -2,6 +2,7 @@
 //! Secondary selection and cursor cell overlays for rendered form fields.
 
 use crate::canvas::theme::CanvasTheme;
+use ratatui::{buffer::Buffer, layout::Rect, style::Style};
 
 /// The secondary selections and cursors of one rendered field, in display
 /// char positions (after display masks).
@@ -70,7 +71,7 @@ pub(crate) fn secondary_paint_for_fields<D: crate::DataProvider>(
 
 /// How a field's display chars map onto its input rect.
 #[derive(Debug, Clone, Copy)]
-pub(super) enum FieldCellLayout {
+pub(crate) enum FieldCellLayout {
     /// One row, scrolled by `h_scroll` columns and shifted by `left_offset`.
     Line {
         h_scroll: u16,
@@ -85,69 +86,103 @@ pub(super) enum FieldCellLayout {
 /// Paint the secondary selections and cursors of one field over its
 /// rendered input rect.
 pub(super) fn paint_secondary_cells<T: CanvasTheme>(
-    buf: &mut ratatui::buffer::Buffer,
-    rect: ratatui::layout::Rect,
+    buf: &mut Buffer,
+    rect: Rect,
     text: &str,
     paint: &FieldSecondaryPaint,
     selectable_positions: Option<&[bool]>,
     layout: FieldCellLayout,
     theme: &T,
 ) {
-    if paint.is_empty() || rect.width == 0 || rect.height == 0 {
-        return;
-    }
-    let len = text.chars().count();
-    let positions = match layout {
+    paint.paint_cells(
+        buf,
+        (rect, layout),
+        text,
+        selectable_positions,
+        theme.secondary_selection(),
+        theme.secondary_cursor(),
+    );
+}
+
+impl FieldSecondaryPaint {
+    #[cfg(feature = "textinput")]
+    pub(crate) fn text_input_layout(h_scroll: u16, wrap: bool) -> FieldCellLayout {
+        #[cfg(feature = "field-wrap")]
+        if wrap {
+            return FieldCellLayout::Wrapped;
+        }
+        #[cfg(not(feature = "field-wrap"))]
+        let _ = wrap;
         FieldCellLayout::Line {
             h_scroll,
-            left_offset,
-            indicator,
-        } => crate::gui_utils::clipped_char_positions(
-            text,
-            rect.width,
-            h_scroll,
-            left_offset,
-            indicator,
-        ),
-        #[cfg(feature = "field-wrap")]
-        FieldCellLayout::Wrapped => Vec::new(),
-    };
-    let cell = |index: usize| -> Option<(u16, u16)> {
-        let (row, col) = match layout {
-            FieldCellLayout::Line { .. } => (0, positions[index.min(len)]?),
+            left_offset: u16::from(h_scroll > 0),
+            indicator: true,
+        }
+    }
+
+    pub(crate) fn paint_cells(
+        &self,
+        buf: &mut Buffer,
+        (rect, layout): (Rect, FieldCellLayout),
+        text: &str,
+        selectable_positions: Option<&[bool]>,
+        selection_style: Style,
+        cursor_style: Style,
+    ) {
+        if self.is_empty() || rect.width == 0 || rect.height == 0 {
+            return;
+        }
+        let len = text.chars().count();
+        let positions = match layout {
+            FieldCellLayout::Line {
+                h_scroll,
+                left_offset,
+                indicator,
+            } => crate::gui_utils::clipped_char_positions(
+                text,
+                rect.width,
+                h_scroll,
+                left_offset,
+                indicator,
+            ),
             #[cfg(feature = "field-wrap")]
-            FieldCellLayout::Wrapped => {
-                crate::gui_utils::wrapped_cursor_position(text, index, rect.width)
-            }
+            FieldCellLayout::Wrapped => Vec::new(),
         };
-        (col < rect.width && row < rect.height).then(|| (rect.x + col, rect.y + row))
-    };
-    let selection = theme.secondary_selection();
-    for &(from, to) in &paint.selected {
-        for index in from..to.min(len) {
-            let selectable = selectable_positions
-                .and_then(|positions| positions.get(index))
-                .copied()
-                .unwrap_or(true);
-            if !selectable {
-                continue;
+        let cell = |index: usize| -> Option<(u16, u16)> {
+            let (row, col) = match layout {
+                FieldCellLayout::Line { .. } => (0, positions[index.min(len)]?),
+                #[cfg(feature = "field-wrap")]
+                FieldCellLayout::Wrapped => {
+                    crate::gui_utils::wrapped_cursor_position(text, index, rect.width)
+                }
+            };
+            (col < rect.width && row < rect.height).then(|| (rect.x + col, rect.y + row))
+        };
+        for &(from, to) in &self.selected {
+            for index in from..to.min(len) {
+                let selectable = selectable_positions
+                    .and_then(|positions| positions.get(index))
+                    .copied()
+                    .unwrap_or(true);
+                if !selectable {
+                    continue;
+                }
+                if let Some(pos) = cell(index)
+                    && let Some(cell) = buf.cell_mut(pos)
+                {
+                    cell.set_style(selection_style);
+                }
             }
+        }
+        for &index in &self.cursors {
             if let Some(pos) = cell(index)
                 && let Some(cell) = buf.cell_mut(pos)
             {
-                cell.set_style(selection);
+                if index >= len {
+                    cell.set_symbol(" ");
+                }
+                cell.set_style(cursor_style);
             }
-        }
-    }
-    let cursor = theme.secondary_cursor();
-    for &index in &paint.cursors {
-        if let Some(pos) = cell(index)
-            && let Some(cell) = buf.cell_mut(pos)
-        {
-            if index >= len {
-                cell.set_symbol(" ");
-            }
-            cell.set_style(cursor);
         }
     }
 }

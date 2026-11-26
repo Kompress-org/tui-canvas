@@ -9,7 +9,7 @@ use crate::editor::product::KeybindingProduct;
 use crate::editor::rows::RowModel;
 use crate::keybindings::{KeyCode, KeyEventOutcome, KeyModifiers, KeyStroke};
 
-use super::batch::{byte_to_char, segment_position};
+use super::batch::PosScanner;
 
 impl<D: DataProvider> EditorCore<D> {
     /// Helix `s`/`S`/`K`/`Alt-K` and their prompt: open the inline prompt.
@@ -79,32 +79,31 @@ impl<D: DataProvider> EditorCore<D> {
             match kind {
                 PromptKind::SelectRegex => {
                     for (start, text) in &segments {
+                        let mut scanner = PosScanner::new(*start, text);
                         for found in regex.find_iter(text) {
                             if found.start() == found.end() {
                                 continue;
                             }
-                            let from =
-                                segment_position(*start, text, byte_to_char(text, found.start()));
-                            let to =
-                                segment_position(*start, text, byte_to_char(text, found.end()));
+                            let from = scanner.advance_to_byte(found.start());
+                            let to = scanner.advance_to_byte(found.end());
                             ranges.push(self.range_for_span(from, to));
                         }
                     }
                 }
                 PromptKind::SplitSelection => {
                     for (start, text) in &segments {
+                        let mut scanner = PosScanner::new(*start, text);
                         let mut cursor = 0;
-                        let char_len = text.chars().count();
                         let mut pieces = Vec::new();
                         for found in regex.find_iter(text) {
-                            pieces.push((cursor, byte_to_char(text, found.start())));
-                            cursor = byte_to_char(text, found.end());
+                            pieces.push((cursor, found.start()));
+                            cursor = found.end();
                         }
-                        pieces.push((cursor, char_len));
+                        pieces.push((cursor, text.len()));
                         for (a, b) in pieces {
                             if b > a {
-                                let from = segment_position(*start, text, a);
-                                let to = segment_position(*start, text, b);
+                                let from = scanner.advance_to_byte(a);
+                                let to = scanner.advance_to_byte(b);
                                 ranges.push(self.range_for_span(from, to));
                             }
                         }

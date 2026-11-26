@@ -407,6 +407,9 @@ impl<D: DataProvider> EditorCore<D> {
     pub fn set_current_field_value(&mut self, value: String) {
         let field_index = self.ui_state.current_field;
         let (value, _) = self.normalize_semantic_value(field_index, value, 0);
+        if value == self.current_text() {
+            return;
+        }
 
         self.record_checkpoint(crate::editor::features::history::EditKind::Other);
 

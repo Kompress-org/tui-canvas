@@ -6,9 +6,10 @@ use crate::canvas::modes::AppMode;
 use crate::canvas::state::{Position, SelectionRange, SelectionSet, SelectionState};
 use crate::editor::EditorCore;
 use crate::editor::behavior::{
-    EditCommand, KeybindingParadigm, PendingCharState, RecordedOp, VimBehaviorState, YankRegister,
+    EditCommand, KeybindingParadigm, PendingCharState, RecordedOp, VimBehaviorState, VimOperator,
+    YankRegister,
 };
-use crate::editor::features::history::{EditKind, HistoryBatch};
+use crate::editor::features::history::EditKind;
 use crate::editor::product::KeybindingProduct;
 use crate::editor::rows::RowModel;
 use crate::keybindings::{CanvasKeyAction, KeyEventOutcome};
@@ -69,6 +70,104 @@ fn is_single_shot(action: &CanvasKeyAction) -> bool {
                 | ClearSearch
                 | SearchSelection
         )
+}
+
+/// How the other cursors on a row follow a whole-line command that ran once
+/// for that row.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum LineFollow {
+    /// The row was removed or replaced: they join the cursor that ran.
+    Join,
+    /// The row moved, was copied or was only read: they keep their columns
+    /// and move with it.
+    Shift,
+}
+
+/// The original rows a whole-line command acts on for one cursor: `lines`
+/// rows from `row`.
+#[derive(Debug, Clone, Copy)]
+struct LineTarget {
+    row: usize,
+    lines: usize,
+    follow: LineFollow,
+}
+
+impl LineTarget {
+    fn covers(&self, row: usize) -> bool {
+        (self.row..self.row.saturating_add(self.lines)).contains(&row)
+    }
+}
+
+/// The rows `op` acts on as a whole-line command at `range`, or `None` when
+/// it is not one. Running such a command once per cursor would repeat it on
+/// a row that two cursors share, and the second run would hit whatever row
+/// took the first one's place.
+fn line_target(
+    op: &RecordedOp,
+    range: &SelectionRange,
+    paradigm: KeybindingParadigm,
+    model: RowModel,
+) -> Option<LineTarget> {
+    use CanvasKeyAction::*;
+    let counted = |lines: usize| match model {
+        RowModel::Dynamic => lines.max(1),
+        RowModel::Fixed => 1,
+    };
+    let mut row = range.head.row;
+    let (lines, follow) = match op {
+        RecordedOp::Command(EditCommand::Action(binding)) => match binding.action {
+            DeleteLine => (counted(binding.count()), LineFollow::Join),
+            ChangeLine => (1, LineFollow::Join),
+            // With a selection, VSCode `Ctrl+x` cuts the selection instead.
+            CutLine if !range.active => (1, LineFollow::Join),
+            JoinLineBelow | JoinLineBelowSelectSpace if paradigm == KeybindingParadigm::Helix => {
+                row = range.start().row;
+                (1, LineFollow::Shift)
+            }
+            YankLine | MoveLineUp | MoveLineDown | DuplicateLineUp | DuplicateLineDown
+            | JoinLineBelow => (1, LineFollow::Shift),
+            _ => return None,
+        },
+        RecordedOp::Command(EditCommand::VimOperator {
+            operator,
+            count,
+            motion,
+        }) if operator.matches_action(&motion.action) => match operator {
+            VimOperator::Yank => (1, LineFollow::Shift),
+            VimOperator::Delete | VimOperator::Change => (
+                counted(count.saturating_mul(motion.count())),
+                LineFollow::Join,
+            ),
+        },
+        _ => return None,
+    };
+    Some(LineTarget { row, lines, follow })
+}
+
+/// `op` with its line count replaced by `lines` (`2dd` → `dd`).
+fn with_line_count(op: &RecordedOp, lines: usize) -> RecordedOp {
+    let mut op = op.clone();
+    match &mut op {
+        RecordedOp::Command(EditCommand::Action(binding)) => {
+            binding.explicit_count = Some(lines);
+        }
+        RecordedOp::Command(EditCommand::VimOperator { count, motion, .. }) => {
+            *count = lines;
+            motion.explicit_count = None;
+        }
+        _ => {}
+    }
+    op
+}
+
+/// `range` moved by the rows its line moved from `from` to `to`.
+fn shift_rows(range: SelectionRange, from: usize, to: usize) -> SelectionRange {
+    let shift = |pos: Position| Position::new((pos.row + to).saturating_sub(from), pos.col);
+    SelectionRange {
+        anchor: shift(range.anchor),
+        head: shift(range.head),
+        ..range
+    }
 }
 
 /// Route `op` around the per-cursor engine when it must not run once per
@@ -134,19 +233,52 @@ pub(crate) fn execute_batched<P: KeybindingProduct>(
         .take()
         .filter(|_| transient.mode == AppMode::Ins);
     let history_kind_before = core.history_last_kind;
-    if core.history_enabled {
-        core.history_batch = Some(HistoryBatch {
-            snapshot: Some(core.snapshot_now()),
-        });
-    }
+    core.begin_history_batch();
     let doc_before = DocState::capture(&core.data_provider);
     let yank_before = core.behavior_state.yank().clone();
     let entries = yank_before.entries().len();
+    let paradigm = core.keybinding_paradigm();
     let mut yanked: Vec<Option<YankRegister>> = vec![None; count];
-    let mut results = Vec::with_capacity(count);
+    let mut results: Vec<Option<(Transient, KeyEventOutcome, Option<EditKind>)>> =
+        vec![None; count];
     let mut edited_history_kind = None;
+    // Whole-line commands already run, with the cursor that ran each.
+    let mut line_runs: Vec<(LineTarget, usize)> = Vec::new();
 
     for index in (0..count).rev() {
+        // A whole-line command runs once per original row: a cursor on a
+        // row another cursor already ran it for follows that cursor, and a
+        // count reaching into such rows stops short of them.
+        let mut line_count = None;
+        if let Some(mut target) = line_target(op, &set.ranges[index], paradigm, model) {
+            if let Some(&(run, runner)) = line_runs.iter().find(|(run, _)| run.covers(target.row))
+            {
+                let followed = ranges[runner];
+                ranges[index] = match run.follow {
+                    LineFollow::Join => followed,
+                    LineFollow::Shift => shift_rows(
+                        set.ranges[index],
+                        set.ranges[runner].head.row,
+                        followed.head.row,
+                    ),
+                };
+                results[index] = results[runner].clone();
+                continue;
+            }
+            if target.follow == LineFollow::Join
+                && let Some(next) = line_runs
+                    .iter()
+                    .map(|(run, _)| run.row)
+                    .filter(|&row| row > target.row)
+                    .min()
+                && target.row.saturating_add(target.lines) > next
+            {
+                target.lines = next - target.row;
+                line_count = Some(target.lines);
+            }
+            line_runs.push((target, index));
+        }
+
         let core = product.core_mut();
         transient.restore(core);
         core.history_last_kind = history_kind_before;
@@ -158,7 +290,7 @@ pub(crate) fn execute_batched<P: KeybindingProduct>(
         *core.behavior_state.yank_mut() = yank;
         core.ui_state.load_range(ranges[index]);
         if let Some(operator) = core.behavior_state.vim().pending_operator() {
-            core.begin_operator_vim(operator.operator, operator.count);
+            core.begin_operator_vim(operator.operator, line_count.unwrap_or(operator.count));
         }
         let cursor_op = match op {
             RecordedOp::RegisterText { entries, .. } if entries.len() > 1 => {
@@ -167,7 +299,10 @@ pub(crate) fn execute_batched<P: KeybindingProduct>(
                     entries: Vec::new(),
                 }
             }
-            _ => op.clone(),
+            _ => match line_count {
+                Some(lines) => with_line_count(op, lines),
+                None => op.clone(),
+            },
         };
         let generation = core.behavior_state.yank().generation();
         let before = DocState::capture(&core.data_provider);
@@ -196,26 +331,42 @@ pub(crate) fn execute_batched<P: KeybindingProduct>(
                     core.set_cursor_position(end.col);
                 }
             }
+            product.core_mut().edit_log = Some(Vec::new());
             run(product, &cursor_op, replaying)
         };
 
         let core = product.core_mut();
+        let edit_log = core.edit_log.take().unwrap_or_default();
         let after = core.ui_state.primary_selection();
         ranges[index] = after;
         if core.behavior_state.yank().generation() != generation {
             yanked[index] = core.behavior_state.yank().register().cloned();
         }
-        let after_doc = DocState::capture(&core.data_provider);
-        let start = edit_start(op, range, after.head, model);
-        if let Some(change) = DocChange::compute(&before, &after_doc, model, start, after.head) {
+        if !edit_log.is_empty() {
+            // The run named its exact edits: map the others through each in
+            // turn rather than through one diff spanning all of them.
             edited_history_kind = Some(core.history_last_kind);
             for (other, range) in ranges.iter_mut().enumerate() {
                 if other != index {
-                    *range = change.map_range(*range);
+                    for edit in &edit_log {
+                        *range = map_replacement(*range, edit.from, edit.to, edit.end);
+                    }
+                }
+            }
+        } else {
+            let after_doc = DocState::capture(&core.data_provider);
+            let start = edit_start(op, range, after.head, model);
+            if let Some(change) = DocChange::compute(&before, &after_doc, model, start, after.head)
+            {
+                edited_history_kind = Some(core.history_last_kind);
+                for (other, range) in ranges.iter_mut().enumerate() {
+                    if other != index {
+                        *range = change.map_range(*range);
+                    }
                 }
             }
         }
-        results.push((Transient::capture(core), outcome, core.history_last_kind));
+        results[index] = Some((Transient::capture(core), outcome, core.history_last_kind));
     }
 
     let core = product.core_mut();
@@ -223,7 +374,7 @@ pub(crate) fn execute_batched<P: KeybindingProduct>(
     let started_edit = core
         .history_batch
         .take()
-        .is_some_and(|batch| batch.snapshot.is_none());
+        .is_some_and(|batch| batch.started_edit());
 
     // One register entry per cursor that yanked, in document order.
     let mut yank = yank_before;
@@ -249,8 +400,11 @@ pub(crate) fn execute_batched<P: KeybindingProduct>(
     };
     let consumed = results
         .iter()
+        .flatten()
         .any(|(_, outcome, _)| matches!(outcome, KeyEventOutcome::Consumed(_)));
-    let (state, mut outcome, history_kind) = results.swap_remove(count - 1 - chosen);
+    let (state, mut outcome, history_kind) = results[chosen]
+        .take()
+        .expect("every cursor ran or followed one that did");
     state.restore(core);
     core.history_last_kind =
         if started_edit && transient.mode != AppMode::Ins && state.mode == AppMode::Ins {
@@ -652,8 +806,43 @@ pub(super) fn segment_position(start: Position, text: &str, offset: usize) -> Po
     pos
 }
 
-pub(super) fn byte_to_char(text: &str, byte: usize) -> usize {
-    text[..byte].chars().count()
+/// Turns ascending byte offsets into `text` (which starts at `start`) into
+/// positions in one forward pass, so converting every match of a scan costs
+/// O(text) in total instead of O(text) per match.
+pub(super) struct PosScanner<'a> {
+    text: &'a str,
+    start: Position,
+    byte: usize,
+    pos: Position,
+}
+
+impl<'a> PosScanner<'a> {
+    pub(super) fn new(start: Position, text: &'a str) -> Self {
+        Self {
+            text,
+            start,
+            byte: 0,
+            pos: start,
+        }
+    }
+
+    /// The position of the char at `byte` (a char boundary). An offset before
+    /// the previous one rescans from the start.
+    pub(super) fn advance_to_byte(&mut self, byte: usize) -> Position {
+        if byte < self.byte {
+            self.byte = 0;
+            self.pos = self.start;
+        }
+        for ch in self.text[self.byte..byte].chars() {
+            if ch == '\n' {
+                self.pos = Position::new(self.pos.row + 1, 0);
+            } else {
+                self.pos.col += 1;
+            }
+        }
+        self.byte = byte;
+        self.pos
+    }
 }
 
 pub(super) fn is_word_char(ch: char) -> bool {

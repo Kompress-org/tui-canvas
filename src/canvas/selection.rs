@@ -305,21 +305,79 @@ impl SelectionSet {
             .collect();
         tagged.sort_by_key(|(range, _)| (range.start(), range.end()));
         let mut merged: Vec<(SelectionRange, bool)> = Vec::with_capacity(tagged.len());
-        for (range, is_primary) in tagged {
-            if let Some((last, last_primary)) = merged.last_mut()
+        for (mut range, mut is_primary) in tagged {
+            // A merge can move the start backward (a linewise union starts at
+            // column 0), so keep folding into earlier ranges it now reaches.
+            while let Some((last, last_primary)) = merged.last()
                 && last.overlaps(&range, inclusive)
             {
-                *last = if is_primary && !*last_primary {
+                range = if is_primary && !*last_primary {
                     range.merge(last)
                 } else {
                     last.merge(&range)
                 };
-                *last_primary |= is_primary;
-                continue;
+                is_primary |= *last_primary;
+                merged.pop();
             }
             merged.push((range, is_primary));
         }
         self.primary = merged.iter().position(|(_, p)| *p).unwrap_or(0);
         self.ranges = merged.into_iter().map(|(range, _)| range).collect();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn normalize_folds_a_linewise_union_back_into_earlier_ranges() {
+        for inclusive in [true, false] {
+            for primary in 0..3 {
+                let ranges = vec![
+                    SelectionRange::new(Position::new(0, 1), Position::new(0, 2)),
+                    SelectionRange::new(Position::new(0, 5), Position::new(1, 1)),
+                    SelectionRange::linewise(1, Position::new(1, 3)),
+                ];
+                let mut set = SelectionSet { ranges, primary };
+                set.normalize(inclusive);
+                assert_eq!(set.len(), 1, "inclusive={inclusive} primary={primary}");
+                assert_eq!(set.primary_index(), 0);
+                let range = *set.primary();
+                assert!(range.linewise);
+                assert_eq!((range.start(), range.end().row), (Position::new(0, 0), 1));
+            }
+        }
+    }
+
+    #[test]
+    fn normalize_keeps_disjoint_ranges_and_their_primary() {
+        let ranges = vec![
+            SelectionRange::new(Position::new(0, 1), Position::new(0, 2)),
+            SelectionRange::new(Position::new(0, 5), Position::new(1, 1)),
+            SelectionRange::linewise(2, Position::new(2, 0)),
+        ];
+        let set = SelectionSet::from_ranges(ranges, 2).unwrap();
+        assert_eq!(set.len(), 3);
+        assert_eq!(set.primary_index(), 2);
+        for pair in set.ranges().windows(2) {
+            assert!(!pair[0].overlaps(&pair[1], true));
+        }
+    }
+
+    #[test]
+    fn normalize_tracks_the_primary_through_a_backward_fold() {
+        for (primary, expected) in [(0, 0), (1, 0), (2, 0), (3, 1)] {
+            let ranges = vec![
+                SelectionRange::new(Position::new(0, 1), Position::new(0, 2)),
+                SelectionRange::new(Position::new(0, 5), Position::new(1, 1)),
+                SelectionRange::linewise(1, Position::new(1, 3)),
+                SelectionRange::new(Position::new(3, 0), Position::new(3, 1)),
+            ];
+            let set = SelectionSet::from_ranges(ranges, primary).unwrap();
+            assert_eq!(set.len(), 2);
+            assert_eq!(set.primary_index(), expected, "primary={primary}");
+            assert!(!set.ranges()[0].overlaps(&set.ranges()[1], true));
+        }
     }
 }

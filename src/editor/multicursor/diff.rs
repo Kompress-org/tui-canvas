@@ -199,16 +199,27 @@ impl DocChange {
                 }
                 let old_end = old_count - bottom;
                 let new_end = new_count - bottom;
-                let old_lines: Vec<String> = (top..old_end)
-                    .map(|row| before.line(row).into_owned())
-                    .collect();
-                let new_lines: Vec<String> = (top..new_end)
-                    .map(|row| after.line(row).into_owned())
-                    .collect();
-                let old_lens: Vec<usize> = old_lines.iter().map(|l| l.chars().count()).collect();
-                let new_lens: Vec<usize> = new_lines.iter().map(|l| l.chars().count()).collect();
-                let old_flat: Vec<char> = old_lines.join("\n").chars().collect();
-                let new_flat: Vec<char> = new_lines.join("\n").chars().collect();
+                let (old_flat, new_flat, old_lens, new_lens) =
+                    if old_count == new_count && old_end == top + 1 {
+                        // One row changed in place: diff it directly.
+                        let old: Vec<char> = before.line(top).chars().collect();
+                        let new: Vec<char> = after.line(top).chars().collect();
+                        let (old_len, new_len) = (old.len(), new.len());
+                        (old, new, vec![old_len], vec![new_len])
+                    } else {
+                        let old_lines: Vec<String> = (top..old_end)
+                            .map(|row| before.line(row).into_owned())
+                            .collect();
+                        let new_lines: Vec<String> = (top..new_end)
+                            .map(|row| after.line(row).into_owned())
+                            .collect();
+                        (
+                            old_lines.join("\n").chars().collect(),
+                            new_lines.join("\n").chars().collect(),
+                            old_lines.iter().map(|l| l.chars().count()).collect(),
+                            new_lines.iter().map(|l| l.chars().count()).collect(),
+                        )
+                    };
                 let cap = flat_offset(&old_lens, top, edit_start)
                     .min(flat_offset(&new_lens, top, head_after));
                 let diff = CharDiff::compute(&old_flat, &new_flat, cap);

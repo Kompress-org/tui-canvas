@@ -149,9 +149,11 @@ impl<D: DataProvider> EditorCore<D> {
     }
 
     fn shift_block(&mut self, model: RowModel, right: bool, count: usize) -> bool {
+        const MAX_INDENT_WIDTH: usize = 1024;
+
         let (left, _) = self.block_columns().expect("block has an anchor");
         let set = self.selections();
-        let width = 4 * count;
+        let width = count.saturating_mul(4);
         let edits: Vec<_> = set
             .iter()
             .filter_map(|range| {
@@ -179,7 +181,7 @@ impl<D: DataProvider> EditorCore<D> {
             self.record_checkpoint(EditKind::Other);
             let before = DocState::capture(&self.data_provider);
             let padding = if right {
-                " ".repeat(width)
+                " ".repeat(width.min(MAX_INDENT_WIDTH))
             } else {
                 String::new()
             };

@@ -99,19 +99,21 @@ impl YankBehaviorState {
     /// Store one entry per cursor, mirroring their joined text to the system
     /// clipboard.
     pub(crate) fn set_entries(&mut self, entries: Vec<YankRegister>) {
-        #[cfg(all(feature = "clipboard", feature = "keybindings"))]
-        if !self.suppress_clipboard && !entries.is_empty() {
-            let joined = entries
-                .iter()
-                .map(YankRegister::clipboard_text)
-                .collect::<Vec<_>>()
-                .join("\n");
-            crate::clipboard::set_system_clipboard(&joined);
-        }
         self.joined = (entries.len() > 1).then(|| join_entries(&entries));
         self.entries = entries;
         self.active = None;
         self.generation = self.generation.wrapping_add(1);
+        #[cfg(all(feature = "clipboard", feature = "keybindings"))]
+        if !self.suppress_clipboard
+            && let Some(text) = self.entries_clipboard_text()
+        {
+            crate::clipboard::set_system_clipboard(&text);
+        }
+    }
+
+    #[cfg(all(feature = "clipboard", feature = "keybindings"))]
+    fn entries_clipboard_text(&self) -> Option<String> {
+        self.register().map(YankRegister::clipboard_text)
     }
 }
 
@@ -139,4 +141,25 @@ fn join_entries(entries: &[YankRegister]) -> YankRegister {
         .collect::<Vec<_>>()
         .join("\n");
     YankRegister::Text(text.split('\n').map(str::to_string).collect())
+}
+
+#[cfg(all(test, feature = "clipboard", feature = "keybindings"))]
+mod tests {
+    use super::{YankBehaviorState, YankRegister::{Lines, Text}};
+
+    #[test]
+    fn entries_clipboard_text_matches_joined_register() {
+        let mut yank = YankBehaviorState::default();
+        yank.set_suppress_clipboard(true);
+
+        for (entries, expected) in [
+            (vec![Lines(vec!["a".into()]), Lines(vec!["b".into()])], "a\nb\n"),
+            (vec![Text(vec!["a".into()]), Text(vec!["b".into()])], "a\nb"),
+            (vec![Lines(vec!["a".into()])], "a\n"),
+            (vec![Lines(vec!["a".into()]), Text(vec!["b".into()])], "a\nb"),
+        ] {
+            yank.set_entries(entries);
+            assert_eq!(yank.entries_clipboard_text().as_deref(), Some(expected));
+        }
+    }
 }

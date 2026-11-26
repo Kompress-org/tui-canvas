@@ -475,8 +475,12 @@ impl<D: DataProvider> TextFormState<D> {
     pub fn delete_to_field_end(&mut self) {
         self.with_fixed_rows(|this| {
             let cursor = this.core.cursor_position();
-            let kept: String = this.core.current_text().chars().take(cursor).collect();
-            this.core.set_current_field_value(kept);
+            let text = this.core.current_text();
+            let end = EditorCore::<D>::char_to_byte_index(text, cursor);
+            if end == text.len() {
+                return;
+            }
+            this.core.set_current_field_value(text[..end].to_owned());
             this.core.set_cursor_position(cursor);
         })
     }

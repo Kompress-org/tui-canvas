@@ -450,3 +450,131 @@ fn set_text_drops_secondary_cursors() {
     ta.set_text("z");
     assert_eq!(ta.cursor_count(), 1);
 }
+
+fn press_with(area: &mut TextAreaState<TextAreaProvider>, code: KeyCode, modifiers: KeyModifiers) {
+    let event = crossterm::event::KeyEvent::new(code.to_crossterm(), modifiers.to_crossterm());
+    area.handle_key_event(event);
+}
+
+fn cursors<D: DataProvider>(
+    core: &mut crate::editor::EditorCore<D>,
+    positions: &[(usize, usize)],
+    primary: usize,
+) {
+    core.install_ranges(
+        positions
+            .iter()
+            .map(|&pos| SelectionRange::cursor(pos.into()))
+            .collect(),
+        primary,
+    );
+}
+
+const SHARED_ROW: &str = "foo foo\nkeep\nalso keep";
+
+#[test]
+fn vscode_delete_line_runs_once_for_two_selections_on_one_row() {
+    let mut ta = area(SHARED_ROW, BuiltinCanvasKeybindingPreset::Vscode);
+    ta.enter_edit_mode();
+    press(&mut ta, "<C-d><C-d>");
+    assert_eq!(ta.cursor_count(), 2);
+    press(&mut ta, "<C-K>");
+    assert_eq!(ta.text(), "keep\nalso keep");
+    assert_eq!(ta.cursor_count(), 1);
+    press(&mut ta, "<C-z>");
+    assert_eq!(ta.text(), SHARED_ROW);
+    assert_eq!(ta.cursor_count(), 2);
+    assert!(!ta.core().can_undo());
+}
+
+#[test]
+fn vscode_cut_line_cuts_a_shared_row_once() {
+    let mut ta = area(SHARED_ROW, BuiltinCanvasKeybindingPreset::Vscode);
+    ta.enter_edit_mode();
+    cursors(ta.core_mut(), &[(0, 1), (0, 5)], 1);
+    press(&mut ta, "<C-x>");
+    assert_eq!(ta.text(), "keep\nalso keep");
+    assert_eq!(ta.cursor_count(), 1);
+    assert_eq!(ta.core().behavior_state.yank().entries().len(), 1);
+    press(&mut ta, "<C-z>");
+    assert_eq!(ta.text(), SHARED_ROW);
+}
+
+#[test]
+fn vscode_move_and_duplicate_line_carry_every_cursor_on_the_row() {
+    for (modifiers, expected) in [
+        (KeyModifiers::ALT, "keep\nfoo foo\nalso keep"),
+        (
+            KeyModifiers::ALT | KeyModifiers::SHIFT,
+            "foo foo\nfoo foo\nkeep\nalso keep",
+        ),
+    ] {
+        let mut ta = area(SHARED_ROW, BuiltinCanvasKeybindingPreset::Vscode);
+        ta.enter_edit_mode();
+        cursors(ta.core_mut(), &[(0, 1), (0, 5)], 0);
+        press_with(&mut ta, KeyCode::Down, modifiers);
+        assert_eq!(ta.text(), expected);
+        assert_eq!(heads(&ta.selections()), [(1, 1), (1, 5)]);
+        press(&mut ta, "<C-z>");
+        assert_eq!(ta.text(), SHARED_ROW);
+        assert_eq!(heads(&ta.selections()), [(0, 1), (0, 5)]);
+    }
+}
+
+#[test]
+fn vim_dd_deletes_a_shared_row_once_and_counts_stop_at_rows_already_deleted() {
+    let mut ta = area(SHARED_ROW, BuiltinCanvasKeybindingPreset::Vim);
+    cursors(ta.core_mut(), &[(0, 1), (0, 5)], 0);
+    press(&mut ta, "dd");
+    assert_eq!(ta.text(), "keep\nalso keep");
+    press(&mut ta, "u");
+    assert_eq!(ta.text(), SHARED_ROW);
+    assert!(!ta.core().can_undo());
+
+    // Overlapping `2dd` spans delete their union, never a row below it.
+    let mut ta = area("a\nb\nc\nd", BuiltinCanvasKeybindingPreset::Vim);
+    cursors(ta.core_mut(), &[(0, 0), (1, 0)], 0);
+    press(&mut ta, "2dd");
+    assert_eq!(ta.text(), "d");
+    press(&mut ta, "u");
+    assert_eq!(ta.text(), "a\nb\nc\nd");
+
+    let mut ta = area(SHARED_ROW, BuiltinCanvasKeybindingPreset::Vim);
+    cursors(ta.core_mut(), &[(0, 1), (0, 5)], 0);
+    press(&mut ta, "yy");
+    assert_eq!(ta.core().behavior_state.yank().entries().len(), 1);
+}
+
+#[test]
+fn helix_surround_delete_maps_a_cursor_between_the_deleted_pair() {
+    let mut ta = area("((abc)def)", BuiltinCanvasKeybindingPreset::Helix);
+    seed(ta.core_mut(), &[((0, 5), (0, 5)), ((0, 6), (0, 6))], 0);
+    press(&mut ta, "md(");
+    assert_eq!(ta.text(), "abcdef");
+    press(&mut ta, "u");
+    assert_eq!(ta.text(), "((abc)def)");
+    assert!(!ta.core().can_undo());
+}
+
+#[test]
+fn helix_surround_add_and_replace_with_cursors_on_one_row() {
+    for (text, seeds, keys, expected, expected_heads) in [
+        ("ab cd", [(0, 0), (0, 3)], "ms(", "(a)b (c)d", [(0, 1), (0, 6)]),
+        ("ab", [(0, 0), (0, 1)], "ms(", "(a)(b)", [(0, 1), (0, 4)]),
+        ("(a) (b)", [(0, 1), (0, 5)], "mr([", "[a] [b]", [(0, 1), (0, 5)]),
+        ("(a)(b)", [(0, 1), (0, 4)], "mr([", "[a][b]", [(0, 1), (0, 4)]),
+        ("((ab))", [(0, 2), (0, 3)], "mr([", "[[ab]]", [(0, 2), (0, 3)]),
+    ] {
+        let mut ta = area(text, BuiltinCanvasKeybindingPreset::Helix);
+        seed(
+            ta.core_mut(),
+            &[(seeds[0], seeds[0]), (seeds[1], seeds[1])],
+            0,
+        );
+        press(&mut ta, keys);
+        assert_eq!(ta.text(), expected, "{text} {keys}");
+        assert_eq!(heads(&ta.selections()), expected_heads, "{text} {keys}");
+        press(&mut ta, "u");
+        assert_eq!(ta.text(), text);
+    }
+}

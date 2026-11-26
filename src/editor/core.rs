@@ -52,6 +52,22 @@ pub struct EditorCore<D: DataProvider> {
     pub(crate) history_enabled: bool,
     #[cfg(feature = "keybindings")]
     pub(crate) history_batch: Option<crate::editor::features::history::HistoryBatch>,
+    /// The exact replacements one cursor's run made, recorded only while a
+    /// multi-cursor batch runs it (`None` otherwise).
+    #[cfg(feature = "keybindings")]
+    pub(crate) edit_log: Option<Vec<EditReplacement>>,
+}
+
+/// One atomic edit: the half-open span `from..to` became text ending at
+/// `end`. Edits that touch two places at once (a surround pair) record each
+/// place, so other cursors between them are mapped exactly rather than
+/// through a diff that sees one change spanning both.
+#[cfg(feature = "keybindings")]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct EditReplacement {
+    pub(crate) from: crate::canvas::state::Position,
+    pub(crate) to: crate::canvas::state::Position,
+    pub(crate) end: crate::canvas::state::Position,
 }
 
 impl<D: DataProvider> EditorCore<D> {
@@ -67,6 +83,19 @@ impl<D: DataProvider> EditorCore<D> {
         self.data_provider.set_field_value(field_index, value);
         #[cfg(feature = "validation-diagnostics")]
         self.ui_state.diagnostics.field_changed(field_index);
+    }
+
+    /// Note one atomic edit for the running multi-cursor batch, if any.
+    #[cfg(feature = "keybindings")]
+    pub(crate) fn log_edit(
+        &mut self,
+        from: crate::canvas::state::Position,
+        to: crate::canvas::state::Position,
+        end: crate::canvas::state::Position,
+    ) {
+        if let Some(log) = &mut self.edit_log {
+            log.push(EditReplacement { from, to, end });
+        }
     }
 
     pub(crate) fn char_to_byte_index(s: &str, char_idx: usize) -> usize {
@@ -102,6 +131,8 @@ impl<D: DataProvider> EditorCore<D> {
             history_enabled: true,
             #[cfg(feature = "keybindings")]
             history_batch: None,
+            #[cfg(feature = "keybindings")]
+            edit_log: None,
         };
         let field_count = editor.data_provider.field_count();
         editor.clamp_current_field_to_count(field_count);
