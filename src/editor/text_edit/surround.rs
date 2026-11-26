@@ -8,7 +8,7 @@ use ropey::RopeSlice;
 use super::{RowModel, TextView};
 use crate::DataProvider;
 use crate::canvas::modes::AppMode;
-use crate::canvas::state::SelectionState;
+use crate::canvas::state::{Position, SelectionState};
 use crate::editor::EditorCore;
 use crate::editor::features::history::EditKind;
 
@@ -221,6 +221,10 @@ impl<D: DataProvider> EditorCore<D> {
             start.0,
             rows.into_iter().map(|r| r.into_iter().collect()).collect(),
         );
+        for (row, col) in [(end.0, close_at), (start.0, open_at)] {
+            let at = Position::new(row, col);
+            self.log_edit(at, at, Position::new(row, col + 1));
+        }
 
         // The open char shifts everything at/after it on the start row.
         let bump = |pos: (usize, usize)| {
@@ -300,6 +304,10 @@ impl<D: DataProvider> EditorCore<D> {
             let open_row = remove_char(self.data_provider.field_value(open_pos.0), open_pos.1);
             self.replace_field_value(open_pos.0, open_row);
         }
+        for (row, col) in [close_pos, open_pos] {
+            let at = Position::new(row, col);
+            self.log_edit(at, Position::new(row, col + 1), at);
+        }
 
         // Clamp remapped positions onto the shortened rows.
         let clamp = |core: &Self, pos: (usize, usize)| {
@@ -361,6 +369,12 @@ impl<D: DataProvider> EditorCore<D> {
                     self.replace_field_value(row, line.into_iter().collect());
                 }
             }
+        }
+        // Two one-for-one swaps: no position moves, so log them rather than
+        // let a diff collapse every cursor between the pair.
+        for (row, col) in [close_pos, open_pos] {
+            let after = Position::new(row, col + 1);
+            self.log_edit(Position::new(row, col), after, after);
         }
         true
     }

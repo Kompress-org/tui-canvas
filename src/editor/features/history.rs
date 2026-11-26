@@ -8,7 +8,7 @@
 //! track. Consecutive same-kind edits coalesce into one undo step.
 
 use crate::DataProvider;
-use crate::canvas::state::SelectionState;
+use crate::canvas::state::{SelectionSet, SelectionState};
 use crate::editor::EditorCore;
 
 /// Default number of undo steps retained before the oldest is dropped.
@@ -36,14 +36,94 @@ pub(crate) struct EditSnapshot {
     content: Vec<String>,
     current_field: usize,
     cursor_pos: usize,
+    /// Every cursor, so undoing one multi-cursor edit restores all of them.
+    selections: SelectionSet,
+}
+
+/// The undo target of a multi-cursor batch, held until some cursor's run
+/// records a checkpoint: most batched keys (motions, coalesced typing) never
+/// do, so the content is kept in its cheapest form and only copied into an
+/// [`EditSnapshot`] when an undo step is actually pushed.
+#[cfg(feature = "keybindings")]
+#[derive(Debug)]
+pub(crate) struct HistoryBatch {
+    origin: Option<BatchOrigin>,
+}
+
+#[cfg(feature = "keybindings")]
+#[derive(Debug)]
+struct BatchOrigin {
+    content: BatchContent,
+    current_field: usize,
+    cursor_pos: usize,
+    selections: SelectionSet,
+}
+
+/// A rope-backed provider is captured in O(1) (copy-on-write); others copy
+/// their field values.
+#[cfg(feature = "keybindings")]
+#[derive(Debug)]
+enum BatchContent {
+    Rope(ropey::Rope),
+    Lines(Vec<String>),
+}
+
+#[cfg(feature = "keybindings")]
+impl BatchOrigin {
+    fn into_snapshot(self) -> EditSnapshot {
+        let content = match self.content {
+            // `rope()` is only exposed for `\n`-only text, and restoring
+            // joins rows with `\n`, so splitting on it round-trips exactly.
+            BatchContent::Rope(rope) => {
+                rope.to_string().split('\n').map(str::to_owned).collect()
+            }
+            BatchContent::Lines(lines) => lines,
+        };
+        EditSnapshot {
+            content,
+            current_field: self.current_field,
+            cursor_pos: self.cursor_pos,
+            selections: self.selections,
+        }
+    }
+}
+
+#[cfg(feature = "keybindings")]
+impl HistoryBatch {
+    /// Whether a cursor's run recorded the batch's undo step.
+    pub(crate) fn started_edit(&self) -> bool {
+        self.origin.is_none()
+    }
 }
 
 impl<D: DataProvider> EditorCore<D> {
-    fn snapshot_now(&self) -> EditSnapshot {
+    /// Remember the pre-batch state as the undo target of a multi-cursor
+    /// batch (a no-op while history is disabled).
+    #[cfg(feature = "keybindings")]
+    pub(crate) fn begin_history_batch(&mut self) {
+        if !self.history_enabled {
+            return;
+        }
+        let content = match self.data_provider.rope() {
+            Some(rope) => BatchContent::Rope(rope.clone()),
+            None => BatchContent::Lines(self.data_provider.capture_content()),
+        };
+        self.history_batch = Some(HistoryBatch {
+            origin: Some(BatchOrigin {
+                content,
+                current_field: self.ui_state.current_field,
+                cursor_pos: self.ui_state.cursor_pos,
+                selections: self.selections(),
+            }),
+        });
+    }
+
+    pub(crate) fn snapshot_now(&self) -> EditSnapshot {
         EditSnapshot {
             content: self.data_provider.capture_content(),
             current_field: self.ui_state.current_field,
             cursor_pos: self.ui_state.cursor_pos,
+            selections: self.selections(),
         }
     }
 
@@ -68,13 +148,24 @@ impl<D: DataProvider> EditorCore<D> {
             return;
         }
 
+        self.history_last_kind = Some(kind);
+        #[cfg(feature = "keybindings")]
+        let snapshot = match &mut self.history_batch {
+            Some(batch) => {
+                let Some(origin) = batch.origin.take() else {
+                    return;
+                };
+                origin.into_snapshot()
+            }
+            None => self.snapshot_now(),
+        };
+        #[cfg(not(feature = "keybindings"))]
         let snapshot = self.snapshot_now();
         self.undo_stack.push(snapshot);
         if self.undo_stack.len() > self.history_limit {
             self.undo_stack.remove(0);
         }
         self.redo_stack.clear();
-        self.history_last_kind = Some(kind);
     }
 
     /// End the current coalescing run so the next edit starts a fresh undo step.
@@ -93,8 +184,27 @@ impl<D: DataProvider> EditorCore<D> {
         let len = self.current_text().chars().count();
         self.set_cursor_raw(snapshot.cursor_pos.min(len));
         self.ui_state.selection = SelectionState::None;
+        self.restore_snapshot_cursors(snapshot.selections);
 
         self.after_history_restore();
+    }
+
+    /// Restore each saved range, including its anchor, direction and ideal column.
+    fn restore_snapshot_cursors(&mut self, saved: SelectionSet) {
+        self.ui_state.block_anchor = None;
+        self.ui_state.block_to_eol = false;
+        self.ui_state.block_append_column = None;
+        if saved.len() <= 1 {
+            self.ui_state.collapse_to_primary();
+            return;
+        }
+        let field_count = self.data_provider.field_count();
+        let mut saved = saved;
+        for range in &mut saved.ranges {
+            *range = self.clamp_range(*range, field_count);
+        }
+        saved.normalize(!self.ui_state.selection_half_open);
+        self.ui_state.install_selections(saved);
     }
 
     /// Re-sync derived state after a restore.

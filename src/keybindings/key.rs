@@ -52,6 +52,11 @@ impl KeyModifiers {
         self.0 & other.0 == other.0
     }
 
+    /// Whether any modifier of `other` is held.
+    pub const fn intersects(self, other: Self) -> bool {
+        self.0 & other.0 != 0
+    }
+
     pub fn insert(&mut self, other: Self) {
         self.0 |= other.0;
     }

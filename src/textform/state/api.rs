@@ -372,12 +372,26 @@ impl<D: DataProvider> TextFormState<D> {
 
     #[cfg(feature = "keybindings")]
     pub(super) fn change_selection_helix(&mut self, yank: bool, count: usize) {
+        let cursor = (self.core.current_field(), self.core.cursor_position());
+        let start = match self.core.selection_state() {
+            SelectionState::Characterwise { anchor } => Some((*anchor).min(cursor)),
+            _ => None,
+        };
         for _ in 0..count.max(1) {
             if !self.core.delete_selection_once_fixed(yank) {
                 break;
             }
         }
         self.core.enter_edit_mode();
+        // Normal mode clamped the cursor onto the last char; insert where the
+        // selection started, even when that is past the remaining text.
+        if let Some(start) = start
+            && self.core.current_field() == start.0
+        {
+            let len = self.field_char_len(start.0);
+            self.core.set_cursor_raw(start.1.min(len));
+            self.core.ui_state.ideal_cursor_column = start.1.min(len);
+        }
     }
 
     #[cfg(feature = "keybindings")]
@@ -461,8 +475,12 @@ impl<D: DataProvider> TextFormState<D> {
     pub fn delete_to_field_end(&mut self) {
         self.with_fixed_rows(|this| {
             let cursor = this.core.cursor_position();
-            let kept: String = this.core.current_text().chars().take(cursor).collect();
-            this.core.set_current_field_value(kept);
+            let text = this.core.current_text();
+            let end = EditorCore::<D>::char_to_byte_index(text, cursor);
+            if end == text.len() {
+                return;
+            }
+            this.core.set_current_field_value(text[..end].to_owned());
             this.core.set_cursor_position(cursor);
         })
     }

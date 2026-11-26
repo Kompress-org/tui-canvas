@@ -18,7 +18,56 @@ pub(crate) const END_RIGHT_PAD: u16 = 2;
 pub(crate) fn display_width(s: &str) -> u16 {
     s.chars()
         .map(|c| UnicodeWidthChar::width(c).unwrap_or(0) as u16)
-        .sum()
+        .fold(0, u16::saturating_add)
+}
+
+/// Map visible characters (and the trailing cursor cell) after indicator clipping.
+#[cfg(feature = "gui")]
+pub(crate) fn clipped_char_positions(
+    text: &str,
+    width: u16,
+    scroll: u16,
+    left: u16,
+    indicator: bool,
+) -> Vec<Option<u16>> {
+    let scroll = display_scroll_boundary(text.chars(), scroll);
+    let available = width.saturating_sub(left);
+    let right = indicator && display_width(text).saturating_sub(scroll) > available;
+    let end = width.saturating_sub(u16::from(right));
+    let mut col = left;
+    let mut remaining_scroll = scroll;
+    let mut exhausted = false;
+    let mut positions = Vec::new();
+    for ch in text.chars() {
+        let advance = UnicodeWidthChar::width(ch).unwrap_or(0) as u16;
+        if remaining_scroll > 0 && advance <= remaining_scroll {
+            remaining_scroll -= advance;
+            positions.push(None);
+            continue;
+        }
+        remaining_scroll = 0;
+        exhausted |= col >= end || advance > end - col;
+        positions.push((!exhausted).then_some(col));
+        col = col.saturating_add(advance);
+    }
+    positions.push((!right && !exhausted && remaining_scroll == 0 && col < end).then_some(col));
+    positions
+}
+
+#[cfg(feature = "gui")]
+pub(crate) fn display_scroll_boundary(chars: impl Iterator<Item = char>, scroll: u16) -> u16 {
+    if scroll == 0 {
+        return 0;
+    }
+    let mut boundary = 0u16;
+    for ch in chars {
+        let next = boundary.saturating_add(UnicodeWidthChar::width(ch).unwrap_or(0) as u16);
+        if next > scroll {
+            break;
+        }
+        boundary = next;
+    }
+    boundary
 }
 
 #[cfg(feature = "gui")]
@@ -168,8 +217,8 @@ impl WrapWalker {
 
     /// Place the next cell of `w` display columns; returns its (row, col).
     fn place(&mut self, w: u16) -> (u16, u16) {
-        if self.col + w > self.width && self.col > 0 {
-            self.row += 1;
+        if self.col.saturating_add(w) > self.width && self.col > 0 {
+            self.row = self.row.saturating_add(1);
             self.col = self.prefix_cols;
         }
         let pos = (self.row, self.col);
@@ -358,6 +407,7 @@ pub(crate) fn clip_window_with_indicator_padded(
     let total = display_width(text);
     let show_left = start_cols > 0;
     let left_cols: u16 = if show_left { 1 } else { 0 };
+    let start_cols = display_scroll_boundary(text.chars(), start_cols);
     let remaining = total.saturating_sub(start_cols);
     let cap_without_right = view_width.saturating_sub(left_cols);
     let show_right = remaining > cap_without_right;
@@ -407,6 +457,10 @@ pub(crate) fn clip_line_with_indicator_padded(
     let total = display_width_of_line(&line);
     let show_left = start_cols > 0;
     let left_cols: u16 = if show_left { 1 } else { 0 };
+    let start_cols = display_scroll_boundary(
+        line.spans.iter().flat_map(|span| span.content.chars()),
+        start_cols,
+    );
     let remaining = total.saturating_sub(start_cols);
     let cap_without_right = view_width.saturating_sub(left_cols);
     let show_right = remaining > cap_without_right;
@@ -432,7 +486,7 @@ fn display_width_of_line(line: &Line) -> u16 {
     line.spans
         .iter()
         .map(|span| display_width(&span.content))
-        .sum()
+        .fold(0, u16::saturating_add)
 }
 
 /// Extract `max_cols` display columns of styled content from `line`,
@@ -457,10 +511,11 @@ fn extract_line_display_cols(line: &Line, mut skip_cols: u16, max_cols: u16) -> 
         let mut span_out = String::new();
         for ch in span.content.chars() {
             let w = UnicodeWidthChar::width(ch).unwrap_or(0) as u16;
-            if skip_cols > 0 {
-                skip_cols = skip_cols.saturating_sub(w);
+            if skip_cols > 0 && w <= skip_cols {
+                skip_cols -= w;
                 continue;
             }
+            skip_cols = 0;
             if taken + w > max_cols {
                 taken = max_cols;
                 break;
@@ -591,4 +646,83 @@ pub(crate) fn clip_inline_completion_with_indicator_padded(
     }
 
     Line::from(spans)
+}
+
+/// Draw the inline selection prompt (`select:`, `split:`, …) on the last row
+/// of `area`, with a cursor cell after the typed pattern.
+#[cfg(all(feature = "gui", feature = "keybindings"))]
+fn prompt_window(text: &str, width: u16) -> (usize, u16) {
+    let mut start = text.len();
+    let mut visible = 0;
+    let capacity = width.saturating_sub(1);
+    for (index, ch) in text.char_indices().rev() {
+        let advance = UnicodeWidthChar::width(ch).unwrap_or(0) as u16;
+        if advance > capacity - visible {
+            break;
+        }
+        start = index;
+        visible += advance;
+    }
+    (start, visible)
+}
+
+#[cfg(all(
+    feature = "gui",
+    feature = "keybindings",
+    any(feature = "textarea", feature = "textinput")
+))]
+pub(crate) fn prompt_cursor_position(
+    prompt: &crate::editor::PendingPrompt,
+    area: ratatui::layout::Rect,
+) -> (u16, u16) {
+    let text = format!("{} {}", prompt.kind.label(), prompt.input);
+    let (_, width) = prompt_window(&text, area.width);
+    (
+        area.x.saturating_add(width),
+        area.y.saturating_add(area.height.saturating_sub(1)),
+    )
+}
+
+/// Draw the prompt and its caret over the last visible row.
+#[cfg(all(feature = "gui", feature = "keybindings"))]
+pub(crate) fn render_prompt(
+    prompt: &crate::editor::PendingPrompt,
+    area: ratatui::layout::Rect,
+    buf: &mut ratatui::buffer::Buffer,
+    cursor_style: Style,
+) {
+    use ratatui::{
+        layout::Rect,
+        style::Modifier,
+        widgets::{Paragraph, Widget},
+    };
+
+    let area = area.intersection(buf.area);
+    if area.is_empty() {
+        return;
+    }
+    let y = area.bottom() - 1;
+    let text = format!("{} {}", prompt.kind.label(), prompt.input);
+    let (start, width) = prompt_window(&text, area.width);
+    let row = Rect::new(area.x, y, area.width, 1);
+    for x in area.x..area.right() {
+        if let Some(cell) = buf.cell_mut((x, y)) {
+            cell.reset();
+        }
+    }
+    let line = if start == 0 {
+        Line::from(vec![
+            Span::styled(
+                prompt.kind.label(),
+                Style::default().add_modifier(Modifier::BOLD),
+            ),
+            Span::raw(format!(" {}", prompt.input)),
+        ])
+    } else {
+        Line::raw(&text[start..])
+    };
+    Paragraph::new(line).render(row, buf);
+    if let Some(cell) = buf.cell_mut((area.x + width, y)) {
+        cell.set_style(cursor_style);
+    }
 }

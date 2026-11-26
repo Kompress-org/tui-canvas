@@ -33,7 +33,10 @@ pub(crate) enum RecordedOp {
     Char(char),
     Enter,
     Tab,
-    RegisterText(String),
+    RegisterText {
+        joined: String,
+        entries: Vec<String>,
+    },
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -58,10 +61,6 @@ pub(crate) struct RepeatState {
 }
 
 impl RepeatState {
-    pub(crate) fn is_recording_insert(&self) -> bool {
-        self.insert.is_some()
-    }
-
     /// Commit an active insert session when leaving Insert mode, including when
     /// a host exits insert mode directly via `exit_edit_mode()` / `set_mode()`.
     pub(crate) fn finish_insert(&mut self) {

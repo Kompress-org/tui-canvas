@@ -61,6 +61,12 @@ impl<D: DataProvider> KeybindingProduct for TextFormState<D> {
     }
 
     fn handle_plain_insert_char(&mut self, ch: char) -> KeyEventOutcome {
+        // Typing over a VSCode selection (`Ctrl+d`) replaces it.
+        if self.core.keybinding_paradigm() == KeybindingParadigm::Vscode {
+            self.core.delete_half_open_selection_in_field(
+                crate::editor::features::history::EditKind::Insert,
+            );
+        }
         self.core.enter_edit_mode();
         if self.core.insert_char(ch).is_ok() {
             KeyEventOutcome::Consumed(None)
@@ -148,6 +154,25 @@ impl<D: DataProvider> TextFormState<D> {
         count: usize,
     ) -> KeyEventOutcome {
         let policy = textform_action_policy(action);
+
+        if action.is_multi_cursor_command() {
+            self.core
+                .dispatch_multicursor_action(action, count, RowModel::Fixed);
+            return KeyEventOutcome::Consumed(None);
+        }
+
+        // Deleting over a VSCode selection (`Ctrl+d`) removes just the
+        // selection.
+        if matches!(
+            action,
+            CanvasKeyAction::DeleteCharBackward | CanvasKeyAction::DeleteCharForward
+        ) && self.core.keybinding_paradigm() == KeybindingParadigm::Vscode
+            && self.core.delete_half_open_selection_in_field(
+                crate::editor::features::history::EditKind::Delete,
+            )
+        {
+            return KeyEventOutcome::Consumed(None);
+        }
 
         if self.core.behavior_state.vim().has_pending_operator() {
             return self.apply_operator_motion_vim(action, count);

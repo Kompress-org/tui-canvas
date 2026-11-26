@@ -51,7 +51,11 @@ pub(super) fn single_line_cursor_placement(
             .max(1) as u16;
         width.saturating_sub(last_width)
     } else {
-        cols.saturating_sub(h_scroll).saturating_add(left_offset)
+        cols.saturating_sub(crate::gui_utils::display_scroll_boundary(
+            text.chars(),
+            h_scroll,
+        ))
+        .saturating_add(left_offset)
     };
 
     // Clamp only to the field's right edge. The right-hand scroll margin

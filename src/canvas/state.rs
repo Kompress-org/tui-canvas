@@ -31,6 +31,23 @@ pub struct EditorState {
     // Selection state (for vim visual mode)
     pub(crate) selection: SelectionState,
 
+    /// Every cursor/selection. The primary entry is mirrored by
+    /// `current_field`/`cursor_pos`/`ideal_cursor_column`/`selection`, which
+    /// stay authoritative for it (all single-cursor code writes them); the
+    /// stored primary slot is refreshed from them whenever the set is read.
+    pub(crate) selection_set: SelectionSet,
+
+    /// Whether selections are half-open (the modeless VSCode/Emacs
+    /// paradigms) rather than inclusive of their head char (Helix/Vim).
+    /// Decides which ranges count as overlapping.
+    pub(crate) selection_half_open: bool,
+
+    /// Vim visual-block (`Ctrl-v`) anchor corner, when block mode is active.
+    pub(crate) block_anchor: Option<(usize, usize)>,
+    /// Visual-block `$`: every row's block extends to its line end.
+    pub(crate) block_to_eol: bool,
+    pub(crate) block_append_column: Option<usize>,
+
     // Validation state (only available with validation feature)
     #[cfg(feature = "validation")]
     pub(crate) validation: crate::validation::ValidationState,
@@ -65,17 +82,7 @@ pub struct SuggestionsUIState {
     pub(crate) completion_text: Option<String>,
 }
 
-#[derive(Debug, Clone)]
-/// SelectionState represents the current selection/visual mode state used by
-/// the canvas (for example, Vim-like visual modes).
-pub enum SelectionState {
-    /// No selection is active.
-    None,
-    /// Characterwise selection: (field_index, char_position)
-    Characterwise { anchor: (usize, usize) },
-    /// Linewise selection anchored at a field (field index).
-    Linewise { anchor_field: usize },
-}
+pub use crate::canvas::selection::{Position, SelectionRange, SelectionSet, SelectionState};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct CanvasStatus {
@@ -106,6 +113,11 @@ impl EditorState {
                 completion_text: None,
             },
             selection: SelectionState::None,
+            selection_set: SelectionSet::single(SelectionRange::cursor(Position::new(0, 0))),
+            selection_half_open: false,
+            block_anchor: None,
+            block_to_eol: false,
+            block_append_column: None,
             #[cfg(feature = "validation")]
             validation: crate::validation::ValidationState::new(),
             #[cfg(feature = "validation-diagnostics")]
@@ -151,6 +163,69 @@ impl EditorState {
     /// Get selection state (for user's business logic)
     pub fn selection_state(&self) -> &SelectionState {
         &self.selection
+    }
+
+    /// The primary selection, built from the single-cursor fields.
+    pub fn primary_selection(&self) -> SelectionRange {
+        SelectionRange::from_legacy(
+            (self.current_field, self.cursor_pos),
+            self.ideal_cursor_column,
+            &self.selection,
+        )
+    }
+
+    /// Every cursor/selection, sorted in document order with overlaps merged.
+    /// The primary entry always reflects [`Self::current_field`] /
+    /// [`Self::cursor_position`] / [`Self::selection_state`].
+    ///
+    /// Ranges are not clamped to the text here; [`crate::EditorCore::selections`]
+    /// also clamps them to the current content.
+    pub fn selections(&self) -> SelectionSet {
+        let mut set = self.selection_set.clone();
+        let primary = set.primary;
+        set.ranges[primary] = self.primary_selection();
+        set.normalize(!self.selection_half_open);
+        set
+    }
+
+    /// How many cursors are active (always at least one).
+    pub fn cursor_count(&self) -> usize {
+        if self.selection_set.ranges.len() <= 1 {
+            1
+        } else {
+            self.selections().len()
+        }
+    }
+
+    /// Whether more than one cursor is active.
+    pub fn has_multiple_cursors(&self) -> bool {
+        self.cursor_count() > 1
+    }
+
+    /// Whether Vim visual-block (`Ctrl-v`) mode is active.
+    pub fn is_block_selection(&self) -> bool {
+        self.block_anchor.is_some()
+    }
+
+    /// Load `range` into the single-cursor fields, without touching the
+    /// stored set.
+    pub(crate) fn load_range(&mut self, range: SelectionRange) {
+        self.current_field = range.head.row;
+        self.cursor_pos = range.head.col;
+        self.ideal_cursor_column = range.ideal_col;
+        self.selection = range.legacy_selection();
+    }
+
+    /// Store `set` (assumed normalized) and load its primary into the
+    /// single-cursor fields.
+    pub(crate) fn install_selections(&mut self, set: SelectionSet) {
+        self.load_range(*set.primary());
+        self.selection_set = set;
+    }
+
+    /// Drop every secondary cursor, keeping the primary as it is.
+    pub(crate) fn collapse_to_primary(&mut self) {
+        self.selection_set = SelectionSet::single(self.primary_selection());
     }
 
     /// Get validation state (for user's business logic)

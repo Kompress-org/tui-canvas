@@ -49,7 +49,7 @@ default = ["textmode-vim", "clipboard"]
 gui = ["ratatui", "crossterm"]
 suggestions = ["tokio"]
 cursor-style = ["crossterm"]
-validation = ["regex", "validation-core", "validation-core/regex"]
+validation = ["dep:regex", "validation-core", "validation-core/regex"]
 validation-diagnostics = ["gui", "validation"]
 computed = []
 textarea = ["gui"]
@@ -59,7 +59,7 @@ syntect = ["dep:syntect", "gui", "textarea"]
 # The keybinding engine (key sequences, presets, profiles, host key routing)
 # on plain key types. `crossterm` adds the crossterm key event conversions and
 # the `KeyEvent` entry points; renderers come with `gui`.
-keybindings = []
+keybindings = ["dep:regex"]
 # Let the active form field wrap onto extra rows while its text overflows
 # (textarea-style), collapsing back to a single row once the cursor leaves it.
 # Opt in per canvas via `CanvasDisplayOptions::wrap_active_field`.

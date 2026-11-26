@@ -13,6 +13,8 @@ pub mod editing;
 pub mod features;
 pub mod mode;
 pub mod movement;
+#[cfg(feature = "keybindings")]
+pub(crate) mod multicursor;
 pub mod navigation;
 pub(crate) mod navigation_projection;
 pub(crate) mod paradigm;
@@ -29,5 +31,7 @@ pub(crate) mod sequence;
 pub(crate) mod text_edit;
 pub(crate) mod visibility;
 
+#[cfg(feature = "keybindings")]
+pub use behavior::{PendingPrompt, PromptKind};
 pub use core::EditorCore;
 pub use navigation::{CursorColumnPlacement, CursorLocation};

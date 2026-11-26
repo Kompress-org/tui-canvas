@@ -35,7 +35,7 @@ impl<P: TextAreaDataProvider> TextAreaState<P> {
                 })
                 .unwrap_or(false);
 
-            if should_route_commandline {
+            if should_route_commandline && self.pending_prompt().is_none() {
                 let outcome = self
                     .commandline
                     .as_mut()
@@ -119,7 +119,7 @@ impl<P: TextAreaDataProvider> KeybindingProduct for TextAreaState<P> {
         if self.core.keybinding_paradigm() == KeybindingParadigm::Vscode
             && self.vscode_selection_active()
         {
-            self.vscode_delete_selection();
+            self.vscode_delete_selection(crate::editor::features::history::EditKind::Other);
         }
         self.insert_newline();
         KeyEventOutcome::Consumed(None)
@@ -134,7 +134,7 @@ impl<P: TextAreaDataProvider> KeybindingProduct for TextAreaState<P> {
         if self.core.keybinding_paradigm() == KeybindingParadigm::Vscode
             && self.vscode_selection_active()
         {
-            self.vscode_delete_selection();
+            self.vscode_delete_selection(crate::editor::features::history::EditKind::Insert);
         }
         self.enter_edit_mode();
         #[cfg(feature = "gui")]
@@ -153,6 +153,15 @@ impl<P: TextAreaDataProvider> KeybindingProduct for TextAreaState<P> {
         action: &CanvasKeyAction,
         count: usize,
     ) -> KeyEventOutcome {
+        if action.is_multi_cursor_command() {
+            if self
+                .core
+                .dispatch_multicursor_action(action, count, RowModel::Dynamic)
+            {
+                self.note_text_edited();
+            }
+            return KeyEventOutcome::Consumed(None);
+        }
         self.dispatch_textarea_key_action(action, count)
     }
 }

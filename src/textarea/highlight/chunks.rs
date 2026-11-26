@@ -32,12 +32,13 @@ pub fn slice_chunks_by_display_cols(
         return Vec::new();
     }
 
-    let mut skipped: u16 = 0;
+    let mut remaining_scroll = start_cols;
     let mut taken: u16 = 0;
     let mut out: Vec<StyledChunk> = Vec::new();
+    let mut full = false;
 
     for ch in chunks {
-        if taken >= max_cols {
+        if full || taken >= max_cols {
             break;
         }
 
@@ -45,11 +46,13 @@ pub fn slice_chunks_by_display_cols(
 
         for c in ch.text.chars() {
             let w = UnicodeWidthChar::width(c).unwrap_or(0) as u16;
-            if skipped + w <= start_cols {
-                skipped += w;
+            if remaining_scroll > 0 && w <= remaining_scroll {
+                remaining_scroll -= w;
                 continue;
             }
-            if taken + w > max_cols {
+            remaining_scroll = 0;
+            if taken.saturating_add(w) > max_cols {
+                full = true;
                 break;
             }
             acc.push(c);
@@ -84,15 +87,14 @@ pub fn clip_chunks_window_with_indicator_padded(
     let show_left = start_cols > 0;
     let left_cols: u16 = if show_left { 1 } else { 0 };
 
-    let cap_with_right = view_width.saturating_sub(left_cols + 1);
+    let cap_without_right = view_width.saturating_sub(left_cols);
+    let start_cols = crate::gui_utils::display_scroll_boundary(
+        chunks.iter().flat_map(|chunk| chunk.text.chars()),
+        start_cols,
+    );
     let remaining = total.saturating_sub(start_cols);
-    let show_right = remaining > cap_with_right;
-
-    let max_visible = if show_right {
-        cap_with_right
-    } else {
-        view_width.saturating_sub(left_cols)
-    };
+    let show_right = remaining > cap_without_right;
+    let max_visible = cap_without_right.saturating_sub(u16::from(show_right));
 
     let visible = slice_chunks_by_display_cols(chunks, start_cols, max_visible);
     let used_cols = left_cols + display_width_chunks(&visible);

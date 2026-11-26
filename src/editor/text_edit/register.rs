@@ -3,16 +3,20 @@ use crate::DataProvider;
 use crate::canvas::state::SelectionState;
 use crate::editor::{EditorCore, behavior::YankRegister, features::history::EditKind};
 
+pub(crate) fn register_insert_text(register: &YankRegister, model: RowModel) -> String {
+    match (model, register) {
+        (RowModel::Fixed, YankRegister::Lines(rows) | YankRegister::Text(rows)) => {
+            rows.concat().replace(['\r', '\n'], "")
+        }
+        (RowModel::Dynamic, YankRegister::Text(rows)) => rows.join("\n"),
+        (RowModel::Dynamic, YankRegister::Lines(rows)) => format!("{}\n", rows.join("\n")),
+    }
+}
+
 impl<D: DataProvider> EditorCore<D> {
     pub(crate) fn yank_register_insert_text(&self, model: RowModel) -> Option<String> {
         let register = self.behavior_state.yank().register()?;
-        Some(match (model, register) {
-            (RowModel::Fixed, YankRegister::Lines(rows) | YankRegister::Text(rows)) => {
-                rows.concat().replace(['\r', '\n'], "")
-            }
-            (RowModel::Dynamic, YankRegister::Text(rows)) => rows.join("\n"),
-            (RowModel::Dynamic, YankRegister::Lines(rows)) => format!("{}\n", rows.join("\n")),
-        })
+        Some(register_insert_text(register, model))
     }
 
     pub(crate) fn insert_yank_register(&mut self, model: RowModel) -> bool {

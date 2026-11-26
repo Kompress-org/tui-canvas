@@ -1,6 +1,7 @@
 // src/textarea/paradigm/vscode.rs
 #[cfg(feature = "keybindings")]
 use crate::{
+    editor::features::history::EditKind,
     keybindings::{CanvasKeyAction, KeyEventOutcome},
     textarea::{TextAreaDataProvider, TextAreaState},
 };
@@ -90,7 +91,7 @@ impl<P: TextAreaDataProvider> TextAreaState<P> {
             CutLine => {
                 if self.vscode_selection_active() {
                     let _ = self.vscode_copy_selection();
-                    self.vscode_delete_selection();
+                    self.vscode_delete_selection(EditKind::Other);
                 } else {
                     self.cut_current_line();
                 }
@@ -99,13 +100,16 @@ impl<P: TextAreaDataProvider> TextAreaState<P> {
 
             // --- Backspace/Delete over a selection deletes the selection ---
             DeleteCharBackward | DeleteCharForward if self.vscode_selection_active() => {
-                self.vscode_delete_selection();
-                KeyEventOutcome::Consumed(None)
+                if self.vscode_delete_selection(EditKind::Delete) {
+                    KeyEventOutcome::Consumed(None)
+                } else {
+                    self.dispatch_textarea_key_action_emacs(action, count)
+                }
             }
 
             // --- Paste over a selection replaces it ---
             PasteAfter | PasteBefore if self.vscode_selection_active() => {
-                self.vscode_delete_selection();
+                self.vscode_delete_selection(EditKind::Other);
                 self.dispatch_textarea_key_action_emacs(action, count)
             }
 

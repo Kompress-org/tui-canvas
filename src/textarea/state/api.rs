@@ -143,6 +143,7 @@ impl<P: TextAreaDataProvider> TextAreaState<P> {
         self.core.data_provider_mut().set_text(text.into());
         self.core.ui_state.current_field = 0;
         self.core.set_cursor_raw(0);
+        self.core.clear_secondary_cursors();
         self.active_search_match = None;
     }
 
@@ -364,14 +365,50 @@ impl<P: TextAreaDataProvider> TextAreaState<P> {
     }
 
     #[cfg(feature = "gui")]
+    pub(crate) fn secondary_eol_rows(&self) -> Vec<usize> {
+        let mut rows: Vec<_> = self
+            .core
+            .selections()
+            .secondary()
+            .filter_map(|range| {
+                let row = range.head.row;
+                let len = self.core.data_provider().field_value(row).chars().count();
+                (range.head.col == len).then_some(row)
+            })
+            .collect();
+        rows.sort_unstable();
+        rows.dedup();
+        rows
+    }
+
+    #[cfg(feature = "gui")]
+    pub(crate) fn wrapped_display_rows(&self, text: &str, width: u16, eol: bool) -> u16 {
+        if eol {
+            let (row, _) = wrapped_rows_to_cursor_indented(
+                text,
+                width,
+                self.wrap_indent_cols,
+                text.chars().count(),
+            );
+            row.saturating_add(1)
+        } else {
+            count_wrapped_rows_indented(text, width, self.wrap_indent_cols)
+        }
+    }
+
+    #[cfg(feature = "gui")]
     fn visual_rows_before_line_and_intra_indented(&self, width: u16, line_idx: usize) -> u16 {
         let provider = self.core.data_provider();
         let mut acc: u16 = 0;
-        let indent = self.wrap_indent_cols;
+        let eol = self.secondary_eol_rows();
 
         for i in 0..line_idx {
             let s = provider.field_value(i);
-            acc = acc.saturating_add(count_wrapped_rows_indented(s, width, indent));
+            acc = acc.saturating_add(self.wrapped_display_rows(
+                s,
+                width,
+                eol.binary_search(&i).is_ok(),
+            ));
         }
         acc
     }
@@ -396,6 +433,10 @@ impl<P: TextAreaDataProvider> TextAreaState<P> {
             area
         };
         let inner = self.content_area(inner);
+        #[cfg(feature = "keybindings")]
+        if let Some(prompt) = self.pending_prompt() {
+            return crate::gui_utils::prompt_cursor_position(prompt, inner);
+        }
         let line_idx = self.current_field();
 
         match self.overflow_mode {
@@ -438,10 +479,10 @@ impl<P: TextAreaDataProvider> TextAreaState<P> {
                 }
 
                 let left_cols = if self.h_scroll > 0 { 1 } else { 0 };
+                let h_scroll =
+                    crate::gui_utils::display_scroll_boundary(current_line.chars(), self.h_scroll);
 
-                let mut x_off_visible = x_cols
-                    .saturating_sub(self.h_scroll)
-                    .saturating_add(left_cols);
+                let mut x_off_visible = x_cols.saturating_sub(h_scroll).saturating_add(left_cols);
 
                 let limit = inner
                     .width
