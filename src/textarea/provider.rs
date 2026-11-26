@@ -99,9 +99,6 @@ impl TextAreaProvider {
 
     pub fn set_text<S: Into<String>>(&mut self, text: S) {
         let s = text.into();
-        if s.is_empty() && self.rope.len_bytes() == 0 {
-            return;
-        }
         self.lf_only = !has_foreign_line_break(&s);
         self.rope = Rope::from_str(&s);
         self.resize_cache();
@@ -287,9 +284,6 @@ impl DataProvider for TextAreaProvider {
         }
 
         let (start, end) = self.line_bounds_chars(index);
-        if self.rope.slice(start..end) == clean {
-            return;
-        }
         self.rope.remove(start..end);
         self.rope.insert(start, &clean);
 

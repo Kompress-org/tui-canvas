@@ -62,6 +62,11 @@ impl<D: DataProvider> EditorCore<D> {
     /// Consecutive edits of the same coalescible kind extend the current run
     /// instead of pushing a new undo step.
     pub(crate) fn record_checkpoint(&mut self, kind: EditKind) {
+        #[cfg(feature = "keybindings")]
+        {
+            let revision = &mut self.behavior_state.repeat.edit_revision;
+            *revision = revision.wrapping_add(1);
+        }
         if !self.history_enabled {
             return;
         }

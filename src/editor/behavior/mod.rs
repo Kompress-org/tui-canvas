@@ -12,7 +12,7 @@ pub(crate) use pending::{
 };
 pub use pending::{PendingPrompt, PromptKind};
 #[cfg(feature = "keybindings")]
-pub(crate) use repeat::{CountedAction, EditCommand, InsertOp, RepeatCommand};
+pub(crate) use repeat::{CountedAction, EditCommand, RecordedOp, RepeatCommand};
 pub(crate) use vim::VimBehaviorState;
 #[allow(unused_imports)]
 pub(crate) use vim::{VimOperator, VimPendingOperator};

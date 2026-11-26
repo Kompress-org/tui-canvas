@@ -7,7 +7,7 @@ use ropey::{Rope, RopeSlice};
 
 use crate::DataProvider;
 use crate::canvas::state::{Position, SelectionRange};
-use crate::editor::behavior::{EditCommand, InsertOp};
+use crate::editor::behavior::{EditCommand, RecordedOp};
 use crate::editor::rows::RowModel;
 use crate::keybindings::CanvasKeyAction;
 
@@ -313,7 +313,7 @@ pub(super) fn map_replacement(
 }
 
 pub(super) fn edit_start(
-    op: &InsertOp,
+    op: &RecordedOp,
     range: SelectionRange,
     head: Position,
     model: RowModel,
@@ -325,14 +325,14 @@ pub(super) fn edit_start(
         return start;
     }
     match op {
-        InsertOp::Command(EditCommand::Action(binding)) => match binding.action {
+        RecordedOp::Command(EditCommand::Action(binding)) => match binding.action {
             OpenLineBelow => Position::new(range.head.row + 1, 0),
             AddNewlineBelow => Position::new(range.end().row + 1, 0),
             OpenLineAbove | AddNewlineAbove => Position::new(start.row, 0),
             DeleteLine | CutLine => Position::new(start.row, 0),
             _ => start.min(head),
         },
-        InsertOp::Command(EditCommand::VimOperator { count, motion, .. }) => match motion.action {
+        RecordedOp::Command(EditCommand::VimOperator { count, motion, .. }) => match motion.action {
             OperatorDelete | OperatorChange | OperatorYank | MoveDown => {
                 Position::new(start.row, 0)
             }

@@ -6,7 +6,7 @@ use crate::canvas::modes::AppMode;
 use crate::canvas::state::{Position, SelectionRange, SelectionSet, SelectionState};
 use crate::editor::EditorCore;
 use crate::editor::behavior::{
-    EditCommand, InsertOp, KeybindingParadigm, PendingCharState, VimBehaviorState, YankRegister,
+    EditCommand, KeybindingParadigm, PendingCharState, RecordedOp, VimBehaviorState, YankRegister,
 };
 use crate::editor::features::history::{EditKind, HistoryBatch};
 use crate::editor::product::KeybindingProduct;
@@ -16,8 +16,8 @@ use crate::keybindings::{CanvasKeyAction, KeyEventOutcome};
 use super::block::block_op;
 use super::diff::{DocChange, DocState, edit_start, map_replacement};
 
-/// Runs one [`InsertOp`] for the single loaded cursor.
-pub(crate) type CursorRunner<P> = fn(&mut P, &InsertOp) -> KeyEventOutcome;
+/// Runs one [`RecordedOp`] for the single loaded cursor.
+pub(crate) type CursorRunner<P> = fn(&mut P, &RecordedOp, bool) -> KeyEventOutcome;
 
 // ---------------------------------------------------------------------------
 // Per-key transient state
@@ -77,11 +77,12 @@ fn is_single_shot(action: &CanvasKeyAction) -> bool {
 /// per-cursor batch.
 pub(crate) fn intercept<P: KeybindingProduct>(
     product: &mut P,
-    op: &InsertOp,
+    op: &RecordedOp,
+    replaying: bool,
     run: CursorRunner<P>,
 ) -> Option<KeyEventOutcome> {
     if product.core().ui_state.block_anchor.is_some() {
-        return Some(block_op(product, op, run));
+        return Some(block_op(product, op, replaying, run));
     }
     let core = product.core();
     if !core.has_multiple_cursors() {
@@ -90,10 +91,10 @@ pub(crate) fn intercept<P: KeybindingProduct>(
     let paradigm = core.keybinding_paradigm();
     let mode = core.mode();
     match op {
-        InsertOp::Enter if product.row_model() == RowModel::Fixed => {
+        RecordedOp::Enter if product.row_model() == RowModel::Fixed => {
             Some(KeyEventOutcome::Consumed(None))
         }
-        InsertOp::Command(EditCommand::Action(binding)) => match binding.action {
+        RecordedOp::Command(EditCommand::Action(binding)) => match binding.action {
             CanvasKeyAction::Exit
                 if (mode == AppMode::Ins
                     && matches!(
@@ -105,7 +106,7 @@ pub(crate) fn intercept<P: KeybindingProduct>(
                 product.core_mut().clear_secondary_cursors();
                 Some(KeyEventOutcome::Consumed(None))
             }
-            ref action if is_single_shot(action) => Some(run(product, op)),
+            ref action if is_single_shot(action) => Some(run(product, op, replaying)),
             _ => None,
         },
         _ => None,
@@ -115,7 +116,8 @@ pub(crate) fn intercept<P: KeybindingProduct>(
 /// Run `op` once per cursor (see the module docs).
 pub(crate) fn execute_batched<P: KeybindingProduct>(
     product: &mut P,
-    op: &InsertOp,
+    op: &RecordedOp,
+    replaying: bool,
     run: CursorRunner<P>,
 ) -> KeyEventOutcome {
     let model = product.row_model();
@@ -159,10 +161,12 @@ pub(crate) fn execute_batched<P: KeybindingProduct>(
             core.begin_operator_vim(operator.operator, operator.count);
         }
         let cursor_op = match op {
-            InsertOp::RegisterText { entries, .. } if entries.len() > 1 => InsertOp::RegisterText {
-                joined: entries[index % entries.len()].clone(),
-                entries: Vec::new(),
-            },
+            RecordedOp::RegisterText { entries, .. } if entries.len() > 1 => {
+                RecordedOp::RegisterText {
+                    joined: entries[index % entries.len()].clone(),
+                    entries: Vec::new(),
+                }
+            }
             _ => op.clone(),
         };
         let generation = core.behavior_state.yank().generation();
@@ -170,7 +174,7 @@ pub(crate) fn execute_batched<P: KeybindingProduct>(
         let range = ranges[index];
 
         let outcome = if block_left.is_some_and(|left| core.mc_row_len(range.head.row) <= left) {
-            if matches!(&cursor_op, InsertOp::Command(EditCommand::Action(binding))
+            if matches!(&cursor_op, RecordedOp::Command(EditCommand::Action(binding))
                 if binding.action == CanvasKeyAction::ChangeSelection)
                 && core.field_is_editable(range.head.row)
                 && block_left == Some(core.mc_row_len(range.head.row))
@@ -183,7 +187,7 @@ pub(crate) fn execute_batched<P: KeybindingProduct>(
             if let Some(column) = append_column.filter(|&column| column > range.head.col)
                 && matches!(
                     cursor_op,
-                    InsertOp::Char(_) | InsertOp::Tab | InsertOp::RegisterText { .. }
+                    RecordedOp::Char(_) | RecordedOp::Tab | RecordedOp::RegisterText { .. }
                 )
             {
                 core.record_checkpoint(EditKind::Insert);
@@ -192,7 +196,7 @@ pub(crate) fn execute_batched<P: KeybindingProduct>(
                     core.set_cursor_position(end.col);
                 }
             }
-            run(product, &cursor_op)
+            run(product, &cursor_op, replaying)
         };
 
         let core = product.core_mut();

@@ -5,7 +5,7 @@ use crate::DataProvider;
 use crate::canvas::modes::AppMode;
 use crate::canvas::state::{Position, SelectionRange, SelectionSet, SelectionState};
 use crate::editor::EditorCore;
-use crate::editor::behavior::{EditCommand, InsertOp};
+use crate::editor::behavior::{EditCommand, RecordedOp};
 use crate::editor::features::history::EditKind;
 use crate::editor::product::KeybindingProduct;
 use crate::editor::rows::RowModel;
@@ -204,13 +204,14 @@ impl<D: DataProvider> EditorCore<D> {
 /// block row, `I`/`A` start a multi-cursor insert, `Esc` leaves the block.
 pub(super) fn block_op<P: KeybindingProduct>(
     product: &mut P,
-    op: &InsertOp,
+    op: &RecordedOp,
+    replaying: bool,
     run: CursorRunner<P>,
 ) -> KeyEventOutcome {
     use CanvasKeyAction::*;
     let model = product.row_model();
     let action = match op {
-        InsertOp::Command(EditCommand::Action(binding)) => Some(binding.action.clone()),
+        RecordedOp::Command(EditCommand::Action(binding)) => Some(binding.action.clone()),
         _ => None,
     };
     let arming = matches!(
@@ -231,11 +232,11 @@ pub(super) fn block_op<P: KeybindingProduct>(
     );
     let edits = !arming
         && match op {
-            InsertOp::Command(EditCommand::Action(binding)) => {
+            RecordedOp::Command(EditCommand::Action(binding)) => {
                 binding.action.edits_text() || binding.action == YankSelection
             }
-            InsertOp::Command(EditCommand::Literal(command)) => command.edits_text(),
-            InsertOp::Command(EditCommand::VimOperator { .. }) => true,
+            RecordedOp::Command(EditCommand::Literal(command)) => command.edits_text(),
+            RecordedOp::Command(EditCommand::VimOperator { .. }) => true,
             _ => false,
         };
 
@@ -253,11 +254,11 @@ pub(super) fn block_op<P: KeybindingProduct>(
             if let Some(anchor) = anchor {
                 core.ui_state.selection = SelectionState::Characterwise { anchor };
             }
-            run(product, op)
+            run(product, op, replaying)
         }
         Some(Undo | Redo) => {
             product.core_mut().end_block_selection();
-            run(product, op)
+            run(product, op, replaying)
         }
         Some(EnterEditModeLineStart) => {
             product.core_mut().block_insert(false);
@@ -268,7 +269,7 @@ pub(super) fn block_op<P: KeybindingProduct>(
             KeyEventOutcome::Consumed(None)
         }
         Some(IndentSelection | UnindentSelection) => {
-            let InsertOp::Command(EditCommand::Action(binding)) = op else {
+            let RecordedOp::Command(EditCommand::Action(binding)) = op else {
                 unreachable!();
             };
             if product.core_mut().shift_block(
@@ -281,7 +282,7 @@ pub(super) fn block_op<P: KeybindingProduct>(
             KeyEventOutcome::Consumed(None)
         }
         _ if edits => {
-            let outcome = execute_batched(product, op, run);
+            let outcome = execute_batched(product, op, replaying, run);
             let core = product.core_mut();
             if core.ui_state.current_mode == AppMode::Sel {
                 let first = core.selections().ranges[0];
@@ -298,7 +299,7 @@ pub(super) fn block_op<P: KeybindingProduct>(
             let to_eol = core.ui_state.block_to_eol;
             core.ui_state.collapse_to_primary();
             core.ui_state.selection = SelectionState::Characterwise { anchor };
-            let outcome = run(product, op);
+            let outcome = run(product, op, replaying);
             let core = product.core_mut();
             if core.ui_state.current_mode != AppMode::Sel || core.ui_state.block_anchor.is_none() {
                 core.ui_state.block_anchor = None;
