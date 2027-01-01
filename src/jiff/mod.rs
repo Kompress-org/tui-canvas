@@ -6,7 +6,7 @@
 //! [`JiffField::canonical_value`] at an external boundary and
 //! [`JiffField::presentation_value`] when loading canonical values.
 
-use jiff::{Zoned, civil};
+use jiff::{ZonedDateTime, civil};
 use thiserror::Error;
 
 #[cfg(feature = "validation")]
@@ -255,7 +255,7 @@ impl JiffField {
                 self.compact_datetime(datetime, precision)
             }
             JiffFieldType::UserDateTime { precision } | JiffFieldType::Instant { precision } => {
-                let datetime = match value.parse::<Zoned>() {
+                let datetime = match value.parse::<ZonedDateTime>() {
                     Ok(zoned) => zoned.datetime(),
                     Err(_) => parse_civil_datetime(value).map_err(invalid)?,
                 };
@@ -274,7 +274,7 @@ impl JiffField {
             JiffFieldType::Time { .. } => Ok(value.parse::<civil::Time>()?.to_string()),
             JiffFieldType::RawDateTime { .. } => Ok(parse_civil_datetime(value)?.to_string()),
             JiffFieldType::UserDateTime { .. } | JiffFieldType::Instant { .. } => {
-                if let Ok(zoned) = value.parse::<Zoned>() {
+                if let Ok(zoned) = value.parse::<ZonedDateTime>() {
                     Ok(zoned.to_string())
                 } else {
                     Ok(parse_civil_datetime(value)?.to_string())
@@ -647,6 +647,20 @@ mod tests {
                 .input_capacity(zoned)
                 .is_none()
         );
+    }
+
+    #[test]
+    fn zoned_values_keep_their_offset_and_zone_and_show_local_time() {
+        let zoned = "2026-07-20T14:30:00+02:00[Europe/Bratislava]";
+
+        for field in [
+            JiffFieldType::UserDateTime { precision: 0 },
+            JiffFieldType::Instant { precision: 0 },
+        ] {
+            let field = field.with_date_order(JiffDateOrder::YearMonthDay);
+            assert_eq!(field.canonical_value(zoned).unwrap(), zoned);
+            assert_eq!(field.presentation_value(zoned).unwrap(), "20260720143000");
+        }
     }
 
     #[test]
