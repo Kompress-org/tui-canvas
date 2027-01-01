@@ -26,10 +26,13 @@ pub struct CanvasKeybindingPresetBinding {
     pub keys: Vec<String>,
 }
 
-#[derive(Debug)]
+#[derive(Debug, thiserror::Error)]
 pub enum CanvasKeybindingPresetError {
-    Toml(toml::de::Error),
+    #[error("invalid TOML: {0}")]
+    Toml(#[source] toml::de::Error),
+    #[error(fmt = fmt_issues)]
     Issues(Vec<CanvasKeybindingPresetIssue>),
+    #[error("unknown canvas keybinding section {section:?}")]
     UnknownSection { section: String },
 }
 
@@ -94,22 +97,12 @@ pub enum CanvasKeybindingConflictKind {
     ExtensionOf,
 }
 
-impl fmt::Display for CanvasKeybindingPresetError {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            Self::Toml(err) => write!(f, "invalid TOML: {err}"),
-            Self::Issues(issues) => {
-                write!(f, "{} canvas keybinding preset issue(s)", issues.len())?;
-                for issue in issues {
-                    write!(f, "; {issue}")?;
-                }
-                Ok(())
-            }
-            Self::UnknownSection { section } => {
-                write!(f, "unknown canvas keybinding section {section:?}")
-            }
-        }
+fn fmt_issues(issues: &[CanvasKeybindingPresetIssue], f: &mut fmt::Formatter<'_>) -> fmt::Result {
+    write!(f, "{} canvas keybinding preset issue(s)", issues.len())?;
+    for issue in issues {
+        write!(f, "; {issue}")?;
     }
+    Ok(())
 }
 
 impl fmt::Display for CanvasKeybindingPresetIssue {
@@ -203,15 +196,6 @@ impl fmt::Display for CanvasKeybindingPresetIssue {
                     "canvas keybindings do not support runtime storage for mode {mode:?}"
                 )
             }
-        }
-    }
-}
-
-impl std::error::Error for CanvasKeybindingPresetError {
-    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
-        match self {
-            Self::Toml(err) => Some(err),
-            _ => None,
         }
     }
 }

@@ -14,7 +14,8 @@ pub enum BuiltinCanvasKeybindingPreset {
     Vscode,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+#[error("unknown built-in canvas keybinding preset {name:?}")]
 pub struct ParseBuiltinCanvasKeybindingPresetError {
     name: String,
 }
@@ -24,18 +25,6 @@ impl ParseBuiltinCanvasKeybindingPresetError {
         &self.name
     }
 }
-
-impl fmt::Display for ParseBuiltinCanvasKeybindingPresetError {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(
-            f,
-            "unknown built-in canvas keybinding preset {:?}",
-            self.name
-        )
-    }
-}
-
-impl std::error::Error for ParseBuiltinCanvasKeybindingPresetError {}
 
 impl BuiltinCanvasKeybindingPreset {
     fn as_name(&self) -> &'static str {
