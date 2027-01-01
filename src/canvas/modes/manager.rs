@@ -21,7 +21,8 @@ pub enum AppMode {
     Command,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+#[error("unknown app mode {name:?}")]
 pub struct ParseAppModeError {
     name: String,
 }
@@ -31,14 +32,6 @@ impl ParseAppModeError {
         &self.name
     }
 }
-
-impl fmt::Display for ParseAppModeError {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(f, "unknown app mode {:?}", self.name)
-    }
-}
-
-impl std::error::Error for ParseAppModeError {}
 
 impl AppMode {
     pub fn as_str(self) -> &'static str {
@@ -121,5 +114,12 @@ mod tests {
             .unwrap(),
             "mode = \"command\"\n"
         );
+    }
+
+    #[test]
+    fn parse_error_keeps_its_message_and_no_source() {
+        let error = "warp".parse::<AppMode>().unwrap_err();
+        assert_eq!(error.to_string(), r#"unknown app mode "warp""#);
+        assert!(std::error::Error::source(&error).is_none());
     }
 }

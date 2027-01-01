@@ -1,6 +1,4 @@
 // src/keybindings/key_sequence.rs
-use std::fmt;
-
 use super::key::{KeyCode, KeyModifiers};
 
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
@@ -9,22 +7,13 @@ pub struct KeyStroke {
     pub modifiers: KeyModifiers,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub enum ParseKeyError {
+    #[error("empty key binding")]
     Empty,
+    #[error("unrecognised key token: {0:?}")]
     UnknownKey(String),
 }
-
-impl fmt::Display for ParseKeyError {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            Self::Empty => write!(f, "empty key binding"),
-            Self::UnknownKey(token) => write!(f, "unrecognised key token: {token:?}"),
-        }
-    }
-}
-
-impl std::error::Error for ParseKeyError {}
 
 pub fn parse_binding(binding: &str) -> Option<Vec<KeyStroke>> {
     try_parse_binding(binding).ok()

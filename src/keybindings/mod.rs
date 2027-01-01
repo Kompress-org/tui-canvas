@@ -1,6 +1,8 @@
 // src/keybindings/mod.rs
 pub mod action;
 pub mod builtin;
+#[cfg(test)]
+mod error_tests;
 mod hints;
 pub mod key;
 pub mod key_sequence;

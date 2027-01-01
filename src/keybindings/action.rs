@@ -628,16 +628,9 @@ impl CanvasKeyAction {
 }
 
 /// An action name that matches no known canvas action.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+#[error("unknown canvas key action {0:?}")]
 pub struct UnknownCanvasKeyAction(pub String);
-
-impl fmt::Display for UnknownCanvasKeyAction {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(f, "unknown canvas key action {:?}", self.0)
-    }
-}
-
-impl std::error::Error for UnknownCanvasKeyAction {}
 
 impl FromStr for CanvasKeyAction {
     type Err = UnknownCanvasKeyAction;

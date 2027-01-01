@@ -13,7 +13,8 @@ pub enum TextAreaLineNumberMode {
 }
 
 #[cfg(feature = "gui")]
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+#[error("unknown textarea line number mode {name:?}")]
 pub struct ParseTextAreaLineNumberModeError {
     name: String,
 }
@@ -24,16 +25,6 @@ impl ParseTextAreaLineNumberModeError {
         &self.name
     }
 }
-
-#[cfg(feature = "gui")]
-impl fmt::Display for ParseTextAreaLineNumberModeError {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(f, "unknown textarea line number mode {:?}", self.name)
-    }
-}
-
-#[cfg(feature = "gui")]
-impl std::error::Error for ParseTextAreaLineNumberModeError {}
 
 #[cfg(feature = "gui")]
 impl TextAreaLineNumberMode {
@@ -98,5 +89,15 @@ mod line_number_mode_tests {
             .unwrap(),
             "mode = \"relative\"\n"
         );
+    }
+
+    #[test]
+    fn parse_error_keeps_its_message_and_no_source() {
+        let error = "warp".parse::<TextAreaLineNumberMode>().unwrap_err();
+        assert_eq!(
+            error.to_string(),
+            r#"unknown textarea line number mode "warp""#
+        );
+        assert!(std::error::Error::source(&error).is_none());
     }
 }
