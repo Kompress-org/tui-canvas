@@ -24,8 +24,8 @@ serde.workspace = true
 unicode-width.workspace = true
 thiserror = { workspace = true }
 
-tracing = "0.1.44"
-tracing-subscriber = "0.3.23"
+tracing = "0.1.45"
+tracing-subscriber = "0.3.24"
 async-trait.workspace = true
 regex = { workspace = true, optional = true }
 ropey = "1.6.1"
@@ -33,16 +33,16 @@ once_cell = "1.21.4"
 syntect = { version = "5.3.0", optional = true, default-features = false, features = ["default-fancy"] }
 derivative = "2.2.0"
 validation-core = { path = "tui-canvas-validation-core", package = "tui-canvas-validation-core", version = "0.8.1", optional = true }
-arboard = { version = "3.6", optional = true }
-jiff = { version = "0.2.15", optional = true, default-features = false, features = ["std", "tzdb-bundle-always"] }
+arboard = { version = "3.7", optional = true }
+jiff = { version = "0.2.46", optional = true, default-features = false, features = ["std", "tzdb-bundle-always"] }
 phonenumber = { version = "0.3.10", optional = true }
 iban_validate = { version = "5.0.1", optional = true }
-email_address = { version = "0.2.9", optional = true }
+email_address = { version = "0.2.10", optional = true }
 card-validate = { version = "2.4.0", optional = true }
 gtin-validate = { version = "1.3.0", optional = true }
 
 [dev-dependencies]
-tokio-test = "0.4.5"
+tokio-test = "0.4.6"
 
 [features]
 default = ["textmode-vim", "clipboard"]
